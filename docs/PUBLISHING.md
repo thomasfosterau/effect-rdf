@@ -10,7 +10,7 @@ The packages are released with [Changesets](https://github.com/changesets/change
 
 `vp run release:dry-run` builds, checks and shows what would be published, without publishing or tagging.
 
-Privileged jobs run only after `verify-lockfile` checks every action against `.github/workflows/actions.lock`, install with `--ignore-scripts` and restore no cache. Provenance is attached by pnpm once the repository is public.
+Privileged jobs pin every action to a full commit SHA, install with `--ignore-scripts` and restore no cache. Provenance is attached by pnpm once the repository is public.
 
 ## One-time setup (owner)
 
