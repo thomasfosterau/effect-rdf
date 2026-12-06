@@ -8,7 +8,9 @@ import { defineConfig } from 'vite-plus';
 import { recommended } from '@effect/tsgo/oxlint-presets';
 import effect from '@enfect/oxlint';
 
-const packages = ['effect-rdf', 'effect-sparql-node'].map((name) => `@thomasfosterau/${name}`);
+const packages = ['effect-rdf', 'effect-sparql-node', 'effect-rdf-domain'].map(
+  (name) => `@thomasfosterau/${name}`,
+);
 
 export default defineConfig({
   // Staged-file checks run by `vp staged` (pre-commit).
@@ -150,6 +152,8 @@ export default defineConfig({
           'packages/core/src/Dataset.ts',
           'packages/sparql-node/src/**',
           'packages/sparql-node/bin/**',
+          'packages/domain/src/Cli.ts',
+          'packages/domain/bin/**',
         ],
         rules: { 'effecttsgo/unstable-api-usage': 'off' },
       },
@@ -217,6 +221,8 @@ export default defineConfig({
         files: [
           'packages/sparql-node/bin/**',
           'packages/sparql-node/src/Cli.ts',
+          'packages/domain/bin/**',
+          'packages/domain/src/Cli.ts',
           'packages/sparql-node/src/NodeSparqlServer.ts',
         ],
         rules: {
@@ -267,6 +273,18 @@ export default defineConfig({
       // triple decodes and `isWellFormed` (or the codec) rejects it; the two
       // assertions there are that documented contract. Every other `as` in
       // the workspace is an error.
+      // An entity's declared fields are data schemas, but `Schema.Struct.Fields`
+      // types their services as `unknown`: `RdfEncoding` states that they need
+      // none once, where it builds the codec of a type's exposed fields, and
+      // states the decoded instance's type, which follows from the plan it
+      // decoded through.
+      {
+        files: ['packages/domain/src/RdfEncoding.ts'],
+        rules: {
+          'typescript/no-unsafe-type-assertion': 'off',
+          'effect/casting-awareness': 'off',
+        },
+      },
       {
         files: [
           'packages/core/src/Namespace.ts',
@@ -332,6 +350,7 @@ export default defineConfig({
         dependsOn: [
           '@thomasfosterau/effect-rdf#docgen',
           '@thomasfosterau/effect-sparql-node#docgen',
+          '@thomasfosterau/effect-rdf-domain#docgen',
         ],
         cache: false,
       },
