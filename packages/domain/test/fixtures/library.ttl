@@ -1,0 +1,51 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix schema: <https://schema.org/> .
+@prefix lib: <https://example.org/library#> .
+
+lib:Agent a owl:Class ;
+  rdfs:comment "Someone or something that can act."@en ;
+  owl:equivalentClass <http://xmlns.com/foaf/0.1/Agent> .
+
+lib:Person a owl:Class ;
+  rdfs:subClassOf lib:Agent, schema:Thing ;
+  skos:closeMatch <http://www.wikidata.org/entity/Q5> .
+
+lib:Work a owl:Class ;
+  rdfs:comment "A creative work." ;
+  rdfs:subClassOf schema:CreativeWork .
+
+lib:Book a owl:Class ;
+  rdfs:subClassOf lib:Work .
+
+lib:name a owl:DatatypeProperty, owl:FunctionalProperty ;
+  rdfs:domain lib:Agent ;
+  rdfs:range xsd:string .
+
+lib:birthYear a owl:DatatypeProperty, owl:FunctionalProperty ;
+  rdfs:domain lib:Person ;
+  rdfs:range xsd:integer .
+
+lib:title a owl:DatatypeProperty, owl:FunctionalProperty ;
+  rdfs:comment "The title as published." ;
+  rdfs:domain lib:Work ;
+  rdfs:range xsd:string .
+
+lib:keyword a owl:DatatypeProperty ;
+  rdfs:domain lib:Work ;
+  rdfs:range xsd:string .
+
+lib:inPrint a owl:DatatypeProperty, owl:FunctionalProperty ;
+  rdfs:domain lib:Book ;
+  rdfs:range xsd:boolean .
+
+lib:creator a owl:ObjectProperty ;
+  rdfs:domain lib:Work ;
+  rdfs:range lib:Agent .
+
+lib:publisher a owl:ObjectProperty, owl:FunctionalProperty ;
+  rdfs:domain lib:Book ;
+  rdfs:range lib:Agent .

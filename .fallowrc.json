@@ -21,6 +21,9 @@
     "packages/*/test/**/*.test.ts",
     "packages/core/bench/*/*.ts",
     "packages/sparql-node/bin/*.mjs",
+    "packages/domain/bin/*.mjs",
+    // The scaffolder's checked-in output, which the type gate compiles.
+    "packages/domain/test/fixtures/*.ts",
     "**/vite.config.ts",
     "vite.package.ts",
     "scripts/check-dist-imports.mjs"
@@ -67,6 +70,10 @@
       {
         "name": "sparql-node",
         "patterns": ["packages/sparql-node/**"]
+      },
+      {
+        "name": "domain",
+        "patterns": ["packages/domain/**"]
       }
     ],
     "rules": [
@@ -76,6 +83,10 @@
       },
       {
         "from": "sparql-node",
+        "allow": ["core"]
+      },
+      {
+        "from": "domain",
         "allow": ["core"]
       }
     ]

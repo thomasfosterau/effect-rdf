@@ -1,0 +1,80 @@
+{
+  "$schema": "https://www.schemastore.org/package",
+  "name": "@thomasfosterau/effect-rdf-domain",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The RDF encoding of @thomasfosterau/effect-domain ontologies: instances to and from RDF with their correspondences as rdf:type, and a CLI that scaffolds Type.make code from a Turtle or OWL ontology",
+  "keywords": [
+    "ddd",
+    "effect",
+    "ontology",
+    "owl",
+    "rdf",
+    "typescript"
+  ],
+  "homepage": "https://github.com/thomasfosterau/effect-rdf/tree/trunk/packages/domain#readme",
+  "bugs": {
+    "url": "https://github.com/thomasfosterau/effect-rdf/issues"
+  },
+  "license": "MIT",
+  "author": "Thomas Foster <me@thomasfoster.au>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thomasfosterau/effect-rdf.git",
+    "directory": "packages/domain"
+  },
+  "bin": {
+    "effect-domain-scaffold": "./bin/effect-domain-scaffold.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./*": {
+        "types": "./dist/*.d.mts",
+        "default": "./dist/*.mjs"
+      }
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "docgen": "docgen"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@thomasfosterau/effect-rdf": "workspace:*"
+  },
+  "devDependencies": {
+    "@effect/docgen": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@thomasfosterau/effect-domain": "catalog:",
+    "@thomasfosterau/effect-parse": "catalog:",
+    "@thomasfosterau/effect-xml": "catalog:",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@thomasfosterau/effect-domain": "catalog:peers",
+    "@thomasfosterau/effect-parse": "catalog:peers",
+    "@thomasfosterau/effect-xml": "catalog:peers",
+    "effect": "catalog:platform-node-peers"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

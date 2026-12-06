@@ -27,10 +27,11 @@ const program = Effect.gen(function* () {
 
 ## Packages
 
-| Package                                                                | What it is                                                                                                                     |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| [`@thomasfosterau/effect-rdf`](packages/core/README.md)                | The toolkit: data model at the root, one subpath per syntax and engine (`/turtle`, `/jsonld`, `/sparql`, `/shacl`, `/shex`, …) |
-| [`@thomasfosterau/effect-sparql-node`](packages/sparql-node/README.md) | The Node SPARQL Protocol server, CLI and typed `SparqlApi`                                                                     |
+| Package                                                                              | What it is                                                                                                                     |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| [`@thomasfosterau/effect-rdf`](packages/core/README.md)                              | The toolkit: data model at the root, one subpath per syntax and engine (`/turtle`, `/jsonld`, `/sparql`, `/shacl`, `/shex`, …) |
+| [`@thomasfosterau/effect-sparql-node`](packages/sparql-node/README.md)               | The Node SPARQL Protocol server, CLI and typed `SparqlApi`                                                                     |
+| [`@thomasfosterau/effect-rdf-domain`](packages/domain/README.md) (not yet published) | The RDF encoding of effect-domain ontologies, and the `effect-domain-scaffold` CLI                                             |
 
 ## More
 
