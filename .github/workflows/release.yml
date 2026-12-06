@@ -1,6 +1,6 @@
 name: Release
 
-# Changesets, split so only publishing waits for approval: `select` picks the
+# Changesets, split so only publishing holds `id-token: write`: `select` picks the
 # mode, `version` opens the "chore: version packages" PR, and `publish` (the
 # only job in the protected `release` environment with `id-token: write`)
 # publishes to npm through trusted publishing. See docs/PUBLISHING.md.
