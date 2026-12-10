@@ -381,6 +381,13 @@ export default defineConfig({
         ].join(' && '),
         cache: false,
       },
+      // The `latest` CI leg: only what runs on Node, so the Node-independent
+      // gates run once (create's docs/testing.md).
+      'ci:node': {
+        command:
+          './scripts/fetch-test-suites.sh && vp run --concurrency-limit 2 -r test:unit && vp run -r build && vp run check:dist',
+        cache: false,
+      },
       // One Istanbul map for every package (coverage/coverage-final.json),
       // which `fallow audit` reads for CRAP scores.
       'test:coverage': {

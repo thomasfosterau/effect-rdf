@@ -45,13 +45,13 @@ Every version lives in the `pnpm-workspace.yaml` catalog; `package.json` files u
 - **TypeScript**: `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `erasableSyntaxOnly`; relative imports carry `.ts`.
 - **Lint** findings are fixed, not suppressed. A rule is turned off only in `vite.config.ts`, scoped to the files where it cannot apply, with its reason.
 - **Comments.** A file-level comment only when it adds non-obvious context (under 50 words). Doc comments on exports where they help someone reading IntelliSense, with `@since` and `@category`. Inline comments only for what the code can't say: workarounds, performance, non-obvious decisions. Never reference issues, PRs or CI runs; stable links to external specifications are fine.
-- **Tests** live in `packages/<name>/test/` (a subpath's in `test/<subpath>/`), import from `vite-plus/test`, and use `@effect/vitest` (`it.effect`) when effectful. Test logic, edge cases and regressions, not what the type system enforces. The conformance suites are the behavioural spec: a skipped test is listed with its reason. The examples in [guide.md](guide.md) and `packages/core/docs/csvw.md` are run by tests; change both together.
+- **Tests** follow the shared [testing policy](https://github.com/thomasfosterau/create/blob/trunk/docs/testing.md), live in `packages/<name>/test/` (a subpath's in `test/<subpath>/`), import from `vite-plus/test`, and use `@effect/vitest` (`it.effect`) when effectful. Test logic, edge cases and regressions, not what the type system enforces. The conformance suites are the behavioural spec: a skipped test is listed with its reason. The examples in [guide.md](guide.md) and `packages/core/docs/csvw.md` are run by tests; change both together.
 
 ## Before you push
 
 Run `vp run ci`. For CI parity start clean: `rm -rf node_modules packages/*/node_modules packages/*/dist && vp install --frozen-lockfile`. Say in the PR body which gates couldn't run.
 
-CI ([ci.yml](../.github/workflows/ci.yml)) runs `vp run ci` on Node `lts` and `latest`. Workflows pin each action to a full commit SHA with its version in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot updates both. `uvx zizmor --offline .github` audits the workflows.
+CI ([ci.yml](../.github/workflows/ci.yml)) runs `vp run ci` on Node `lts`, and `vp run ci:node` (the suites, build and `check:dist`) on `latest`; the dev container builds only when its inputs change. Workflows pin each action to a full commit SHA with its version in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot updates both. `uvx zizmor --offline .github` audits the workflows.
 
 ## Changesets
 
