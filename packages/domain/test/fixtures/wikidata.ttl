@@ -1,0 +1,31 @@
+# A Wikidata-style import for the RdfEncoding suite: items under Wikidata's
+# entity namespace, typed with the app's classes or a class one is equivalent
+# to, with labels, statements and values beyond what the ontology declares.
+@prefix ns: <https://example.org/ns#> .
+@prefix schema: <https://schema.org/> .
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+wd:Q7259 a ns:Person, wd:Q5 ;
+  schema:name "Ada Lovelace", "Ada Lovelace"@en, "Ada King"@en-GB ;
+  ns:birthYear "1815"^^xsd:gYear ;
+  rdfs:label "Ada Lovelace"@en, "أدا لافلايس"@ar--rtl ;
+  wdt:P569 "1815-12-10T00:00:00Z"^^xsd:dateTime ;
+  wdt:P26 _:spouse ;
+  owl:sameAs <https://dbpedia.org/resource/Ada_Lovelace> .
+
+_:spouse rdfs:label "William King-Noel"@en .
+
+wd:Q46896 a schema:Event ;
+  ns:title "Analytical Engine lecture" ;
+  ns:attendance 120 ;
+  ns:open true ;
+  ns:tags "computing", "history" ;
+  ns:organiser wd:Q7259 ;
+  ns:speakers wd:Q7259, <https://elsewhere.example/babbage> ;
+  wdt:P585 "1842-10-01"^^xsd:date .
+
+wd:Q5 rdfs:label "human"@en .

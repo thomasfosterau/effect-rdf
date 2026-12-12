@@ -72,6 +72,24 @@ export interface Decoded<T extends Type.Any> {
 }
 
 /**
+ * A dataset read as instances by {@link RdfEncoding.importAll}, with every
+ * quad none of them holds.
+ *
+ * @since 0.1.0
+ * @category models
+ */
+export interface Imported<T extends Type.Any> {
+  readonly instances: ReadonlyArray<Decoded<T>>;
+  /**
+   * The quads no instance holds: those of subjects with no type of the
+   * ontology, those in a named graph, and values an open statement cannot
+   * hold (blank nodes, triple terms and directional strings). Encoding the
+   * instances and adding `rest` gives back every quad of the dataset.
+   */
+  readonly rest: Dataset.Dataset;
+}
+
+/**
  * An instance that cannot be written as RDF, or a subject that is not an
  * instance of the ontology: no type of it, two unrelated ones, a field
  * whose values do not decode, or a relationship target outside `base`.
@@ -95,6 +113,8 @@ export class RdfEncodingError extends Schema.TaggedError<
  */
 export interface RdfEncoding<Types extends Type.Any> {
   readonly ontology: Ontology.Ontology<Types>;
+  /** The namespaces it was made with. */
+  readonly options: Options;
   /** The class IRI of `type` in the app's vocabulary. */
   readonly classOf: (type: Types) => Term.NamedNode;
   /** The subject IRI of the instance with `id`. */
@@ -104,20 +124,24 @@ export interface RdfEncoding<Types extends Type.Any> {
   /** The predicate an instance of `type` uses for `field`. */
   readonly predicateOf: (type: Types, field: string) => Option.Option<Term.NamedNode>;
   /**
-   * The quads of one instance: an `rdf:type` for its instance type and for
-   * each published class its type is equivalent to or narrower than (never a
-   * close one), a quad per field value but the sensitive fields, and its open
-   * statements.
+   * The quads of one instance: an `rdf:type` for its instance type and its
+   * supertypes, and for each published class they are equivalent to or
+   * narrower than (never a close one); a quad per field value but the
+   * sensitive fields; and its open statements.
    */
   readonly encode: (
     id: string,
     instance: Type.Instance<Types>,
   ) => Effect.Effect<ReadonlyArray<Term.Quad>, RdfEncodingError>;
   /**
-   * The instance `subject` names in `dataset`: its instance type is the most
-   * specific type of the ontology it has as `rdf:type`, and every quad of it
-   * that is neither a field nor one of the classes {@link encode} writes is
-   * an open statement (blank-node and triple-term values are skipped).
+   * The instance `subject` names in the default graph of `dataset`. Its
+   * instance type is the most specific type of the ontology it has as
+   * `rdf:type`, by the type's own class or a published class the type is
+   * equivalent to. A field holds the values it would write back as the same
+   * quad; every other quad of the subject but the classes {@link encode}
+   * writes is an open statement, so an imported value of another datatype,
+   * language or lexical form is kept as it came. Blank-node, triple-term and
+   * directional values are skipped: {@link importAll} returns them.
    */
   readonly decode: (
     dataset: Dataset.Dataset,
@@ -127,6 +151,13 @@ export interface RdfEncoding<Types extends Type.Any> {
   readonly decodeAll: (
     dataset: Dataset.Dataset,
   ) => Effect.Effect<ReadonlyArray<Decoded<Types>>, RdfEncodingError>;
+  /**
+   * Every instance in `dataset`, as {@link decodeAll} reads them, and the
+   * quads none of them holds, so an import loses no triple.
+   */
+  readonly importAll: (
+    dataset: Dataset.Dataset,
+  ) => Effect.Effect<Imported<Types>, RdfEncodingError>;
 }
 
 /** How one exposed field of a type is written. */
@@ -256,7 +287,7 @@ const statementOf = (quad: Term.Quad): Option.Option<OpenStatement.OpenStatement
       OpenStatement.make(quad.predicate.value, OpenStatement.reference(object.value)),
     );
   }
-  if (!Term.isLiteral(object)) return Option.none();
+  if (!Term.isLiteral(object) || object.direction !== undefined) return Option.none();
   const options =
     object.language !== ''
       ? { language: object.language }
@@ -267,6 +298,15 @@ const statementOf = (quad: Term.Quad): Option.Option<OpenStatement.OpenStatement
     OpenStatement.make(quad.predicate.value, OpenStatement.literal(object.value, options)),
   );
 };
+
+/** Why a required single-valued field holds none of its objects, the first of them `object`. */
+const unheld = (field: Field, node: Term.Subject, object: Term.Object) =>
+  failure(
+    node,
+    field.relationship
+      ? `${field.name} targets ${object.toString()}, which is not under the base`
+      : `${field.name} has ${object.toString()}, which it would write as another term`,
+  );
 
 /**
  * The RDF encoding of `ontology`. A field's predicate is its
@@ -304,8 +344,9 @@ export const make = <Types extends Type.Any>(
   ontology: Ontology.Ontology<Types>,
   options: Options,
 ): RdfEncoding<Types> => {
-  const classOf = (type: Type.Any): Term.NamedNode =>
-    Term.namedNode(`${options.vocabulary}${type.name}`);
+  const className = (name: string): Term.NamedNode =>
+    Term.namedNode(`${options.vocabulary}${name}`);
+  const classOf = (type: Type.Any): Term.NamedNode => className(type.name);
   const subject = (id: string): Term.NamedNode =>
     Term.namedNode(`${options.base}${encodeURIComponent(id)}`);
   const idOf = (term: Term.Term): Option.Option<string> =>
@@ -325,32 +366,40 @@ export const make = <Types extends Type.Any>(
       decode: Schema.decodeEffect(json) as Plan['decode'],
       fields: Arr.map(R.toEntries(exposed), ([name, schema]) => ({
         name,
-        predicate: Option.getOrElse(propertyOf(schema), () =>
-          Term.namedNode(`${options.vocabulary}${name}`),
-        ),
+        predicate: Option.getOrElse(propertyOf(schema), () => className(name)),
         many: Arr.contains(many, name),
         relationship: Option.isSome(Relationship.declarationOf(schema)),
         optional: SchemaAST.isOptional(schema.ast),
       })),
       classes: [
-        classOf(type),
+        ...Arr.map(type.ancestors, className),
         ...Arr.map(Correspondence.classesOf(type), (iri) => Term.namedNode(iri)),
       ],
     };
   };
-  const plans = R.fromEntries(
-    Arr.map(ontology.types, (type) => [type.name, planOf(type)] as const),
-  );
+  const planList = Arr.map(ontology.types, planOf);
+  const plans = R.fromEntries(Arr.map(planList, (found) => [found.type.name, found] as const));
   const plan = (name: string): Option.Option<Plan> => R.get(plans, name);
 
-  const valueQuad = (
-    node: Term.NamedNode,
+  /** The plans whose instances `rdf:type` with a class may be: its own type's, and those equivalent to it. */
+  const recognised = Arr.flatMap(planList, (found) => [
+    [classOf(found.type), found] as const,
+    ...Arr.filterMap(found.type.correspondences, (correspondence) =>
+      correspondence.strength === 'equivalent'
+        ? Result.succeed([Term.namedNode(correspondence.iri), found] as const)
+        : Result.failVoid,
+    ),
+  ]);
+  const recognisedClasses = Arr.dedupeWith(
+    Arr.map(recognised, ([iri]) => iri),
+    (a: Term.NamedNode, b: Term.NamedNode) => a.equals(b),
+  );
+
+  const valueTerm = (
     field: Field,
     value: Schema.Json,
-  ): Effect.Effect<Term.Quad, Schema.SchemaError> =>
-    field.relationship && P.isString(value)
-      ? Effect.succeed(Term.quad(node, field.predicate, subject(value)))
-      : Effect.map(toLiteral(value), (literal) => Term.quad(node, field.predicate, literal));
+  ): Effect.Effect<Term.Object, Schema.SchemaError> =>
+    field.relationship && P.isString(value) ? Effect.succeed(subject(value)) : toLiteral(value);
 
   const encode = (
     id: string,
@@ -373,7 +422,10 @@ export const make = <Types extends Type.Any>(
               onSome: (value): ReadonlyArray<Schema.Json> =>
                 field.many && isJsonArray(value) ? value : [value],
             }),
-            (value) => valueQuad(node, field, value),
+            (value) =>
+              Effect.map(valueTerm(field, value), (object) =>
+                Term.quad(node, field.predicate, object),
+              ),
             { concurrency: 1 },
           ),
         { concurrency: 1 },
@@ -390,12 +442,12 @@ export const make = <Types extends Type.Any>(
 
   /** The most specific type of the ontology `node` has as `rdf:type`. */
   const instanceType = (dataset: Dataset.Dataset, node: Term.Subject) => {
-    const candidates = Arr.getSomes(
-      Arr.map(Dataset.objectsOf(dataset, node, rdf.type), (type) =>
-        Term.isNamedNode(type) && type.value.startsWith(options.vocabulary)
-          ? plan(type.value.slice(options.vocabulary.length))
-          : Option.none(),
+    const types = Dataset.objectsOf(dataset, node, rdf.type, Term.defaultGraph);
+    const candidates = Arr.dedupeWith(
+      Arr.filterMap(recognised, ([iri, found]) =>
+        Arr.some(types, (type) => type.equals(iri)) ? Result.succeed(found) : Result.failVoid,
       ),
+      (a, b) => a === b,
     );
     const specific = Arr.filter(candidates, (candidate) =>
       Arr.every(candidates, (other) => Arr.contains(candidate.type.ancestors, other.type.name)),
@@ -414,101 +466,148 @@ export const make = <Types extends Type.Any>(
     });
   };
 
-  const fieldValue = (field: Field, node: Term.Subject, objects: ReadonlyArray<Term.Object>) => {
-    const values = Effect.forEach(
-      Arr.sort(objects, Term.Order),
-      (object) =>
-        field.relationship
-          ? Effect.fromOption(idOf(object)).pipe(
-              Effect.mapError(() =>
-                failure(
-                  node,
-                  `${field.name} targets ${object.toString()}, which is not under the base`,
-                ),
-              ),
-            )
-          : Effect.mapError(fromObject(object), (error) => failure(node, error.message)),
-      { concurrency: 1 },
-    );
-    return Effect.map(values, (decoded) =>
-      field.many ? Option.some<Schema.Json>(decoded) : Arr.head<Schema.Json>(decoded),
+  /** The value `object` stands for, if `field` would write that value back as `object` itself. */
+  const heldValue = (
+    field: Field,
+    object: Term.Object,
+  ): Effect.Effect<Option.Option<Schema.Json>> => {
+    const value: Effect.Effect<Option.Option<Schema.Json>> = field.relationship
+      ? Effect.succeed(idOf(object))
+      : Effect.option(fromObject(object));
+    return Effect.flatMap(value, (found) =>
+      Option.match(found, {
+        onNone: () => Effect.succeedNone,
+        onSome: (json) =>
+          Effect.map(Effect.option(valueTerm(field, json)), (written) =>
+            Option.filter(written, (term) => term.equals(object)).pipe(Option.as(json)),
+          ),
+      }),
     );
   };
 
-  const decode = (
-    dataset: Dataset.Dataset,
-    node: Term.Subject,
-  ): Effect.Effect<Decoded<Types>, RdfEncodingError> =>
+  /** One field's encoded value, if it has one, and the quads that hold it. */
+  const fieldOf = (dataset: Dataset.Dataset, node: Term.Subject, field: Field) =>
+    Effect.gen(function* () {
+      const objects = Arr.sort(
+        Dataset.objectsOf(dataset, node, field.predicate, Term.defaultGraph),
+        Term.Order,
+      );
+      const held = Arr.getSomes(
+        yield* Effect.forEach(
+          objects,
+          (object) =>
+            Effect.map(
+              heldValue(field, object),
+              Option.map((json) => [object, json] as const),
+            ),
+          { concurrency: 1 },
+        ),
+      );
+      if (!field.many && held.length > 1) {
+        return yield* failure(node, `${field.name} has ${held.length} values`);
+      }
+      const values = Arr.map(held, ([, json]) => json);
+      const value: Option.Option<Schema.Json> = field.many
+        ? Arr.isReadonlyArrayEmpty(values) && field.optional
+          ? Option.none()
+          : Option.some(values)
+        : Arr.head(values);
+      if (Option.isNone(value) && !field.optional) {
+        const [first] = objects;
+        if (first !== undefined) return yield* unheld(field, node, first);
+      }
+      return {
+        entry: Option.map(value, (present) => [field.name, present] as const),
+        quads: Arr.map(held, ([object]) => Term.quad(node, field.predicate, object)),
+      };
+    });
+
+  /** The instance `node` names, and the quads of `dataset` it holds. */
+  const decodeHeld = (dataset: Dataset.Dataset, node: Term.Subject) =>
     Effect.gen(function* () {
       const id = yield* Effect.fromOption(idOf(node)).pipe(
         Effect.mapError(() => failure(node, 'it is not under the base')),
       );
       const found = yield* instanceType(dataset, node);
-      const encoded = yield* Effect.forEach(
-        found.fields,
-        (field) => {
-          const objects = Dataset.objectsOf(dataset, node, field.predicate);
-          if (!field.many && objects.length > 1) {
-            return Effect.fail(failure(node, `${field.name} has ${objects.length} values`));
-          }
-          return Effect.map(fieldValue(field, node, objects), (value) =>
-            Option.map(
-              Arr.isReadonlyArrayEmpty(objects) && field.optional ? Option.none() : value,
-              (present) => [field.name, present] as const,
-            ),
-          );
-        },
-        { concurrency: 1 },
-      );
+      const read = yield* Effect.forEach(found.fields, (field) => fieldOf(dataset, node, field), {
+        concurrency: 1,
+      });
       const fields = yield* found
-        .decode(R.fromEntries(Arr.getSomes(encoded)))
+        .decode(R.fromEntries(Arr.getSomes(Arr.map(read, (field) => field.entry))))
         .pipe(Effect.mapError((error) => failure(node, error.message)));
-      const predicates = Arr.map(found.fields, (field) => field.predicate.value);
-      const supertypeClasses = Arr.map(
-        found.type.ancestors,
-        (name) => `${options.vocabulary}${name}`,
+      const fieldQuads = Arr.flatMap(read, (field) => field.quads);
+      const isWrittenClass = (quad: Term.Quad) =>
+        quad.predicate.equals(rdf.type) && Arr.some(found.classes, (c) => c.equals(quad.object));
+      const others = Arr.sort(
+        Arr.filter(
+          Dataset.match(dataset, { subject: node, graph: Term.defaultGraph }),
+          (quad) => !isWrittenClass(quad) && !Arr.some(fieldQuads, (held) => held.equals(quad)),
+        ),
+        Term.QuadOrder,
       );
-      const written = [...Arr.map(found.classes, (c) => c.value), ...supertypeClasses];
       const statements = Arr.getSomes(
-        Arr.map(
-          Arr.sort(
-            Arr.filter(
-              Dataset.match(dataset, { subject: node }),
-              (quad) =>
-                !Arr.contains(predicates, quad.predicate.value) &&
-                !(
-                  quad.predicate.equals(rdf.type) &&
-                  Term.isNamedNode(quad.object) &&
-                  Arr.contains(written, quad.object.value)
-                ),
-            ),
-            Term.QuadOrder,
-          ),
-          statementOf,
+        Arr.map(others, (quad) =>
+          Option.map(statementOf(quad), (statement) => [quad, statement] as const),
         ),
       );
-      const instance: Exposed<Type.Any> = { type: found.type.name, fields, statements };
-      // SAFETY: `found` is the plan of a type of `ontology`, and `fields` decoded through its exposed fields.
-      return { id, instance: instance as Exposed<Types> };
+      const instance: Exposed<Type.Any> = {
+        type: found.type.name,
+        fields,
+        statements: Arr.map(statements, ([, statement]) => statement),
+      };
+      return {
+        // SAFETY: `found` is the plan of a type of `ontology`, and `fields` decoded through its exposed fields.
+        decoded: { id, instance: instance as Exposed<Types> } satisfies Decoded<Types>,
+        held: [
+          ...Dataset.match(dataset, {
+            subject: node,
+            predicate: rdf.type,
+            graph: Term.defaultGraph,
+          }).filter(isWrittenClass),
+          ...fieldQuads,
+          ...Arr.map(statements, ([quad]) => quad),
+        ],
+      };
     });
 
-  const decodeAll = (dataset: Dataset.Dataset) =>
-    Effect.forEach(
-      Arr.sort(
-        Arr.dedupeWith(
-          Arr.flatMap(ontology.types, (type) =>
-            Dataset.subjectsOf(dataset, rdf.type, classOf(type)),
-          ),
-          (a: Term.Subject, b: Term.Subject) => a.equals(b),
+  const decode = (
+    dataset: Dataset.Dataset,
+    node: Term.Subject,
+  ): Effect.Effect<Decoded<Types>, RdfEncodingError> =>
+    Effect.map(decodeHeld(dataset, node), ({ decoded }) => decoded);
+
+  /** Every subject of `dataset` typed with a class an instance type is recognised by, in term order. */
+  const instancesIn = (dataset: Dataset.Dataset) =>
+    Arr.sort(
+      Arr.dedupeWith(
+        Arr.flatMap(recognisedClasses, (iri) =>
+          Dataset.subjectsOf(dataset, rdf.type, iri, Term.defaultGraph),
         ),
-        Term.Order,
+        (a: Term.Subject, b: Term.Subject) => a.equals(b),
       ),
-      (node) => decode(dataset, node),
-      { concurrency: 1 },
+      Term.Order,
+    );
+
+  const decodeAll = (dataset: Dataset.Dataset) =>
+    Effect.forEach(instancesIn(dataset), (node) => decode(dataset, node), { concurrency: 1 });
+
+  const importAll = (dataset: Dataset.Dataset) =>
+    Effect.map(
+      Effect.forEach(instancesIn(dataset), (node) => decodeHeld(dataset, node), {
+        concurrency: 1,
+      }),
+      (read) => ({
+        instances: Arr.map(read, ({ decoded }) => decoded),
+        rest: Dataset.difference(
+          dataset,
+          Dataset.fromIterable(Arr.flatMap(read, ({ held }) => held)),
+        ),
+      }),
     );
 
   return {
     ontology,
+    options,
     classOf,
     subject,
     idOf,
@@ -522,5 +621,6 @@ export const make = <Types extends Type.Any>(
     encode,
     decode,
     decodeAll,
+    importAll,
   };
 };

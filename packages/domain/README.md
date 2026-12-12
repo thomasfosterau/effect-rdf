@@ -46,7 +46,8 @@ effect-domain-scaffold ontology.ttl --class https://example.org/ns#Event --out s
 
 | Module        | What it holds                                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `RdfEncoding` | `make(ontology, { vocabulary, base })`: instances to quads and back, with their correspondences as `rdf:type`     |
+| `RdfEncoding` | `make(ontology, { vocabulary, base })`: instances to quads and back; `importAll` loses no triple of an import     |
+| `Vocabulary`  | `publish(encoding)`: the ontology as RDFS, its correspondences as OWL, RDFS and SKOS terms                        |
 | `Scaffold`    | `scaffold(dataset, { classes })`: `Type.make` code for chosen classes of an ontology, with correspondences filled |
 | `Cli`         | The `effect-domain-scaffold` command                                                                              |
 

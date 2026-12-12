@@ -22,3 +22,10 @@ export * as RdfEncoding from './RdfEncoding.ts';
  * @since 0.1.0
  */
 export * as Scaffold from './Scaffold.ts';
+
+/**
+ * An app's ontology published as RDFS, with its correspondences.
+ *
+ * @since 0.1.0
+ */
+export * as Vocabulary from './Vocabulary.ts';
