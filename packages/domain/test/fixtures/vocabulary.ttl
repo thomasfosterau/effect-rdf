@@ -1,0 +1,45 @@
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix ns: <https://example.org/ns#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix schema: <https://schema.org/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+
+ns:Agent a rdfs:Class ;
+    rdfs:label "Agent" ;
+    owl:equivalentClass foaf:Agent .
+
+ns:Event a rdfs:Class ;
+    rdfs:label "Event" ;
+    owl:equivalentClass schema:Event .
+
+ns:Person a rdfs:Class ;
+    rdfs:label "Person" ;
+    rdfs:subClassOf ns:Agent, schema:Person ;
+    skos:closeMatch wd:Q5 .
+
+ns:birthYear a rdf:Property ;
+    rdfs:domain ns:Person ;
+    rdfs:label "birthYear" ;
+    rdfs:subPropertyOf wdt:P569 .
+
+ns:organiser a rdf:Property ;
+    rdfs:domain ns:Event ;
+    rdfs:label "organiser" ;
+    rdfs:range ns:Agent .
+
+ns:speakers a rdf:Property ;
+    rdfs:domain ns:Event ;
+    rdfs:label "speakers" ;
+    rdfs:range ns:Person .
+
+ns:summary a rdf:Property ;
+    rdfs:label "summary" .
+
+ns:title a rdf:Property ;
+    rdfs:domain ns:Event ;
+    rdfs:label "title" ;
+    owl:equivalentProperty schema:name .

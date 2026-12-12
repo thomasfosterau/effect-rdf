@@ -1,5 +1,6 @@
 /**
- * `RdfEncoding`: instances to quads and back, through Turtle and JSON-LD.
+ * `RdfEncoding`: instances to quads and back, through Turtle and JSON-LD, and
+ * the Wikidata-style import in `fixtures/wikidata.ttl`.
  */
 import { describe, expect, it } from '@effect/vitest';
 import * as Arr from 'effect/Array';
@@ -7,6 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Schema from 'effect/Schema';
+import { readFileSync } from 'node:fs';
 import {
   Correspondence,
   FieldRole,
@@ -93,27 +95,33 @@ const encodeAll = Effect.map(
   (quads) => Dataset.fromIterable(Arr.flatten(quads)),
 );
 
+const lines = (dataset: Dataset.Dataset) =>
+  Arr.map(Dataset.toSortedArray(dataset), (quad) => quad.toString());
+
 const sortedStatements = (statements: OpenStatement.Statements) =>
   Arr.sortWith(statements, (statement) => statement.property, Order.String);
 
 describe('RdfEncoding.encode', () => {
-  it.effect('types an instance with its own class and the classes its type corresponds to', () =>
-    Effect.gen(function* () {
-      const dataset = Dataset.fromIterable(yield* encoding.encode('ada lovelace', ada));
-      const types = Dataset.objectsOf(dataset, encoding.subject('ada lovelace'), rdf.type);
-      expect(
-        Arr.sort(
-          Arr.map(types, (t) => t.toString()),
-          Order.String,
-        ),
-      ).toEqual([
-        // The asserted class is an open statement.
-        '<http://www.wikidata.org/entity/Q5>',
-        '<http://xmlns.com/foaf/0.1/Agent>',
-        `<${ns}Person>`,
-        `<${schemaOrg('Person')}>`,
-      ]);
-    }),
+  it.effect(
+    "types an instance with its own and its supertypes' classes and their correspondences",
+    () =>
+      Effect.gen(function* () {
+        const dataset = Dataset.fromIterable(yield* encoding.encode('ada lovelace', ada));
+        const types = Dataset.objectsOf(dataset, encoding.subject('ada lovelace'), rdf.type);
+        expect(
+          Arr.sort(
+            Arr.map(types, (t) => t.toString()),
+            Order.String,
+          ),
+        ).toEqual([
+          // The asserted class is an open statement.
+          '<http://www.wikidata.org/entity/Q5>',
+          '<http://xmlns.com/foaf/0.1/Agent>',
+          `<${ns}Agent>`,
+          `<${ns}Person>`,
+          `<${schemaOrg('Person')}>`,
+        ]);
+      }),
   );
 
   it.effect('uses a Resource.property predicate and leaves sensitive fields out', () =>
@@ -205,7 +213,7 @@ describe('RdfEncoding.decode', () => {
     }),
   );
 
-  it.effect('takes the most specific type and ignores supertype classes', () =>
+  it.effect('takes the most specific type, and holds the supertype classes it writes', () =>
     Effect.gen(function* () {
       const subject = encoding.subject('ada lovelace');
       const dataset = Dataset.add(
@@ -258,8 +266,137 @@ describe('RdfEncoding.decode', () => {
     }),
   );
 
+  it.effect('keeps a value its field would write as another term as an open statement', () =>
+    Effect.gen(function* () {
+      const subject = encoding.subject('grace');
+      const born = Term.literal('1906', node('http://www.w3.org/2001/XMLSchema#gYear'));
+      const dataset = Dataset.make(
+        Term.quad(subject, rdf.type, encoding.classOf(Person)),
+        Term.quad(subject, node(schemaOrg('name')), Term.literal('Grace Hopper')),
+        Term.quad(subject, node(schemaOrg('name')), Term.literal('Grace Hopper', 'en')),
+        Term.quad(subject, node(`${ns}birthYear`), born),
+      );
+      const { instance } = yield* encoding.decode(dataset, subject);
+      expect(instance.fields).toEqual({ name: 'Grace Hopper' });
+      expect(instance.statements).toEqual([
+        OpenStatement.make(
+          `${ns}birthYear`,
+          OpenStatement.literal('1906', { datatype: born.datatype.value }),
+        ),
+        OpenStatement.make(
+          schemaOrg('name'),
+          OpenStatement.literal('Grace Hopper', { language: 'en' }),
+        ),
+      ]);
+    }),
+  );
+
+  it.effect('takes a type from a class it is equivalent to', () =>
+    Effect.gen(function* () {
+      const subject = encoding.subject('grace');
+      const dataset = Dataset.make(
+        Term.quad(subject, rdf.type, node('http://xmlns.com/foaf/0.1/Agent')),
+        Term.quad(subject, node(schemaOrg('name')), Term.literal('Grace')),
+      );
+      expect(yield* encoding.decodeAll(dataset)).toEqual([
+        { id: 'grace', instance: { type: 'Agent', fields: { name: 'Grace' }, statements: [] } },
+      ]);
+    }),
+  );
+
+  it.effect('reads only the default graph', () =>
+    Effect.gen(function* () {
+      const subject = encoding.subject('grace');
+      const graph = node('https://example.org/graph');
+      const dataset = Dataset.make(
+        Term.quad(subject, rdf.type, encoding.classOf(Agent), graph),
+        Term.quad(subject, node(schemaOrg('name')), Term.literal('Grace'), graph),
+      );
+      const { instances, rest } = yield* encoding.importAll(dataset);
+      expect(instances).toEqual([]);
+      expect(lines(rest)).toEqual(lines(dataset));
+    }),
+  );
+
   it('names instances under the base', () => {
     expect(encoding.idOf(encoding.subject('a/b c'))).toEqual(Option.some('a/b c'));
     expect(encoding.idOf(node('https://elsewhere.example/a'))).toEqual(Option.none());
   });
+});
+
+describe('RdfEncoding.importAll', () => {
+  const wikidata = RdfEncoding.make(ontology, {
+    vocabulary: ns,
+    base: 'http://www.wikidata.org/entity/',
+  });
+  const fixture = Effect.map(
+    Turtle.parse(readFileSync(new URL('fixtures/wikidata.ttl', import.meta.url), 'utf8')),
+    ({ dataset }) => dataset,
+  );
+  const reencode = (
+    instances: ReadonlyArray<RdfEncoding.Decoded<(typeof ontology.types)[number]>>,
+  ) =>
+    Effect.map(
+      Effect.forEach(instances, ({ id, instance }) => wikidata.encode(id, instance), {
+        concurrency: 1,
+      }),
+      (quads) => Dataset.fromIterable(Arr.flatten(quads)),
+    );
+
+  it.effect('imports a Wikidata-style dataset with no triple lost', () =>
+    Effect.gen(function* () {
+      const dataset = yield* fixture;
+      const { instances, rest } = yield* wikidata.importAll(dataset);
+      expect(
+        Arr.map(instances, ({ id, instance }) => [id, instance.type, instance.fields]),
+      ).toEqual([
+        [
+          'Q46896',
+          'Event',
+          {
+            title: 'Analytical Engine lecture',
+            attendance: 120,
+            open: true,
+            tags: ['computing', 'history'],
+            organiser: 'Q7259',
+            speakers: ['Q7259'],
+          },
+        ],
+        ['Q7259', 'Person', { name: 'Ada Lovelace' }],
+      ]);
+      // The asserted class is an open statement, never the instance type.
+      expect(OpenStatement.assertedClasses(instances[1]?.instance.statements ?? [])).toEqual([
+        'http://www.wikidata.org/entity/Q5',
+      ]);
+      // A subject outside the ontology, a blank-node value and a directional string.
+      expect(lines(rest)).toEqual([
+        expect.stringMatching(
+          /^_:\S+ <http:\/\/www\.w3\.org\/2000\/01\/rdf-schema#label> "William King-Noel"@en \.$/,
+        ),
+        '<http://www.wikidata.org/entity/Q5> <http://www.w3.org/2000/01/rdf-schema#label> "human"@en .',
+        '<http://www.wikidata.org/entity/Q7259> <http://www.w3.org/2000/01/rdf-schema#label> "أدا لافلايس"@ar--rtl .',
+        expect.stringMatching(
+          /^<http:\/\/www\.wikidata\.org\/entity\/Q7259> <http:\/\/www\.wikidata\.org\/prop\/direct\/P26> _:\S+ \.$/,
+        ),
+      ]);
+      const exported = Dataset.union(yield* reencode(instances), rest);
+      expect(Dataset.isSubset(dataset, exported)).toBe(true);
+      // All the export adds is the classes an import left implicit.
+      expect(lines(Dataset.difference(exported, dataset))).toEqual([
+        `<http://www.wikidata.org/entity/Q46896> <${rdf.type.value}> <${ns}Event> .`,
+        `<http://www.wikidata.org/entity/Q7259> <${rdf.type.value}> <http://xmlns.com/foaf/0.1/Agent> .`,
+        `<http://www.wikidata.org/entity/Q7259> <${rdf.type.value}> <${ns}Agent> .`,
+        `<http://www.wikidata.org/entity/Q7259> <${rdf.type.value}> <${schemaOrg('Person')}> .`,
+      ]);
+    }),
+  );
+
+  it.effect('reads its own export back as the same instances', () =>
+    Effect.gen(function* () {
+      const { instances, rest } = yield* wikidata.importAll(yield* fixture);
+      const again = yield* wikidata.importAll(Dataset.union(yield* reencode(instances), rest));
+      expect(again.instances).toEqual(instances);
+      expect(lines(again.rest)).toEqual(lines(rest));
+    }),
+  );
 });
