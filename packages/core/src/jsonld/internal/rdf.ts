@@ -45,7 +45,7 @@ import {
   hasOwn,
   loop,
 } from './util.ts';
-import { parseJson } from './json.ts';
+import { parse as parseJson } from '../../internal/json.ts';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 

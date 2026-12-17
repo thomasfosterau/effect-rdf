@@ -1,7 +1,7 @@
 /**
- * The one `JSON.parse` call of this package. It stays native because the
- * engine's `SyntaxError` text is part of the metadata error messages, and
- * `Schema.fromJsonString` replaces it with a generic issue.
+ * JSON values for the CSVW metadata processor: parsing (through the
+ * package's one native `JSON.parse`, whose `SyntaxError` text the metadata
+ * error messages keep) and object helpers.
  *
  * @internal
  */
@@ -9,6 +9,7 @@ import type * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
+import * as Json from '../../internal/json.ts';
 import type * as Schema from 'effect/Schema';
 
 /**
@@ -17,10 +18,7 @@ import type * as Schema from 'effect/Schema';
  * @internal
  */
 export const parseJson = (text: string): Result.Result<Schema.Json, string> =>
-  Result.try({
-    try: (): Schema.Json => JSON.parse(text),
-    catch: (e) => (e instanceof SyntaxError ? e.message : String(e)),
-  });
+  Result.mapError(Json.parse(text), (e) => e.message);
 
 /**
  * Whether a JSON value is an object (not an array, not `null`).

@@ -57,7 +57,7 @@ import * as Dataset from '../Dataset.ts';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Serialization from '../Serialization.ts';
 import * as Term from '../Term.ts';
-import { parseJson } from './internal/json.ts';
+import { parse as parseJson } from '../internal/json.ts';
 
 const FORMAT_NAME = 'RDF/JSON';
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';

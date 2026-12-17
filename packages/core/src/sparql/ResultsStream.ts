@@ -26,7 +26,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import type * as Term from '../Term.ts';
 import * as B from './Bindings.ts';
-import * as Json from './internal/json.ts';
+import * as Json from '../internal/json.ts';
 import * as Results from './Results.ts';
 
 /**

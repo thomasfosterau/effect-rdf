@@ -48,7 +48,7 @@ import {
   isString,
   loop,
 } from './internal/util.ts';
-import { parseJson } from './internal/json.ts';
+import { parse as parseJson } from '../internal/json.ts';
 import * as Predicate from 'effect/Predicate';
 
 /** An empty context (`{}` or `[]`), which compaction leaves out of the output. */

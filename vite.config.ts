@@ -159,12 +159,12 @@ export default defineConfig({
         ],
         rules: { 'effecttsgo/unstable-api-usage': 'off' },
       },
-      // The one native `JSON.parse` per nested subpath: `Schema.fromJsonString`
+      // The package's one native `JSON.parse`: `Schema.fromJsonString`
       // replaces the engine's SyntaxError with "Expected a valid JSON
       // string", and the parsers' error messages (and the positions in them)
       // are part of their contract.
       {
-        files: ['packages/*/src/*/internal/json.ts'],
+        files: ['packages/core/src/internal/json.ts'],
         rules: { 'effect/avoid-direct-json': 'off' },
       },
       // Public signatures over arbitrary JSON-LD / ShExJ / N3 JSON: a JSON-LD
