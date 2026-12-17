@@ -1,5 +1,40 @@
 # @thomasfosterau/effect-rdf
 
+## 0.6.0
+
+### Minor Changes
+
+- [#269](https://github.com/thomasfosterau/effect-rdf/pull/269) [`58f1c6b`](https://github.com/thomasfosterau/effect-rdf/commit/58f1c6b2b135e5ef73be9aa7581efd785d62152d) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Small fixes from the architecture audit:
+  
+  - The format registry (`Formats`, `parserFor`, `serializerFor`, `toSchema`, the SPARQL `codecs`) holds `Parser` and `Serializer` rather than `Parser<any>` / `Serializer<any>`. `Parser` and `Serializer` declare their members with method syntax, so a parser with narrower options is still a `Parser`, and options a format doesn't take no longer type-check.
+  - XSD lexical checks follow XSD 1.1: `base64Binary` rejects a space after the last character, `token` treats only space, tab, CR and LF as whitespace, and `Name`, `NCName` and `NMTOKEN` use XML's exact name characters, astral ones included.
+  - `Iri.relativize` falls back to an absolute-path reference when the same-directory one would not round-trip.
+  - N3 values hash once even when their hash is 0, and the ShExC printer escapes IRIs and strings with `Term.escapeIri` and `Term.escapeString`.
+
+- [#266](https://github.com/thomasfosterau/effect-rdf/pull/266) [`2adc70d`](https://github.com/thomasfosterau/effect-rdf/commit/2adc70d23b960acd9fa999c07f953f7883e81ac7) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The `@thomasfosterau/effect-parse` peer range is now `^0.5.0 || ^0.6.0`, the lines the suites pass against. 0.6 was left out before; 0.4 is dropped because the grammars no longer load with it. Upgrade effect-parse to 0.5 or 0.6 if you are on 0.4.
+
+- [#259](https://github.com/thomasfosterau/effect-rdf/pull/259) [`d1aa9ed`](https://github.com/thomasfosterau/effect-rdf/commit/d1aa9edff03769fc71cc64f80abb1cc87ee81304) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `DocumentLoader.layerHttp` now refuses non-HTTP schemes, `localhost` and loopback, private and link-local addresses, times out after 10 seconds, refuses documents over 1 MiB and keeps at most 100 documents in its cache. `layerHttpWith` and `makeHttpWith` take an `HttpOptions` to change those limits, `refusal(url)` explains a refusal, and `cached` takes a `capacity`. HTML script extraction is now linear in the page size.
+
+- [#261](https://github.com/thomasfosterau/effect-rdf/pull/261) [`98d4951`](https://github.com/thomasfosterau/effect-rdf/commit/98d49514f1943d0b051b57bdc6af235b4d7a690e) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `Rdfs.closure(…, { full: true })` now adds the RDF and RDFS axiomatic triples (with the `rdf:_n` axioms for the `rdf:_n` the graph uses) and rule rdfs1, so it entails what RDF 1.1 Semantics requires, such as `ex:Dog rdf:type rdfs:Class` from `ex:rex rdf:type ex:Dog`. The default mode is unchanged.
+
+- [#264](https://github.com/thomasfosterau/effect-rdf/pull/264) [`71763ac`](https://github.com/thomasfosterau/effect-rdf/commit/71763aca014dc0f73b953069e2a6dce4a2eee3d0) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Faster SPARQL joins and JSON results. `QuadStore` has an optional `snapshotMatcher`: a store that holds its quads in memory (the built-in one does) returns a synchronous matcher over one snapshot, and the engine then evaluates a basic graph pattern over a single graph without building a stream per solution. A wrapper that replaces a store's `match` must replace or drop `snapshotMatcher` too. SPARQL JSON results write each row with `JSON.stringify` rather than through a Schema encoder; the output is unchanged.
+
+- [#260](https://github.com/thomasfosterau/effect-rdf/pull/260) [`420f9f4`](https://github.com/thomasfosterau/effect-rdf/commit/420f9f4544640d9f254b5ba1168d1f6f647676a6) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `ORDER BY` now orders literals consistently: numerics (all numeric datatypes, `NaN` first) by value, other typed literals by datatype and then value, so the order no longer depends on the input order. `xsd:float` values are written in the float canonical form (`0.1` is `1.0E-1`; new `Xsd.canonicalFloat`). `Lexical.blankNodeLabel` now encodes labels starting with `x_` as well, and writes escaped labels as `x_…`, so two distinct blank nodes never get the same label.
+
+- [#265](https://github.com/thomasfosterau/effect-rdf/pull/265) [`0bfed75`](https://github.com/thomasfosterau/effect-rdf/commit/0bfed75b225acccf88786302b236e2ce5f2f2a0f) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The SPARQL server can gzip its responses. With `compress: true` (or `--compress` / `SPARQL_SERVER_COMPRESS` on the CLI), streamed and byte responses are gzipped, still streamed, for clients whose `Accept-Encoding` admits gzip, and every such response carries `Vary: Accept-Encoding`. It is off by default, for servers behind a proxy that compresses.
+
+- [#258](https://github.com/thomasfosterau/effect-rdf/pull/258) [`3c682ec`](https://github.com/thomasfosterau/effect-rdf/commit/3c682ec171ead948f50220704fe437a984ff3e65) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The SPARQL server refuses cross-origin writes. An update or Graph Store write is answered `403` when its `Origin` is neither the server's own nor admitted by `cors.allowedOrigins`, or when the browser marks it `Sec-Fetch-Site: cross-site`, so a form on another site cannot change the store (CSRF). Requests without those headers and permissive CORS (`cors: true`) are unaffected. New: `Options.isCrossOriginWrite`.
+  
+  Breaking for `effect-sparql-server`: the command is now read-only unless given `--writable` (`SPARQL_SERVER_WRITABLE`), listens on `127.0.0.1` unless given `--host`, and bounds each query to 30 seconds and 100,000 results (`--timeout 0` and `--max-results 0` lift the limits). `--read-only` is still accepted and is the default; with `--writable` it is an error. `Cli.defaults` holds the defaults.
+
+- [#256](https://github.com/thomasfosterau/effect-rdf/pull/256) [`37274b0`](https://github.com/thomasfosterau/effect-rdf/commit/37274b034aa475da192f4164352d6ca06c2e55ed) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Writers no longer let a term inject statements or query text. N-Triples, N-Quads, Turtle and TriG fail with `RdfSerializeError` on a literal whose language tag is not an RDF `LANGTAG` or whose direction is not `ltr`/`rtl`. `Generator` throws the new `Generator.GenerateError` for such a literal or for a variable name that is not a SPARQL `VARNAME`, and encodes blank-node labels that are not valid SPARQL labels. RDF/XML and the SPARQL XML and JSON results readers reject a malformed `xml:lang` (and JSON results an `its:dir` other than `ltr`/`rtl`). New: `LanguageTag.isLangTag`, `Lexical.isWritableLanguage`, `Lexical.isVarName`.
+
+### Patch Changes
+
+- [#263](https://github.com/thomasfosterau/effect-rdf/pull/263) [`792bec2`](https://github.com/thomasfosterau/effect-rdf/commit/792bec2dc3053e1d28688d7c280e00d72d65b22a) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Faster pattern matching and serialisation. `Dataset.count` no longer builds the matching quads, `Dataset.match` skips index lookups that match every quad, and the in-memory SPARQL store streams matches instead of copying them. The Turtle writer's list detection is linear in the list's length, and the N-Triples writers validate each IRI term once and reuse its cached key.
+
+- [#262](https://github.com/thomasfosterau/effect-rdf/pull/262) [`3556f4c`](https://github.com/thomasfosterau/effect-rdf/commit/3556f4ce4a95fa86fa75a85c117d0fd5a3920807) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - SPARQL evaluation is faster: `MINUS` looks up the right side through an index instead of scanning it for every solution, `ORDER BY … LIMIT` keeps only the top `offset + limit` solutions instead of sorting all of them, date and duration values are parsed once per literal, and string comparison takes a fast path without surrogates.
+
 ## 0.5.0
 
 ### Minor Changes

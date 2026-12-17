@@ -1,5 +1,22 @@
 # @thomasfosterau/effect-sparql-node
 
+## 0.6.0
+
+### Minor Changes
+
+- [#266](https://github.com/thomasfosterau/effect-rdf/pull/266) [`2adc70d`](https://github.com/thomasfosterau/effect-rdf/commit/2adc70d23b960acd9fa999c07f953f7883e81ac7) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The `@thomasfosterau/effect-parse` peer range is now `^0.5.0 || ^0.6.0`, the lines the suites pass against. 0.6 was left out before; 0.4 is dropped because the grammars no longer load with it. Upgrade effect-parse to 0.5 or 0.6 if you are on 0.4.
+
+- [#265](https://github.com/thomasfosterau/effect-rdf/pull/265) [`0bfed75`](https://github.com/thomasfosterau/effect-rdf/commit/0bfed75b225acccf88786302b236e2ce5f2f2a0f) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The SPARQL server can gzip its responses. With `compress: true` (or `--compress` / `SPARQL_SERVER_COMPRESS` on the CLI), streamed and byte responses are gzipped, still streamed, for clients whose `Accept-Encoding` admits gzip, and every such response carries `Vary: Accept-Encoding`. It is off by default, for servers behind a proxy that compresses.
+
+- [#258](https://github.com/thomasfosterau/effect-rdf/pull/258) [`3c682ec`](https://github.com/thomasfosterau/effect-rdf/commit/3c682ec171ead948f50220704fe437a984ff3e65) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The SPARQL server refuses cross-origin writes. An update or Graph Store write is answered `403` when its `Origin` is neither the server's own nor admitted by `cors.allowedOrigins`, or when the browser marks it `Sec-Fetch-Site: cross-site`, so a form on another site cannot change the store (CSRF). Requests without those headers and permissive CORS (`cors: true`) are unaffected. New: `Options.isCrossOriginWrite`.
+  
+  Breaking for `effect-sparql-server`: the command is now read-only unless given `--writable` (`SPARQL_SERVER_WRITABLE`), listens on `127.0.0.1` unless given `--host`, and bounds each query to 30 seconds and 100,000 results (`--timeout 0` and `--max-results 0` lift the limits). `--read-only` is still accepted and is the default; with `--writable` it is an error. `Cli.defaults` holds the defaults.
+
+### Patch Changes
+
+- Updated dependencies [[`58f1c6b`](https://github.com/thomasfosterau/effect-rdf/commit/58f1c6b2b135e5ef73be9aa7581efd785d62152d), [`792bec2`](https://github.com/thomasfosterau/effect-rdf/commit/792bec2dc3053e1d28688d7c280e00d72d65b22a), [`2adc70d`](https://github.com/thomasfosterau/effect-rdf/commit/2adc70d23b960acd9fa999c07f953f7883e81ac7), [`d1aa9ed`](https://github.com/thomasfosterau/effect-rdf/commit/d1aa9edff03769fc71cc64f80abb1cc87ee81304), [`98d4951`](https://github.com/thomasfosterau/effect-rdf/commit/98d49514f1943d0b051b57bdc6af235b4d7a690e), [`71763ac`](https://github.com/thomasfosterau/effect-rdf/commit/71763aca014dc0f73b953069e2a6dce4a2eee3d0), [`3556f4c`](https://github.com/thomasfosterau/effect-rdf/commit/3556f4ce4a95fa86fa75a85c117d0fd5a3920807), [`420f9f4`](https://github.com/thomasfosterau/effect-rdf/commit/420f9f4544640d9f254b5ba1168d1f6f647676a6), [`0bfed75`](https://github.com/thomasfosterau/effect-rdf/commit/0bfed75b225acccf88786302b236e2ce5f2f2a0f), [`3c682ec`](https://github.com/thomasfosterau/effect-rdf/commit/3c682ec171ead948f50220704fe437a984ff3e65), [`37274b0`](https://github.com/thomasfosterau/effect-rdf/commit/37274b034aa475da192f4164352d6ca06c2e55ed)]:
+  - @thomasfosterau/effect-rdf@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
