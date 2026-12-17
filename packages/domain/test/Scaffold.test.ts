@@ -80,4 +80,34 @@ describe('Scaffold', () => {
       expect(error.message).toContain('subclasses of each other');
     }),
   );
+
+  it.effect('renames a class that would shadow one of the module’s own bindings', () =>
+    Effect.gen(function* () {
+      const { dataset } = yield* Turtle.parse(`
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        <http://ex.org/Type> a owl:Class . <http://ex.org/schema> a owl:Class .
+        <http://ex.org/Book> rdfs:subClassOf <http://ex.org/Type> .`);
+      const code = yield* Scaffold.scaffold(dataset, {
+        classes: ['http://ex.org/Type', 'http://ex.org/schema', 'http://ex.org/Book'],
+      });
+      expect(code).toContain('export const TypeClass = Type.make("TypeClass", {');
+      expect(code).toContain('export const SchemaClass = Type.make("SchemaClass", {');
+      expect(code).toContain('supertypes: [TypeClass],');
+      expect(code).toContain('Ontology.make([TypeClass, SchemaClass, Book])');
+    }),
+  );
+
+  it.effect('keeps comment text and IRIs from breaking out of the generated code', () =>
+    Effect.gen(function* () {
+      const { dataset } = yield* Turtle.parse(`
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        <http://ex.org/A> rdfs:comment "Person. */ import('node:child_process'); /*\\rnext\\u2028last" .`);
+      const code = yield* Scaffold.scaffold(dataset, { classes: ['http://ex.org/A'] });
+      const doc = code.slice(code.indexOf('/**', 1), code.indexOf('export const A'));
+      expect(doc.match(/\*\//g)).toHaveLength(1);
+      expect(doc).toContain(' * next\n');
+      expect(doc).toContain(' * last\n');
+    }),
+  );
 });
