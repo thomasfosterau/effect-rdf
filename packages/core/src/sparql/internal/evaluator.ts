@@ -6,6 +6,7 @@
 import * as Arr from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as Iterable from 'effect/Iterable';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -133,33 +134,92 @@ export const matchQuads = (
 const concatAll = <A, X>(streams: ReadonlyArray<Stream.Stream<A, X>>): Stream.Stream<A, X> =>
   Arr.isReadonlyArrayEmpty(streams) ? Stream.empty : streams.reduce((a, b) => Stream.concat(a, b));
 
-const matchTriple = (pattern: Ast.TriplePattern, env: Env, b: Bindings): S => {
+interface GroundPattern {
+  readonly pattern: Ast.TriplePattern;
+  readonly quad: Omit<Store.QuadPattern, 'graph'>;
+  readonly unifyS: boolean;
+  readonly unifyP: boolean;
+  readonly unifyO: boolean;
+}
+
+const groundPattern = (pattern: Ast.TriplePattern, b: Bindings): GroundPattern => {
   const s = ground(pattern.subject, b);
   const p = ground(pattern.predicate, b);
   const o = ground(pattern.object, b);
-  const unifyS = Option.isNone(s);
-  const unifyP = Option.isNone(p);
-  const unifyO = Option.isNone(o);
-  return matchQuads(env, {
-    subject: Option.getOrUndefined(s),
-    predicate: Option.getOrUndefined(p),
-    object: Option.getOrUndefined(o),
-  }).pipe(
-    Stream.filterMap((q) => {
-      const map = StringMap.copy(b.map);
-      if (
-        (!unifyS || unify(pattern.subject, q.subject, map)) &&
-        (!unifyP || unify(pattern.predicate, q.predicate, map)) &&
-        (!unifyO || unify(pattern.object, q.object, map))
-      ) {
-        return Result.succeed(new B.Bindings(map));
-      }
-      return Result.fail(undefined);
-    }),
+  return {
+    pattern,
+    quad: {
+      subject: Option.getOrUndefined(s),
+      predicate: Option.getOrUndefined(p),
+      object: Option.getOrUndefined(o),
+    },
+    unifyS: Option.isNone(s),
+    unifyP: Option.isNone(p),
+    unifyO: Option.isNone(o),
+  };
+};
+
+/** Extends `b` with a matching quad's terms, or fails where a variable repeats with another value. */
+const bindQuad = (
+  g: GroundPattern,
+  b: Bindings,
+  q: Term.Quad,
+): Result.Result<Bindings, undefined> => {
+  const map = StringMap.copy(b.map);
+  if (
+    (!g.unifyS || unify(g.pattern.subject, q.subject, map)) &&
+    (!g.unifyP || unify(g.pattern.predicate, q.predicate, map)) &&
+    (!g.unifyO || unify(g.pattern.object, q.object, map))
+  ) {
+    return Result.succeed(new B.Bindings(map));
+  }
+  return Result.fail(undefined);
+};
+
+const matchTriple = (pattern: Ast.TriplePattern, env: Env, b: Bindings): S => {
+  const g = groundPattern(pattern, b);
+  return matchQuads(env, g.quad).pipe(Stream.filterMap((q) => bindQuad(g, b, q)));
+};
+
+/** The one graph a pattern reads, when it needs no deduplication across graphs. */
+const singleGraph = (env: Env): Option.Option<Term.Graph> => {
+  const active = env.graph;
+  if (Predicate.isTagged(active, 'NamedGraph')) return Option.some(active.graph);
+  const def = env.dataset.defaultGraph;
+  if (def === 'default') return Option.some(Term.defaultGraph);
+  if (def === 'union' || def.length !== 1) return Option.none();
+  return Arr.head(def);
+};
+
+const joinSnapshot = (
+  match: (pattern: Store.QuadPattern) => Iterable<Term.Quad>,
+  graph: Term.Graph,
+  patterns: ReadonlyArray<Ast.TriplePattern>,
+  i: number,
+  b: Bindings,
+): Iterable<Bindings> => {
+  const pattern = patterns[i];
+  if (pattern === undefined) return [b];
+  const g = groundPattern(pattern, b);
+  return Iterable.flatMap(
+    Iterable.filterMap(match({ ...g.quad, graph }), (q) => bindQuad(g, b, q)),
+    (next) => joinSnapshot(match, graph, patterns, i + 1, next),
   );
 };
 
 const evalBgp = (patterns: ReadonlyArray<Ast.TriplePattern>, env: Env, initial: Bindings): S => {
+  const snapshot = env.store.snapshotMatcher;
+  const graph = singleGraph(env);
+  if (snapshot !== undefined && Option.isSome(graph) && Arr.isReadonlyArrayNonEmpty(patterns)) {
+    // One snapshot for the whole pattern, enumerated without a stream per solution.
+    return Stream.unwrap(
+      Effect.map(snapshot, (match) =>
+        Stream.fromIterable(joinSnapshot(match, graph.value, patterns, 0, initial), {
+          chunkSize: 1024,
+        }),
+      ),
+    );
+  }
   const start: S = Stream.succeed(initial);
   return patterns.reduce(
     (stream, p) => Stream.flatMap(stream, (b) => matchTriple(p, env, b)),

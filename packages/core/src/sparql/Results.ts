@@ -287,9 +287,6 @@ export const termFromJson = (j: JsonTerm): Term.GroundTerm => Term.fromJson(j);
 
 const decodeJsonResults = Schema.decodeUnknownResult(JsonResultsSchema);
 
-// Any JSON value as its text (exactly `JSON.stringify`).
-const encodeJsonText = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-
 const jsonFormat: ResultsFormat = {
   name: 'SPARQL Results JSON',
   mediaType: 'application/sparql-results+json',
@@ -303,7 +300,7 @@ const serializeJson = <E>(result: SelectResult<E> | AskResult): Stream.Stream<st
     return Stream.succeed(`{"head":{},"boolean":${result.value}}\n`);
   }
   const vars = result.variables.map((v) => v.value);
-  const head = `{"head":{"vars":${encodeJsonText(vars)}},"results":{"bindings":[`;
+  const head = `{"head":{"vars":${JsonText.stringify(vars)}},"results":{"bindings":[`;
   return Stream.concat(
     Stream.concat(
       Stream.succeed(head),
@@ -314,7 +311,7 @@ const serializeJson = <E>(result: SelectResult<E> | AskResult): Stream.Stream<st
           if (t !== undefined) row[v] = termToJson(t);
         });
         // Variables bound but not projected are not serialised.
-        return `${i > 0 ? ',' : ''}\n${encodeJsonText(row)}`;
+        return `${i > 0 ? ',' : ''}\n${JsonText.stringify(row)}`;
       }),
     ),
     Stream.succeed('\n]}}\n'),

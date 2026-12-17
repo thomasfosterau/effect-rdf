@@ -364,6 +364,7 @@ describe('SPARQL endpoint', () => {
       Effect.map(Store.makeMemory(data), (store) => ({
         ...store,
         estimate: undefined,
+        snapshotMatcher: undefined,
         match: (pattern: Store.QuadPattern) =>
           Stream.concat(
             Stream.fromEffect(Effect.sleep('2 seconds')).pipe(Stream.drain),

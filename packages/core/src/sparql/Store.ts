@@ -167,6 +167,18 @@ export interface QuadStoreShape {
   ) => Effect.Effect<A, E | StoreError, R>;
   /** Native algebra evaluation, if supported. */
   readonly query?: QueryCapability | undefined;
+  /**
+   * Reads one consistent snapshot and matches patterns against it
+   * synchronously, if the backend holds its quads in memory. The engine then
+   * evaluates a basic graph pattern over a single graph without building a
+   * stream per solution. It must match exactly what `match` would, so a
+   * wrapper that replaces `match` must replace or drop this too.
+   *
+   * @since 0.6.0
+   */
+  readonly snapshotMatcher?:
+    | Effect.Effect<(pattern: QuadPattern) => Iterable<Term.Quad>, StoreError>
+    | undefined;
 }
 
 /**
@@ -252,6 +264,14 @@ export const makeMemory = (
             ),
           );
         }),
+      snapshotMatcher: Effect.map(
+        Ref.get(state),
+        (s) =>
+          (pattern: QuadPattern): Iterable<Term.Quad> => {
+            const p = toDatasetPattern(pattern);
+            return Option.isNone(p) ? [] : Dataset.matchLazy(s.dataset, p.value);
+          },
+      ),
       estimate: count,
       count,
       graphs: Stream.fromIterableEffect(Effect.map(Ref.get(state), namedGraphs)),
