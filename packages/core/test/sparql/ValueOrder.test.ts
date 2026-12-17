@@ -2,7 +2,7 @@ import { describe, expect, it } from '@effect/vitest';
 import * as Arr from 'effect/Array';
 import * as Order from 'effect/Order';
 import { Term, Xsd } from '@thomasfosterau/effect-rdf';
-import { compareTerms, numLiteral } from '../../src/sparql/internal/values.ts';
+import { compareCodepoints, compareTerms, numLiteral } from '../../src/sparql/internal/values.ts';
 
 const xsd = (local: string) => Term.namedNode(`http://www.w3.org/2001/XMLSchema#${local}`);
 const lit = (value: string, local: string) => Term.literal(value, xsd(local));
@@ -46,5 +46,16 @@ describe('xsd:float canonical form', () => {
     expect(Xsd.canonicalFloat(16777217)).toBe('1.6777216E7');
     expect(numLiteral({ kind: 2, v: Math.fround(0.1) }).value).toBe('1.0E-1');
     expect(Xsd.canonicalFloat(Number.NEGATIVE_INFINITY)).toBe('-INF');
+  });
+});
+
+describe('compareCodepoints', () => {
+  it('orders by code point, not UTF-16 unit, when surrogates are involved', () => {
+    // U+FFFF sorts before U+1F600, though its UTF-16 unit is larger than 0xD83D.
+    expect(compareCodepoints('a\uFFFF', 'a\u{1F600}')).toBe(-1);
+    expect(compareCodepoints('a\u{1F600}', 'a\uFFFF')).toBe(1);
+    expect(compareCodepoints('\u{1F600}', '\u{1F600}b')).toBe(-1);
+    expect(compareCodepoints('\u{1F601}', '\u{1F600}')).toBe(1);
+    expect(compareCodepoints('b', 'a')).toBe(1);
   });
 });
