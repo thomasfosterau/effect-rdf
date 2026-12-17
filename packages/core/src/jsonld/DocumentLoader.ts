@@ -11,15 +11,18 @@
  */
 import * as Arr from 'effect/Array';
 import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
 import * as Layer from 'effect/Layer';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
+import * as Stream from 'effect/Stream';
 import * as Headers from 'effect/http/Headers';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import type * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import * as Iri from '../Iri.ts';
 import * as LinkHeader from './internal/linkHeader.ts';
 import { parseJson } from './internal/json.ts';
@@ -268,6 +271,34 @@ const attributes = (tag: string): Attributes => {
 const attribute = (attrs: Attributes, name: string): Option.Option<string> =>
   MutableHashMap.get(attrs, name);
 
+interface ScriptElement {
+  readonly attrs: Attributes;
+  readonly content: string;
+}
+
+// The `<script>` elements of an HTML document, in one linear scan: each search
+// starts where the last one ended, and a tag without its `</script>` ends the
+// scan (a backtracking regex was quadratic in unclosed tags).
+const scriptElements = (html: string): ReadonlyArray<ScriptElement> => {
+  const open = /<script(?=[\s>])/gi;
+  const close = /<\/script\s*>/gi;
+  return Arr.unfold(0, (from) => {
+    open.lastIndex = from;
+    const start = open.exec(html);
+    if (start === null) return Option.none();
+    const end = html.indexOf('>', start.index);
+    if (end === -1) return Option.none();
+    close.lastIndex = end + 1;
+    const closing = close.exec(html);
+    if (closing === null) return Option.none();
+    const element: ScriptElement = {
+      attrs: attributes(html.slice(start.index, end + 1)),
+      content: html.slice(end + 1, closing.index),
+    };
+    return Option.some([element, closing.index + closing[0].length] as const);
+  });
+};
+
 const parseScript = (content: string) =>
   Result.mapError(parseJson(content), (e) => JsonLdError.make('invalid script element', String(e)));
 
@@ -295,13 +326,9 @@ export const extractHtml = (
     );
     const hash = url.indexOf('#');
     const fragment = hash === -1 ? '' : decodeURIComponent(url.slice(hash + 1));
-    const scripts: Array<{ attrs: Attributes; content: string }> = [];
-    Iterable.forEach(html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi), (m) => {
-      const attrs = attributes(`<script${m[1] ?? ''}>`);
-      if (isJsonLdMediaType(mediaTypeOf(attribute(attrs, 'type')))) {
-        scripts.push({ attrs, content: m[2] ?? '' });
-      }
-    });
+    const scripts = Arr.filter(scriptElements(html), (s) =>
+      isJsonLdMediaType(mediaTypeOf(attribute(s.attrs, 'type'))),
+    );
     const remote = (document: Result.Result<unknown, JsonLdError.JsonLdError>) =>
       Effect.fromResult(
         Result.map(document, (d): RemoteDocument => ({ documentUrl, document: d })),
@@ -363,22 +390,35 @@ export const fromFetch = (
 };
 
 /**
- * Wraps a loader with an in-memory cache of successfully loaded documents.
+ * Wraps a loader with an in-memory cache of successfully loaded documents,
+ * holding at most `capacity` (default 100) and evicting the least recently
+ * used.
  *
  * @since 0.1.0
  * @category combinators
  */
-export const cached = (loader: Loader): Loader => {
+export const cached = (loader: Loader, options?: { readonly capacity?: number }): Loader => {
+  const capacity = Math.max(1, options?.capacity ?? 100);
   const cache = MutableHashMap.empty<string, RemoteDocument>();
+  // Re-inserting moves a key to the end, so the first key is the least recently used.
+  const remember = (key: string, doc: RemoteDocument) => {
+    MutableHashMap.remove(cache, key);
+    MutableHashMap.set(cache, key, doc);
+    if (MutableHashMap.size(cache) > capacity) {
+      Option.map(Iterable.head(MutableHashMap.keys(cache)), (oldest) =>
+        MutableHashMap.remove(cache, oldest),
+      );
+    }
+  };
   return {
-    load: (url, options) =>
+    load: (url, loadOptions) =>
       Effect.suspend(() => {
-        const key = `${options?.extractAllScripts === true ? '*' : ''}${url}`;
+        const key = `${loadOptions?.extractAllScripts === true ? '*' : ''}${url}`;
         return Option.match(MutableHashMap.get(cache, key), {
-          onSome: (hit) => Effect.succeed(hit),
+          onSome: (hit) => Effect.sync(() => (remember(key, hit), hit)),
           onNone: () =>
-            Effect.tap(loader.load(url, options), (doc) =>
-              Effect.sync(() => MutableHashMap.set(cache, key, doc)),
+            Effect.tap(loader.load(url, loadOptions), (doc) =>
+              Effect.sync(() => remember(key, doc)),
             ),
         });
       }),
@@ -467,16 +507,134 @@ const ACCEPT =
   'application/ld+json, application/json;q=0.9, text/html;q=0.8, application/xhtml+xml;q=0.8, */*;q=0.1';
 
 /**
- * Builds a loader on top of an `HttpClient`.
+ * The request policy of the HTTP loader. Every field is optional; the
+ * defaults suit a loader that processes untrusted JSON-LD.
  *
- * @since 0.1.0
+ * @since 0.6.0
+ * @category models
+ */
+export interface HttpOptions {
+  /**
+   * Allow loopback, private, link-local and other non-public addresses
+   * (default `false`). Only the URL's host is checked, not what a name
+   * resolves to or where a redirect leads, so this is no substitute for
+   * network egress rules.
+   */
+  readonly allowPrivateHosts?: boolean;
+  /** Time limit for one request, body included (default 10 seconds). */
+  readonly timeout?: Duration.Input;
+  /** The largest body accepted, in bytes (default 1 MiB). */
+  readonly maxBytes?: number;
+  /** How many documents the cache holds (default 100). */
+  readonly cacheSize?: number;
+}
+
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+const isPrivateIpv4 = (host: string): boolean => {
+  const m = IPV4.exec(host);
+  if (m === null) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  );
+};
+
+const isPrivateIpv6 = (host: string): boolean => {
+  const h = host.toLowerCase();
+  if (h === '::' || h === '::1') return true;
+  if (/^f[cd]/.test(h) || /^fe[89ab]/.test(h)) return true;
+  // IPv4-mapped (`::ffff:a.b.c.d`; the URL parser writes it in hex)
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (mapped !== null) {
+    const hi = Number.parseInt(mapped[1] ?? '0', 16);
+    const lo = Number.parseInt(mapped[2] ?? '0', 16);
+    return isPrivateIpv4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  return false;
+};
+
+/**
+ * Why the HTTP loader refuses a URL, or `None` when it may fetch it: the
+ * scheme must be `http` or `https`, and unless `allowPrivateHosts` the host
+ * must not be `localhost` or a loopback, private, link-local, shared or
+ * reserved address.
+ *
+ * @since 0.6.0
+ * @category utils
+ */
+export const refusal = (url: string, options?: HttpOptions): Option.Option<string> => {
+  if (!URL.canParse(url)) return Option.some('not a URL');
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return Option.some(`scheme ${parsed.protocol} is not allowed`);
+  }
+  if (options?.allowPrivateHosts === true) return Option.none();
+  const host = parsed.hostname
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+    .toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost')) return Option.some('loopback host');
+  if (isPrivateIpv4(host) || isPrivateIpv6(host)) return Option.some('non-public address');
+  return Option.none();
+};
+
+const tooLarge = (url: string, maxBytes: number) =>
+  loadingFailed(url, `the document is larger than ${maxBytes} bytes`);
+
+/**
+ * Builds a loader on top of an `HttpClient`, with a request policy: see
+ * `HttpOptions` for what it refuses and bounds.
+ *
+ * @since 0.6.0
  * @category constructors
  */
-export const makeHttp: Effect.Effect<Loader, never, HttpClient.HttpClient> = Effect.map(
-  HttpClient.HttpClient,
-  (client) => {
+export const makeHttpWith = (
+  policy?: HttpOptions,
+): Effect.Effect<Loader, never, HttpClient.HttpClient> =>
+  Effect.map(HttpClient.HttpClient, (client) => {
+    const maxBytes = policy?.maxBytes ?? 1024 * 1024;
+    const timeout = policy?.timeout ?? '10 seconds';
+    const readBody = (url: string, response: HttpClientResponse.HttpClientResponse) => {
+      const declared = Number(
+        Option.getOrElse(Headers.get(response.headers, 'content-length'), () => '0'),
+      );
+      if (declared > maxBytes) return Effect.fail(tooLarge(url, maxBytes));
+      return response.stream.pipe(
+        Stream.mapError((e) => loadingFailed(url, String(e))),
+        Stream.runFoldEffect(
+          (): { size: number; chunks: Array<Uint8Array> } => ({ size: 0, chunks: [] }),
+          (acc, chunk) => {
+            const size = acc.size + chunk.length;
+            if (size > maxBytes) return Effect.fail(tooLarge(url, maxBytes));
+            acc.chunks.push(chunk);
+            return Effect.succeed({ size, chunks: acc.chunks });
+          },
+        ),
+        Effect.map(({ size, chunks }) => {
+          const bytes = new Uint8Array(size);
+          Arr.reduce(
+            chunks,
+            0,
+            (offset, chunk) => (bytes.set(chunk, offset), offset + chunk.length),
+          );
+          return new TextDecoder().decode(bytes);
+        }),
+      );
+    };
     const fetchResponse = (url: string, options?: LoadOptions) =>
       Effect.gen(function* () {
+        const refused = refusal(url, policy);
+        if (Option.isSome(refused)) return yield* loadingFailed(url, refused.value);
         const accept =
           options?.profile !== undefined
             ? `application/ld+json;profile="${options.profile}", ${ACCEPT}`
@@ -484,8 +642,10 @@ export const makeHttp: Effect.Effect<Loader, never, HttpClient.HttpClient> = Eff
         const request = HttpClientRequest.get(Iri.withoutFragment(url)).pipe(
           HttpClientRequest.setHeader('accept', accept),
         );
-        const response = yield* client.execute(request);
-        const body = yield* response.text;
+        const response = yield* client
+          .execute(request)
+          .pipe(Effect.mapError((e) => loadingFailed(url, String(e))));
+        const body = yield* readBody(url, response);
         const finalUrl = response.url === '' ? url : response.url;
         const hash = url.indexOf('#');
         return {
@@ -495,13 +655,28 @@ export const makeHttp: Effect.Effect<Loader, never, HttpClient.HttpClient> = Eff
           link: Option.getOrUndefined(Headers.get(response.headers, 'link')),
           body,
         } satisfies Response;
-      }).pipe(Effect.mapError((e) => loadingFailed(url, String(e))));
-    return cached(fromFetch(fetchResponse));
-  },
-);
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: timeout,
+          orElse: () => Effect.fail(loadingFailed(url, 'timed out')),
+        }),
+      );
+    return cached(fromFetch(fetchResponse), { capacity: policy?.cacheSize ?? 100 });
+  });
 
 /**
- * A caching `DocumentLoader` backed by the Effect `HttpClient`.
+ * Builds a loader on top of an `HttpClient` with the default `HttpOptions`:
+ * `http` / `https` only, no private hosts, 10 second timeout, 1 MiB bodies,
+ * 100 cached documents.
+ *
+ * @since 0.1.0
+ * @category constructors
+ */
+export const makeHttp: Effect.Effect<Loader, never, HttpClient.HttpClient> = makeHttpWith();
+
+/**
+ * A caching `DocumentLoader` backed by the Effect `HttpClient`, with the
+ * default `HttpOptions`.
  *
  * @since 0.1.0
  * @category layers
@@ -510,3 +685,15 @@ export const layerHttp: Layer.Layer<DocumentLoader, never, HttpClient.HttpClient
   DocumentLoader,
   makeHttp,
 );
+
+/**
+ * A caching `DocumentLoader` backed by the Effect `HttpClient`, with a request
+ * policy.
+ *
+ * @since 0.6.0
+ * @category layers
+ */
+export const layerHttpWith = (
+  policy?: HttpOptions,
+): Layer.Layer<DocumentLoader, never, HttpClient.HttpClient> =>
+  Layer.effect(DocumentLoader, makeHttpWith(policy));
