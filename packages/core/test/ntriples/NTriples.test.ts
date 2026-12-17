@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@effect/vitest';
 import { Dataset, Isomorphism, Term, Vocab } from '@thomasfosterau/effect-rdf';
+import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
@@ -148,5 +149,14 @@ describe('Lexical', () => {
     expect(Lexical.formatTerm(Term.literal('x', Vocab.xsd.integer))).toBe(
       '"x"^^<http://www.w3.org/2001/XMLSchema#integer>',
     );
+  });
+});
+
+describe('blank node label encoding', () => {
+  it('never maps two labels to one', () => {
+    const labels = ['ab c', 'xab_20_c', 'x_ab_20_c', 'a/b', 'xa_2f_b', 'x_a_2f_b', '', 'x', 'x_'];
+    const encoded = labels.map(Lexical.blankNodeLabel);
+    expect(Arr.dedupe(encoded)).toHaveLength(labels.length);
+    expect(encoded.every(Lexical.isBlankNodeLabel)).toBe(true);
   });
 });

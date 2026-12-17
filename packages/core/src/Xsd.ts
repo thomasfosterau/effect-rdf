@@ -397,6 +397,23 @@ export const canonicalDouble = (n: number): string => {
 };
 
 /**
+ * Formats a number in the canonical `xsd:float` form: the shortest decimal
+ * that rounds to the same single-precision value (`0.1` is `1.0E-1`, not the
+ * widened double's digits).
+ *
+ * @since 0.6.0
+ */
+export const canonicalFloat = (n: number): string => {
+  const f = Math.fround(n);
+  if (!Number.isFinite(f) || f === 0) return canonicalDouble(f);
+  const shortest = Arr.findFirst(Arr.range(1, 9), (p) => {
+    const d = Number(f.toPrecision(p));
+    return Math.fround(d) === f ? Option.some(d) : Option.none();
+  });
+  return canonicalDouble(Option.getOrElse(shortest, () => f));
+};
+
+/**
  * Formats a `BigDecimal` in the canonical `xsd:decimal` form (always
  * containing a decimal point).
  *
@@ -419,7 +436,7 @@ const canonicalOf = Match.fn((value: Value, _self: Literal) => value).pipe(
   Match.tag(
     'Double',
     'Float',
-    (value, _v, self) => new Literal(canonicalDouble(value.value), self.datatype),
+    (value, _v, self) => new Literal(canonicalFloat(value.value), self.datatype),
   ),
   Match.orElse((_value, _v, self) => self),
 );
@@ -495,8 +512,7 @@ export const double = (value: number): Literal => new Literal(canonicalDouble(va
  * @since 0.1.0
  * @category constructors
  */
-export const float = (value: number): Literal =>
-  new Literal(canonicalDouble(Math.fround(value)), dts.float);
+export const float = (value: number): Literal => new Literal(canonicalFloat(value), dts.float);
 
 /**
  * @since 0.1.0
