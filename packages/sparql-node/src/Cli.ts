@@ -91,6 +91,7 @@ Flags (environment variable in brackets; a flag wins over the environment):
       --timeout <ms>         query timeout in milliseconds (default 30000; 0 for none) [SPARQL_SERVER_TIMEOUT]
       --max-results <n>      maximum number of results per query (default 100000; 0 for none) [SPARQL_SERVER_MAX_RESULTS]
       --cors                 enable permissive CORS [SPARQL_SERVER_CORS]
+      --compress             gzip responses for clients that accept it [SPARQL_SERVER_COMPRESS]
       --union-default-graph  query the union of all graphs by default [SPARQL_SERVER_UNION_DEFAULT_GRAPH]
       --graph-per-file       load each file into a named graph (its file URL) [SPARQL_SERVER_GRAPH_PER_FILE]
       --base-url <url>       public origin of the server [SPARQL_SERVER_BASE_URL]
@@ -156,6 +157,7 @@ export const config = {
     'maximum number of results per query (default 100000; 0 for none)',
   ),
   cors: booleanFlag('cors', 'enable permissive CORS'),
+  compress: booleanFlag('compress', 'gzip responses for clients that accept it'),
   unionDefaultGraph: booleanFlag('union-default-graph', 'query the union of all graphs by default'),
   graphPerFile: booleanFlag('graph-per-file', 'load each file into a named graph (its file URL)'),
   baseUrl: stringFlag('base-url', 'public origin of the server'),
@@ -240,6 +242,7 @@ export const toArguments = (flags: Flags): Effect.Effect<Arguments, CliError> =>
       queryTimeout: yield* limit('timeout', flags.timeout, defaults.timeout),
       maxResults: yield* limit('max-results', flags.maxResults, defaults.maxResults),
       cors: flags.cors,
+      compress: flags.compress,
       logging: true,
       baseUrl,
       unionDefaultGraph: flags.unionDefaultGraph,

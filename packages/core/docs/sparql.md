@@ -305,6 +305,7 @@ for serverless runtimes.
 | `updateTimeout`      | none               | `Duration` limit for updates (`503`)                                           |
 | `maxResults`         | none               | truncate results to this many solutions / triples                              |
 | `cors`               | off                | `true` or `{ allowedOrigins, allowedHeaders, exposedHeaders, maxAge, … }`      |
+| `compress`           | off                | gzip streamed and byte responses for clients that send `Accept-Encoding: gzip` |
 | `logging`            | `false`            | log requests in `handler` / `layerRoutes` (`layerServe` logs via `HttpRouter`) |
 | `serviceDescription` | `true`             | serve the service description on `GET` without a query                         |
 | `unionDefaultGraph`  | `false`            | advertise `sd:UnionDefaultGraph`                                               |
