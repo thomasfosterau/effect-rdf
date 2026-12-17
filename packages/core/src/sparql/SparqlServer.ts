@@ -269,7 +269,11 @@ const endpoint = (options: Options.Resolved, kind: Protocol.EndpointKind) =>
     const decoded = yield* Protocol.decode(request, kind, baseIri);
     return yield* Match.value(decoded).pipe(
       Match.tag('Query', (operation) => runQuery(options, operation, baseIri)),
-      Match.tag('Update', (operation) => runUpdate(options, operation, baseIri)),
+      Match.tag('Update', (operation) =>
+        Options.isCrossOriginWrite(request, options)
+          ? Effect.fail(ProtocolErrors.forbidden('Cross-origin updates are refused'))
+          : runUpdate(options, operation, baseIri),
+      ),
       Match.tag('ServiceDescription', () =>
         Effect.gen(function* () {
           if (!options.serviceDescription) {

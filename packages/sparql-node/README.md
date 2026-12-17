@@ -19,6 +19,8 @@ pnpm add effect @thomasfosterau/effect-parse @thomasfosterau/effect-xml @thomasf
 effect-sparql-server --port 3030 data.ttl
 ```
 
+The command is read-only, listens on `127.0.0.1` and bounds each query (30 s, 100,000 results) unless told otherwise: `--writable` accepts updates, `--host 0.0.0.0` listens on every interface, and `--timeout 0` / `--max-results 0` lift the limits.
+
 ## Entry points
 
 | Module                                             | What it holds                                                           |

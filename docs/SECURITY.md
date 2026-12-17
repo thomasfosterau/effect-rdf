@@ -14,7 +14,8 @@ The packages parse documents and run queries that may come from anyone. These de
 - **RDF/XML loads no external entity or DTD** and caps entity expansion (1,000,000 characters), entity nesting (64) and element nesting (1,024). XMP inherits these, bounds-checks every JPEG / PNG segment and caps inflated `iTXt` at `maxXmpBytes`.
 - **JSON-LD nesting is bounded**; too-deep input fails with a `JsonLdError`.
 - **Network access is opt-in**: JSON-LD remote documents only through a `DocumentLoader`, ShEx imports through a `SchemaLoader`, SPARQL `SERVICE` / `LOAD` through an installed `Federation`. Don't install an unrestricted one on a public endpoint (SSRF).
-- **The SPARQL server can be bounded** with a read-only mode (`403` on updates) and a per-query time limit (`503`); use both on a public endpoint.
+- **The SPARQL server can be bounded** with a read-only mode (`403` on updates) and a per-query time limit (`503`); use both on a public endpoint. The `effect-sparql-server` command is read-only, bound to `127.0.0.1` and bounded (30 s, 100,000 results) by default.
+- **Cross-origin writes are refused** (`403`): an update or Graph Store write whose `Origin` is not the server's own or CORS-admitted, or that the browser marks `Sec-Fetch-Site: cross-site`, so a form on another site cannot change the store (CSRF).
 - **`/sparql/ai` tools run model-generated SPARQL**: read-only unless built with `toolkitWithUpdate`, capped at `maxRows`, timed out, and no `SERVICE` unless `federation: true`.
 
 ## Supply chain
