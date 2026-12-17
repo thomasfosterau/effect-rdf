@@ -278,12 +278,14 @@ interface DateValue {
   readonly zoned: boolean;
 }
 
-export const dateValue = (t: Term.Term): Option.Option<DateValue> => {
-  if (!Term.isLiteral(t) || !t.datatype.value.startsWith(XSD)) return Option.none();
+/** The date/time value of each literal met, `None` for any other. */
+const dateCache = new WeakMap<Term.Literal, Option.Option<DateValue>>();
+
+const computeDateValue = (t: Term.Literal): Option.Option<DateValue> => {
+  if (!t.datatype.value.startsWith(XSD)) return Option.none();
   const local = t.datatype.value.slice(XSD.length);
-  if (!DATE_KINDS.has(local) || !Xsd.isValidLexical(t.datatype.value, t.value)) {
-    return Option.none();
-  }
+  if (!DATE_KINDS.has(local)) return Option.none();
+  // `toValue` validates: an ill-formed literal maps to `Other`.
   const v = Xsd.toValue(t);
   if (!Predicate.isTagged(v, 'DateTime')) return Option.none();
   return Option.some({
@@ -291,6 +293,15 @@ export const dateValue = (t: Term.Term): Option.Option<DateValue> => {
     millis: v.epochMillis,
     zoned: v.timezone !== undefined,
   });
+};
+
+export const dateValue = (t: Term.Term): Option.Option<DateValue> => {
+  if (!Term.isLiteral(t)) return Option.none();
+  const cached = dateCache.get(t);
+  if (cached !== undefined) return cached;
+  const result = computeDateValue(t);
+  dateCache.set(t, result);
+  return result;
 };
 
 const FOURTEEN_HOURS = 14 * 3600 * 1000;
@@ -316,26 +327,47 @@ interface DurationValue {
   readonly seconds: number;
 }
 
-export const durationValue = (t: Term.Term): Option.Option<DurationValue> => {
-  if (!Term.isLiteral(t)) return Option.none();
+/** The duration value of each literal met, `None` for any other. */
+const durationCache = new WeakMap<Term.Literal, Option.Option<DurationValue>>();
+
+const computeDurationValue = (t: Term.Literal): Option.Option<DurationValue> => {
   const d = t.datatype.value;
   if (d !== `${XSD}duration` && d !== `${XSD}dayTimeDuration` && d !== `${XSD}yearMonthDuration`) {
     return Option.none();
   }
-  if (!Xsd.isValidLexical(d, t.value)) return Option.none();
   const v = Xsd.toValue(t);
   return Predicate.isTagged(v, 'Duration')
     ? Option.some({ kind: d.slice(XSD.length), months: v.months, seconds: v.seconds })
     : Option.none();
 };
 
+export const durationValue = (t: Term.Term): Option.Option<DurationValue> => {
+  if (!Term.isLiteral(t)) return Option.none();
+  const cached = durationCache.get(t);
+  if (cached !== undefined) return cached;
+  const result = computeDurationValue(t);
+  durationCache.set(t, result);
+  return result;
+};
+
 // -----------------------------------------------------------------------------
 // Strings
 // -----------------------------------------------------------------------------
 
+const SURROGATE = /[\uD800-\uDFFF]/;
+
 /** Compares strings by Unicode code points. */
-export const compareCodepoints = (a: string, b: string): number => {
-  if (a === b) return 0;
+export const compareCodepoints = (a: string, b: string): number =>
+  a === b
+    ? 0
+    : // Without surrogates, UTF-16 order is code point order.
+      !SURROGATE.test(a) && !SURROGATE.test(b)
+      ? a < b
+        ? -1
+        : 1
+      : compareWithSurrogates(a, b);
+
+const compareWithSurrogates = (a: string, b: string): number => {
   const n = Math.min(a.length, b.length);
   // The first offset where the strings differ (`n` if one is a prefix of the other).
   let i = 0;

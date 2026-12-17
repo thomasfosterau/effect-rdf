@@ -22,6 +22,7 @@ import * as Expression from '../Expression.ts';
 import type * as Store from '../Store.ts';
 import * as StringMap from './stringMap.ts';
 import * as V from './values.ts';
+import { loop } from '../../internal/loop.ts';
 
 type Bindings = B.Bindings;
 
@@ -680,12 +681,15 @@ const evalLeftJoin = (op: Algebra.LeftJoin, env: Env): S => {
 
 const evalMinus = (op: Algebra.Minus, env: Env): S =>
   Stream.unwrap(
-    Effect.map(materialize(op.right, env), (rs) =>
-      Stream.filter(
+    Effect.map(materialize(op.right, env), (rs) => {
+      // A right solution outside `a`'s bucket differs from it on a variable
+      // both bind, so it is incompatible and never removes `a`.
+      const index = new SolutionIndex(rs);
+      return Stream.filter(
         isUnit(op.left) ? Stream.succeed(env.context) : evaluate(op.left, env),
-        (a) => !rs.some((r) => B.sharesVariable(a, r) && B.compatible(a, r)),
-      ),
-    ),
+        (a) => !index.candidates(a).some((r) => B.sharesVariable(a, r) && B.compatible(a, r)),
+      );
+    }),
   );
 
 // -----------------------------------------------------------------------------
@@ -853,25 +857,60 @@ interface Keyed {
 
 const unbound = Option.none<Term.GroundTerm>();
 
-const evalOrderBy = (op: Algebra.OrderBy, env: Env): S =>
+const orderOf = (op: Algebra.OrderBy): Order.Order<Keyed> =>
+  Order.make<Keyed>((a, b) => {
+    // The first condition the solutions differ on decides.
+    let order: -1 | 0 | 1 = 0;
+    op.conditions.some((condition, i) => {
+      const c = V.orderCompare(a.keys[i] ?? unbound, b.keys[i] ?? unbound);
+      if (c === 0) return false;
+      order = c < 0 === condition.descending ? 1 : -1;
+      return true;
+    });
+    return order;
+  });
+
+/**
+ * The first `k` of `xs` in a stable sort by `order`, without sorting the
+ * rest: a sorted buffer of at most `k`, each element inserted after its
+ * equals.
+ */
+const topK = (xs: ReadonlyArray<Keyed>, order: Order.Order<Keyed>, k: number): Array<Keyed> => {
+  const buffer: Array<Keyed> = [];
+  xs.forEach((x) => {
+    const last = buffer[buffer.length - 1];
+    if (buffer.length >= k && (last === undefined || order(x, last) >= 0)) return;
+    // The first position whose element sorts after `x`.
+    let lo = 0;
+    let hi = buffer.length;
+    loop(() => {
+      if (lo >= hi) return false;
+      const mid = (lo + hi) >>> 1;
+      const at = buffer[mid];
+      if (at !== undefined && order(x, at) < 0) hi = mid;
+      else lo = mid + 1;
+      return true;
+    });
+    buffer.splice(lo, 0, x);
+    if (buffer.length > k) buffer.pop();
+  });
+  return buffer;
+};
+
+/** `ORDER BY`, keeping only the first `limit` solutions when one is given. */
+const evalOrderBy = (op: Algebra.OrderBy, env: Env, limit?: number): S =>
   Stream.fromIterableEffect(
     Effect.map(materialize(op.input, env), (solutions) => {
       const keyed = solutions.map((s): Keyed => ({
         s,
         keys: op.conditions.map((c) => evaluateOption(c.expression, s, env.expr)),
       }));
-      const byConditions = Order.make<Keyed>((a, b) => {
-        // The first condition the solutions differ on decides.
-        let order: -1 | 0 | 1 = 0;
-        op.conditions.some((condition, i) => {
-          const c = V.orderCompare(a.keys[i] ?? unbound, b.keys[i] ?? unbound);
-          if (c === 0) return false;
-          order = c < 0 === condition.descending ? 1 : -1;
-          return true;
-        });
-        return order;
-      });
-      return Arr.sort(keyed, byConditions).map((k) => k.s);
+      const order = orderOf(op);
+      const sorted =
+        limit !== undefined && limit < keyed.length
+          ? topK(keyed, order, limit)
+          : Arr.sort(keyed, order);
+      return sorted.map((k) => k.s);
     }),
   );
 
@@ -966,8 +1005,26 @@ const evalDistinct = (op: Algebra.Distinct | Algebra.Reduced, env: Env): S =>
     });
   });
 
+/**
+ * The input of a `LIMIT`, with an `ORDER BY` directly under it (or under a
+ * projection) cut to the first `offset + limit` solutions instead of fully
+ * sorted.
+ */
+const sliceInput = (op: Algebra.Slice, env: Env): S => {
+  const input = op.input;
+  // A store that evaluates operators itself may claim the `ORDER BY`.
+  if (op.limit === undefined || env.store.query !== undefined) return evaluate(input, env);
+  const k = op.offset + op.limit;
+  if (Predicate.isTagged(input, 'OrderBy')) return evalOrderBy(input, env, k);
+  if (Predicate.isTagged(input, 'Project') && Predicate.isTagged(input.input, 'OrderBy')) {
+    const names = input.variables.map((v) => v.value);
+    return Stream.map(evalOrderBy(input.input, env, k), (b) => B.project(b, names));
+  }
+  return evaluate(input, env);
+};
+
 const evalSlice = (op: Algebra.Slice, env: Env): S => {
-  const input = evaluate(op.input, env);
+  const input = sliceInput(op, env);
   const dropped = op.offset > 0 ? Stream.drop(input, op.offset) : input;
   return op.limit !== undefined ? Stream.take(dropped, op.limit) : dropped;
 };
