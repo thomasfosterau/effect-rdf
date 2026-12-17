@@ -14,6 +14,7 @@ import {
 } from '@thomasfosterau/effect-rdf';
 import { RdfXml } from '../../src/rdfxml/index.ts';
 import { parseBothWays, parseNTriples } from './support.ts';
+import { growth, LINEAR } from '../utils/growth.ts';
 
 const ex = Namespace.make('http://example.org/');
 const { rdf, xsd } = Vocab;
@@ -498,10 +499,13 @@ describe('RdfXml.serialize', () => {
   });
 
   it('splits long IRIs in linear time', () => {
-    const start = performance.now();
     expect(RdfXml.splitIri(`http://e/${'a'.repeat(100_000)}/`)).toEqual(Option.none());
     expect(Option.isSome(RdfXml.splitIri(`http://e/${'a'.repeat(100_000)}`))).toBe(true);
-    expect(performance.now() - start).toBeLessThan(500);
+    const ratio = growth((n) => {
+      RdfXml.splitIri(`http://e/${'a'.repeat(n)}/`);
+      RdfXml.splitIri(`http://e/${'a'.repeat(n)}`);
+    }, 200_000);
+    expect(ratio).toBeLessThan(LINEAR);
   });
 });
 

@@ -1,7 +1,9 @@
 import { assert, describe, expect, it } from '@effect/vitest';
+import * as Arr from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { Iri } from '../src/index.ts';
+import { growth, LINEAR } from './utils/growth.ts';
 
 // RFC 3986 §5.4 reference resolution examples.
 const base = 'http://a/b/c/d;p?q';
@@ -38,6 +40,17 @@ const examples: ReadonlyArray<readonly [string, string]> = [
   ['g/../h', 'http://a/b/c/h'],
   ['g;x=1/./y', 'http://a/b/c/g;x=1/y'],
   ['g;x=1/../y', 'http://a/b/c/y'],
+];
+
+/** Invalid IRIs that grow with `n`, each built to make a backtracking matcher blow up. */
+const invalidIris = (n: number) => [
+  `http://example.com/vocabulary/${'./'.repeat(n)}rel2##fragment-works`,
+  `http://example.com/${'a/'.repeat(n)}##`,
+  `http://${'a'.repeat(4 * n)} `,
+  `http://a@${'b@'.repeat(n)} `,
+  `urn:${'a:'.repeat(2 * n)}#x#`,
+  `http://e/${'./'.repeat(n)}?${'q'.repeat(n)}##`,
+  `${'a/'.repeat(2 * n)}##`,
 ];
 
 describe('Iri', () => {
@@ -111,20 +124,12 @@ describe('Iri', () => {
 
   // A nested quantifier would make a failing match exponential.
   it('rejects invalid IRIs in linear time', () => {
-    const inputs = [
-      'http://example.com/vocabulary/./rel2##fragment-works',
-      `http://example.com/vocabulary/${'./'.repeat(5000)}rel2##fragment-works`,
-      `http://example.com/${'a/'.repeat(5000)}##`,
-      `http://${'a'.repeat(20_000)} `,
-      `http://a@${'b@'.repeat(5000)} `,
-      `urn:${'a:'.repeat(10_000)}#x#`,
-      `http://e/${'./'.repeat(5000)}?${'q'.repeat(5000)}##`,
-      `${'a/'.repeat(10_000)}##`,
-    ];
-    const start = performance.now();
-    expect(inputs.filter((input) => Iri.isValid(input))).toEqual([]);
-    expect(inputs.filter((input) => Iri.isValidReference(input))).toEqual([]);
-    expect(performance.now() - start).toBeLessThan(500);
+    expect(invalidIris(5000).filter((input) => Iri.isValid(input))).toEqual([]);
+    expect(invalidIris(5000).filter((input) => Iri.isValidReference(input))).toEqual([]);
+    const ratio = growth((n) => {
+      Arr.forEach(invalidIris(n), (input) => Iri.isValid(input) || Iri.isValidReference(input));
+    }, 5000);
+    expect(ratio).toBeLessThan(LINEAR);
   });
 });
 

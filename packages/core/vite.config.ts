@@ -7,7 +7,7 @@ const bench = (...files: ReadonlyArray<string>) => ({
     .join(' && '),
 });
 
-const sparql = ['sparql/results-text', 'sparql/parser', 'sparql/optional'];
+const sparql = ['sparql/results-text', 'sparql/parser', 'sparql/optional', 'sparql/sql'];
 
 export default packageConfig({
   // The SPARQL, N3 and SQL conformance suites run thousands of manifest

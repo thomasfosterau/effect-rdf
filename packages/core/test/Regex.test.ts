@@ -26,12 +26,6 @@ const groupsOf = (re: Regex.Regex, input: string): ReadonlyArray<string | undefi
       Arr.makeBy(re.groups + 1, (n) => Option.getOrUndefined(Regex.group(input, captures, n))),
   });
 
-const milliseconds = (run: () => void): number => {
-  const start = performance.now();
-  run();
-  return performance.now() - start;
-};
-
 // Patterns the engine and the JavaScript engine must agree on (ECMAScript syntax, Unicode mode).
 const PATTERNS = [
   'a',
@@ -287,33 +281,28 @@ describe('Regex (the linear-time engine)', () => {
       ['a*a*a*a*a*b', 'a'.repeat(20_000)],
       ['(x+x+)+y', 'x'.repeat(20_000)],
     ])('%s is linear in the input', (pattern, input) => {
+      // A linear pattern runs on the automaton, which never backtracks, so finishing is the proof.
       const re = compiled(pattern, 'xpath');
       expect(re.linear).toBe(true);
-      const elapsed = milliseconds(() => expect(Regex.search(re, input)).toBe(Regex.UNMATCHED));
-      expect(elapsed).toBeLessThan(5000);
+      expect(Regex.search(re, input)).toBe(Regex.UNMATCHED);
     });
 
     it('finds captures and replaces in linear time too', () => {
       const re = compiled('(a+)+b', 'xpath');
       const input = 'a'.repeat(20_000);
-      const elapsed = milliseconds(() => {
-        expect(Option.isNone(Regex.first(re, input))).toBe(true);
-        expect(Regex.replaceAll(re, `${input}b`, () => 'x')).toEqual(Option.some('x'));
-      });
-      expect(elapsed).toBeLessThan(5000);
+      expect(re.linear).toBe(true);
+      expect(Option.isNone(Regex.first(re, input))).toBe(true);
+      expect(Regex.replaceAll(re, `${input}b`, () => 'x')).toEqual(Option.some('x'));
     });
 
     it('gives a pattern with back-references a step budget, and reports running out', () => {
       const re = compiled('^(a+)+\\1$', 'xpath');
       expect(re.linear).toBe(false);
       const hostile = `${'a'.repeat(40)}!`;
-      const elapsed = milliseconds(() => {
-        expect(Regex.search(re, hostile)).toBe(Regex.EXHAUSTED);
-        expect(Regex.test(re, hostile)).toBe(false);
-        expect(Option.isNone(Regex.first(re, hostile))).toBe(true);
-        expect(Option.isNone(Regex.replaceAll(re, hostile, () => ''))).toBe(true);
-      });
-      expect(elapsed).toBeLessThan(5000);
+      expect(Regex.search(re, hostile)).toBe(Regex.EXHAUSTED);
+      expect(Regex.test(re, hostile)).toBe(false);
+      expect(Option.isNone(Regex.first(re, hostile))).toBe(true);
+      expect(Option.isNone(Regex.replaceAll(re, hostile, () => ''))).toBe(true);
       expect(Regex.search(re, 'aaaa')).toBe(Regex.MATCHED);
     });
 

@@ -6,6 +6,7 @@ import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import { Xml } from '../../src/rdfxml/index.ts';
+import { growth, LINEAR } from '../utils/growth.ts';
 
 const parseOk = (input: string): Xml.Document => {
   const r = Xml.parseResult(input);
@@ -185,10 +186,9 @@ describe('Xml.parse', () => {
 
   it('parses many references to entities with markup in linear time', () => {
     const entities = Array.from({ length: 3000 }, (_, i) => `<!ENTITY e${i} "<b/>">`).join('');
-    const start = performance.now();
-    const doc = parseOk(`<!DOCTYPE a [${entities}]><a>${'&e0;'.repeat(20_000)}</a>`);
-    expect(doc.root.children).toHaveLength(20_000);
-    expect(performance.now() - start).toBeLessThan(5_000);
+    const document = (n: number) => `<!DOCTYPE a [${entities}]><a>${'&e0;'.repeat(n)}</a>`;
+    expect(parseOk(document(20_000)).root.children).toHaveLength(20_000);
+    expect(growth((n) => parseOk(document(n)), 20_000)).toBeLessThan(LINEAR);
   });
 
   it.each([3, 40])('finds duplicate attributes in a start tag with %i attributes', (n) => {
