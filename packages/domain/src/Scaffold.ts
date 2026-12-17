@@ -64,14 +64,23 @@ const words = (iri: string): ReadonlyArray<string> =>
 
 const identifier = (name: string): string => (/^[0-9]/.test(name) ? `_${name}` : name);
 
-const typeName = (iri: string): string =>
-  identifier(Arr.join(Arr.map(words(iri), Str.capitalize), '')) || 'Class';
+// Bindings the generated module declares itself, which a class must not shadow.
+const reserved = ['Correspondence', 'Ontology', 'Relationship', 'Schema', 'Type'];
+
+const typeName = (iri: string): string => {
+  const name = identifier(Arr.join(Arr.map(words(iri), Str.capitalize), '')) || 'Class';
+  return Arr.contains(reserved, name) ? `${name}Class` : name;
+};
 
 const fieldName = (iri: string): string =>
   identifier(Str.uncapitalize(Arr.join(Arr.map(words(iri), Str.capitalize), ''))) || 'property';
 
+// A JavaScript string literal: `\`, `"` and line terminators as `\uXXXX` escapes.
 const quote = (value: string): string =>
-  `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', '\\n')}"`;
+  `"${value.replaceAll(
+    /[\\"\n\r\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  )}"`;
 
 const named = (terms: ReadonlyArray<Term.Term>): ReadonlyArray<string> =>
   Arr.sort(Arr.dedupe(Arr.map(Arr.filter(terms, Term.isNamedNode), (t) => t.value)), Order.String);
@@ -140,7 +149,9 @@ const docComment = (comment: Option.Option<string>, indent: string): ReadonlyArr
     onNone: () => [],
     onSome: (text) => [
       `${indent}/**`,
-      ...Arr.map(text.split(/\r?\n/), (line) => `${indent} * ${line.trim()}`.trimEnd()),
+      ...Arr.map(text.split(/\r\n|[\r\n\u2028\u2029]/), (line) =>
+        `${indent} * ${line.trim()}`.trimEnd(),
+      ),
       `${indent} */`,
     ],
   });
