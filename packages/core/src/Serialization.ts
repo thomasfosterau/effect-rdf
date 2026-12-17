@@ -415,33 +415,36 @@ export interface AcceptEntry {
 }
 
 /**
- * Parses an HTTP `Accept` header, sorted by preference.
+ * Parses an HTTP `Accept` header, sorted by preference. Entries with `q=0`
+ * are kept (sorted last): they mark a range as not acceptable. A `q` outside
+ * `[0, 1]` is clamped, and an unreadable one counts as `0`.
  *
  * @since 0.1.0
  * @category negotiation
  */
 export const parseAccept = (header: string): ReadonlyArray<AcceptEntry> =>
-  Arr.sort(
-    header
-      .split(',')
-      .map((part, index) => {
-        const [type, ...params] = part.split(';').map((s) => s.trim());
-        // The last `q` parameter wins
-        const q = Arr.reduce(params, 1, (acc, p) => {
-          const [k, v] = p.split('=').map((s) => s.trim());
-          return k === 'q' && v !== undefined ? Number(v) : acc;
-        });
-        return { mediaType: (type ?? '').toLowerCase(), q: Number.isNaN(q) ? 0 : q, index };
-      })
-      .filter((e) => e.mediaType !== '' && e.q > 0),
-    acceptOrder,
-  ).map(({ mediaType, q }) => ({ mediaType, q }));
+  Arr.sort(parseAcceptEntries(header), acceptOrder).map(({ mediaType, q }) => ({ mediaType, q }));
 
 interface AcceptCandidate {
   readonly mediaType: string;
   readonly q: number;
   readonly index: number;
 }
+
+const parseAcceptEntries = (header: string): ReadonlyArray<AcceptCandidate> =>
+  Arr.filter(
+    header.split(',').map((part, index) => {
+      const [type, ...params] = part.split(';').map((s) => s.trim());
+      // The last `q` parameter wins
+      const q = Arr.reduce(params, 1, (acc, p) => {
+        const [k, v] = p.split('=').map((s) => s.trim());
+        return k?.toLowerCase() === 'q' && v !== undefined ? Number(v) : acc;
+      });
+      const mediaType = (type ?? '').toLowerCase();
+      return { mediaType, q: Number.isNaN(q) ? 0 : Math.min(1, Math.max(0, q)), index };
+    }),
+    (e) => e.mediaType !== '',
+  );
 
 /** Highest quality first, then the most specific range, then header order. */
 const acceptOrder: Order.Order<AcceptCandidate> = Order.combineAll([
@@ -452,9 +455,31 @@ const acceptOrder: Order.Order<AcceptCandidate> = Order.combineAll([
 
 const specificity = (mt: string): number => (mt === '*/*' ? 0 : mt.endsWith('/*') ? 1 : 2);
 
+const matchesRange = (range: string, mediaType: string): boolean =>
+  range === '*/*' ||
+  (range.endsWith('/*') ? mediaType.startsWith(range.slice(0, -1)) : range === mediaType);
+
+/** The most specific range that matches, the earliest in the header among equals. */
+const bestRange = (
+  entries: ReadonlyArray<AcceptCandidate>,
+  mediaType: string,
+): Option.Option<AcceptCandidate> =>
+  Arr.reduce(entries, Option.none<AcceptCandidate>(), (best, entry) =>
+    matchesRange(entry.mediaType, mediaType) &&
+    (Option.isNone(best) || specificity(entry.mediaType) > specificity(best.value.mediaType))
+      ? Option.some(entry)
+      : best,
+  );
+
 /**
- * Selects the best of `available` media types for an `Accept` header.
- * Returns the first available type when the header is empty or absent.
+ * Selects the best of `available` media types for an `Accept` header
+ * (RFC 9110 §12.5.1). Each available type takes the quality of the most
+ * specific range that matches it, so a `text/turtle;q=0` entry excludes
+ * Turtle even beside a wildcard; types with quality `0`, or matched by no
+ * range, are not acceptable.
+ * Ties go to the more specific range, then to the range listed first, then
+ * to the order of `available`. Returns the first available type when the
+ * header is empty or absent.
  *
  * @since 0.1.0
  * @category negotiation
@@ -465,16 +490,31 @@ export const negotiate = (
 ): Option.Option<string> => {
   if (!Arr.isReadonlyArrayNonEmpty(available)) return Option.none();
   if (accept === undefined || accept.trim() === '') return Option.some(available[0]);
-  // The first entry, by preference, that one of the available types satisfies
-  return Arr.findFirst(parseAccept(accept), (entry): Option.Option<string> => {
-    if (entry.mediaType === '*/*') return Option.some(available[0]);
-    if (entry.mediaType.endsWith('/*')) {
-      const prefix = entry.mediaType.slice(0, -1);
-      return Arr.findFirst(available, (a) => a.startsWith(prefix));
-    }
-    return available.includes(entry.mediaType) ? Option.some(entry.mediaType) : Option.none();
-  });
+  const entries = parseAcceptEntries(accept);
+  const candidates = Arr.getSomes(
+    available.map((type, index) =>
+      bestRange(entries, (type.split(';')[0] ?? '').trim().toLowerCase()).pipe(
+        Option.filter((range) => range.q > 0),
+        Option.map((range): Candidate => ({ type, index, q: range.q, range })),
+      ),
+    ),
+  );
+  return Option.map(Arr.head(Arr.sort(candidates, candidateOrder)), (c) => c.type);
 };
+
+interface Candidate {
+  readonly type: string;
+  readonly index: number;
+  readonly q: number;
+  readonly range: AcceptCandidate;
+}
+
+const candidateOrder: Order.Order<Candidate> = Order.combineAll([
+  Order.flip(Order.mapInput(Order.Number, (c: Candidate) => c.q)),
+  Order.flip(Order.mapInput(Order.Number, (c: Candidate) => specificity(c.range.mediaType))),
+  Order.mapInput(Order.Number, (c: Candidate) => c.range.index),
+  Order.mapInput(Order.Number, (c: Candidate) => c.index),
+]);
 
 /**
  * Generates a fresh blank node label prefix for a parsed document.

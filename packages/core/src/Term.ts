@@ -166,10 +166,31 @@ export class BlankNode extends TermBase {
   }
 }
 
+/** @internal */
+export const XSD_STRING = `${XSD}string`;
+/** @internal */
+export const RDF_LANG_STRING = `${RDF}langString`;
+/** @internal */
+export const RDF_DIR_LANG_STRING = `${RDF}dirLangString`;
+
+const xsdString = new NamedNode(XSD_STRING);
+const rdfLangString = new NamedNode(RDF_LANG_STRING);
+const rdfDirLangString = new NamedNode(RDF_DIR_LANG_STRING);
+
+const isLanguageStringDatatype = (iri: string): boolean =>
+  iri === RDF_LANG_STRING || iri === RDF_DIR_LANG_STRING;
+
 /**
- * A literal. Language-tagged strings have datatype `rdf:langString`, and
- * directional language-tagged strings (RDF 1.2) have datatype
- * `rdf:dirLangString`.
+ * A literal, always in one of RDF 1.2's three shapes: a language-tagged
+ * string (a tag, datatype `rdf:langString`), a directional language-tagged
+ * string (a tag and a direction, datatype `rdf:dirLangString`), or a literal
+ * with neither tag nor direction and any other datatype.
+ *
+ * The constructor normalises other combinations rather than storing them: a
+ * tag sets the datatype from the direction, a direction without a tag is
+ * dropped, and `rdf:langString` / `rdf:dirLangString` without a tag become
+ * `xsd:string`. Prefer {@link literal}; parsers that must reject such input
+ * check it before constructing.
  *
  * @since 0.1.0
  * @category models
@@ -183,9 +204,15 @@ export class Literal extends TermBase {
   constructor(value: string, datatype: NamedNode, language: string = '', direction?: Direction) {
     super();
     this.value = value;
-    this.datatype = datatype;
-    this.language = language;
-    this.direction = direction;
+    if (language === '') {
+      this.datatype = isLanguageStringDatatype(datatype.value) ? xsdString : datatype;
+      this.language = '';
+      this.direction = undefined;
+    } else {
+      this.datatype = direction === undefined ? rdfLangString : rdfDirLangString;
+      this.language = language;
+      this.direction = direction;
+    }
   }
   protected computeKey(): string {
     const lexical = `"${escapeString(this.value)}"`;
@@ -197,9 +224,14 @@ export class Literal extends TermBase {
     if (this.datatype.value === XSD_STRING) return lexical;
     return `${lexical}^^${this.datatype.key}`;
   }
+  // Hashes exactly the parts the key is built from.
   protected override computeHash(): number {
-    const h = Hash.combine(Hash.string(this.value), this.datatype[Hash.symbol]());
-    return this.language === '' ? h : Hash.combine(h, Hash.string(this.language));
+    const h = Hash.string(this.value);
+    if (this.language === '') return Hash.combine(h, this.datatype[Hash.symbol]());
+    const tagged = Hash.combine(h, Hash.string(this.language));
+    return this.direction === undefined
+      ? tagged
+      : Hash.combine(tagged, Hash.string(this.direction));
   }
 }
 
@@ -456,17 +488,6 @@ export const blankNode = (label?: string): BlankNode =>
 export const variable = <const Name extends string>(name: Name): Variable<Name> =>
   new Variable(name);
 
-/** @internal */
-export const XSD_STRING = `${XSD}string`;
-/** @internal */
-export const RDF_LANG_STRING = `${RDF}langString`;
-/** @internal */
-export const RDF_DIR_LANG_STRING = `${RDF}dirLangString`;
-
-const xsdString = new NamedNode(XSD_STRING);
-const rdfLangString = new NamedNode(RDF_LANG_STRING);
-const rdfDirLangString = new NamedNode(RDF_DIR_LANG_STRING);
-
 /**
  * Creates a literal.
  *
@@ -476,7 +497,9 @@ const rdfDirLangString = new NamedNode(RDF_DIR_LANG_STRING);
  *   language-tagged string
  * - `literal("1", xsd.integer)` is a typed literal
  *
- * Language tags are normalised to lower case.
+ * Language tags are normalised to lower case. `rdf:langString` and
+ * `rdf:dirLangString` need a tag, so `literal("x", rdf.langString)` is the
+ * `xsd:string` `"x"` (see {@link Literal}).
  *
  * @since 0.1.0
  * @category constructors
@@ -497,14 +520,6 @@ export const literal = (
     return languageOrDatatype.direction === undefined
       ? new Literal(value, rdfLangString, language)
       : new Literal(value, rdfDirLangString, language, languageOrDatatype.direction);
-  }
-  if (
-    languageOrDatatype.value === RDF_LANG_STRING ||
-    languageOrDatatype.value === RDF_DIR_LANG_STRING
-  ) {
-    // A language-tagged datatype without a language tag is invalid; keep the
-    // lexical form but fall back to a plain string.
-    return new Literal(value, xsdString);
   }
   return new Literal(value, languageOrDatatype);
 };

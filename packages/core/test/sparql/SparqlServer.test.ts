@@ -100,6 +100,14 @@ describe('SPARQL endpoint', () => {
           accept: 'text/html;q=0.9, application/sparql-results+xml',
         });
         expect(mediaType(xml)).toBe('application/sparql-results+xml');
+        // An explicit exclusion beats a wildcard.
+        const excluded = yield* get(client, q(SELECT), {
+          accept: 'application/sparql-results+json;q=0, application/json;q=0, */*',
+        });
+        expect(excluded.status).toBe(200);
+        expect(mediaType(excluded)).not.toMatch(/json/);
+        const none = yield* get(client, q(SELECT), { accept: '*/*;q=0' });
+        expect(none.status).toBe(406);
       }),
     ),
   );
