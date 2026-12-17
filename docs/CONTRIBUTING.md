@@ -13,15 +13,15 @@ Read the [README](../README.md) first. Agents should also read [AGENTS.md](../AG
 
 [Vite+](https://viteplus.dev) (`vp`) manages Node, pnpm and the tools: `vp exec <bin>` instead of `npx`, `vp run <task>` for the tasks in `vite.config.ts`. `vp install` installs dependencies, the git hooks and the `prepare` step that patches the native `tsc` / oxlint with `@effect/tsgo`. The pre-commit hook runs `vp staged` (format and lint the staged files), then `vp run fallow:audit`.
 
-| Command                                     | What it does                                                                                                                          |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `./scripts/fetch-test-suites.sh`            | Clones the W3C and community conformance suites into `.test-suites/` (or `$RDF_TEST_SUITES`); without them the conformance tests skip |
-| `vp check`                                  | Format and lint (type-aware, with the Effect presets)                                                                                 |
-| `vp run --concurrency-limit 2 check`        | The type gate: the Effect-patched native `tsc` per package                                                                            |
-| `vp run --concurrency-limit 2 -r test:unit` | Unit and conformance tests; `vp test run test/<file>` from a package for one file                                                     |
-| `vp run -r build` / `vp run check:dist`     | `vp pack` to `dist/`; no `effect/unstable/*` imports in it                                                                            |
-| `vp run ci`                                 | Everything CI runs, in order, stopping at the first failure                                                                           |
-| `vp run --filter ./packages/core bench`     | Benchmarks (`bench:turtle`, `bench:sparql`, …); never in CI                                                                           |
+| Command                                     | What it does                                                                                                                                                                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `./scripts/fetch-test-suites.sh`            | Checks out the W3C and community conformance suites at the commits `scripts/test-suites.txt` pins, into `.test-suites/` (or `$RDF_TEST_SUITES`); without them the conformance tests skip, unless `REQUIRE_SUITES=1` (as `vp run ci` sets) |
+| `vp check`                                  | Format and lint (type-aware, with the Effect presets)                                                                                                                                                                                     |
+| `vp run --concurrency-limit 2 check`        | The type gate: the Effect-patched native `tsc` per package                                                                                                                                                                                |
+| `vp run --concurrency-limit 2 -r test:unit` | Unit and conformance tests; `vp test run test/<file>` from a package for one file                                                                                                                                                         |
+| `vp run -r build` / `vp run check:dist`     | `vp pack` to `dist/`; no `effect/unstable/*` imports in it                                                                                                                                                                                |
+| `vp run ci`                                 | Everything CI runs, in order, stopping at the first failure                                                                                                                                                                               |
+| `vp run --filter ./packages/core bench`     | Benchmarks (`bench:turtle`, `bench:sparql`, …); never in CI                                                                                                                                                                               |
 
 The type gate and suites are large; keep them to two packages at a time (`--concurrency-limit 2`), as above.
 
@@ -55,6 +55,6 @@ CI ([ci.yml](../.github/workflows/ci.yml)) runs `vp run ci` on Node `lts`, and `
 
 ## Changesets
 
-Every change to a published package's behaviour or its emitted `.d.ts` (doc comments included, as a `patch`) needs a changeset: run `pnpm changeset` and commit the file with the change. Docs, CI and tooling changes need none. While on `0.x`, a breaking change is a `minor`. Never version or publish by hand: the Release workflow runs `vp run release` (`vp run release:dry-run` shows what it would publish); see [PUBLISHING.md](PUBLISHING.md).
+Every change to a published package's behaviour or its emitted `.d.ts` (doc comments included, as a `patch`) needs a changeset: run `vp exec changeset` and commit the file with the change. Docs, CI and tooling changes need none. While on `0.x`, a breaking change is a `minor`. Never version or publish by hand: the Release workflow runs `vp run release` (`vp run release:dry-run` shows what it would publish); see [PUBLISHING.md](PUBLISHING.md).
 
 All packages version together: `.changeset/config.json` puts every `@thomasfosterau/*` package in one `fixed` group, so each release gives them all the same version. A package marked `private` is left out until it is made public, then joins at the group's version.

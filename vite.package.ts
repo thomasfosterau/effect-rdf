@@ -4,6 +4,8 @@
  * point at `src/`, so siblings are consumed from source and no task needs a
  * build first.
  */
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { defineConfig } from 'vite-plus';
 
 export interface PackageConfigOptions {
@@ -25,12 +27,53 @@ const cacheInputs = [
   { pattern: 'pnpm-lock.yaml', base: 'workspace' as const },
 ];
 
+// The conformance suites are pinned in scripts/test-suites.txt, so the suite
+// results depend only on the files below and the suite variables.
+const testCache = {
+  input: [
+    ...cacheInputs,
+    { pattern: '!.test-suites/**', base: 'workspace' as const },
+    { pattern: 'scripts/test-suites.txt', base: 'workspace' as const },
+  ],
+  output: [],
+  env: ['RDF_TEST_SUITES', 'REQUIRE_SUITES'],
+  untrackedEnv: ['NODE_OPTIONS', 'VITEST_MAX_WORKERS'],
+};
+
+// The nearest directory with a pnpm-workspace.yaml (configs may be bundled elsewhere).
+const findWorkspace = (dir: string): string =>
+  fs.existsSync(path.join(dir, 'pnpm-workspace.yaml')) || path.dirname(dir) === dir
+    ? dir
+    : findWorkspace(path.dirname(dir));
+
+/**
+ * Under `REQUIRE_SUITES=1` (CI), a missing conformance suite fails the run
+ * instead of skipping its tests.
+ */
+const requireSuites = (): void => {
+  if (process.env['REQUIRE_SUITES'] !== '1') return;
+  const workspace = findWorkspace(process.cwd());
+  const dir = process.env['RDF_TEST_SUITES'] ?? path.join(workspace, '.test-suites');
+  const manifest = fs.readFileSync(path.join(workspace, 'scripts/test-suites.txt'), 'utf8');
+  const missing = manifest
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !line.startsWith('#'))
+    .map((line) => line.trim().split(/\s+/)[0] ?? '')
+    .filter((name) => !fs.existsSync(path.join(dir, name, '.git')));
+  if (missing.length > 0) {
+    throw new Error(
+      `Conformance suites missing from ${dir}: ${missing.join(', ')}. Run scripts/fetch-test-suites.sh.`,
+    );
+  }
+};
+
 export const packageConfig = ({
   testTimeout = 60_000,
   subpaths = [],
   tasks = {},
 }: PackageConfigOptions = {}) => {
   const maxWorkers = process.env.VITEST_MAX_WORKERS;
+  requireSuites();
   return defineConfig({
     run: {
       tasks: {
@@ -42,11 +85,9 @@ export const packageConfig = ({
           command: 'vp pack',
           cache: { input: cacheInputs, output: ['dist/**'] },
         },
-        // Never cached: the conformance suites read `RDF_TEST_SUITES` (default
-        // `<repo>/.test-suites`), which is outside every task fingerprint.
         'test:unit': {
           command: 'vp test run',
-          cache: false,
+          cache: testCache,
         },
         'test:coverage': {
           command: 'vp test run --coverage',

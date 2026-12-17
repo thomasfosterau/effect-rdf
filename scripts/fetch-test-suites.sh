@@ -1,40 +1,54 @@
 #!/usr/bin/env sh
-# Fetches the W3C and community conformance test suites used by the
-# conformance tests into ./.test-suites (git-ignored).
-# Conformance tests are skipped when the suites are not present.
+# Checks out the W3C and community conformance test suites into ./.test-suites
+# (git-ignored), each at the commit scripts/test-suites.txt pins. Fails when a
+# suite cannot be fetched. Without the suites the conformance tests skip,
+# except under REQUIRE_SUITES=1 (as in `vp run ci`), where they fail.
 set -eu
-DIR="${RDF_TEST_SUITES:-$(cd "$(dirname "$0")/.." && pwd)/.test-suites}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+MANIFEST="$ROOT/scripts/test-suites.txt"
+DIR="${RDF_TEST_SUITES:-$ROOT/.test-suites}"
 mkdir -p "$DIR"
+
+# fetch <name> [sparse-checkout pattern...]
 fetch() {
   name="$1"
-  repo="$2"
-  if [ -d "$DIR/$name/.git" ]; then
-    git -C "$DIR/$name" pull -q --depth 1 || true
+  shift
+  repo="$(awk -v n="$name" '$1 == n { print $2 }' "$MANIFEST")"
+  commit="$(awk -v n="$name" '$1 == n { print $3 }' "$MANIFEST")"
+  if [ -z "$repo" ] || [ -z "$commit" ]; then
+    echo "fetch-test-suites: no pin for $name in $MANIFEST" >&2
+    exit 1
+  fi
+  dest="$DIR/$name"
+  if [ "$(git -C "$dest" rev-parse -q --verify HEAD 2>/dev/null || true)" = "$commit" ]; then
+    return
+  fi
+  if [ ! -d "$dest/.git" ]; then
+    rm -rf "$dest"
+    git init -q "$dest"
+    git -C "$dest" remote add origin "https://github.com/$repo"
+  fi
+  if [ "$#" -gt 0 ]; then
+    # Only these paths, and only their blobs (the repository is large).
+    git -C "$dest" sparse-checkout set --no-cone "$@"
+    git -C "$dest" fetch -q --depth 1 --filter=blob:none origin "$commit"
   else
-    git clone -q --depth 1 "https://github.com/$repo" "$DIR/$name"
+    git -C "$dest" fetch -q --depth 1 origin "$commit"
   fi
+  git -C "$dest" checkout -q --detach FETCH_HEAD
+  echo "fetch-test-suites: $name at $commit"
 }
-fetch rdf-tests w3c/rdf-tests
-fetch json-ld-api w3c/json-ld-api
-fetch json-ld-framing w3c/json-ld-framing
-fetch data-shapes w3c/data-shapes
-fetch shexTest shexSpec/shexTest
-fetch N3 w3c/N3
-# veraPDF's PDF/A and PDF/UA corpus, for XMP (effect-rdf/xmp): only its metadata
-# sections, checked out sparsely (the whole corpus is several hundred MB).
-fetch_sparse() {
-  name="$1"
-  repo="$2"
-  shift 2
-  if [ ! -d "$DIR/$name/.git" ]; then
-    git clone -q --depth 1 --filter=blob:none --no-checkout "https://github.com/$repo" "$DIR/$name"
-  fi
-  git -C "$DIR/$name" sparse-checkout set --no-cone "$@"
-  git -C "$DIR/$name" checkout -q
-  git -C "$DIR/$name" pull -q --depth 1 || true
-}
+
+fetch rdf-tests
+fetch json-ld-api
+fetch json-ld-framing
+fetch data-shapes
+fetch shexTest
+fetch N3
 # The W3C CSV on the Web suite (effect-rdf/csvw): only its tests/ directory (the
 # repository also holds the specifications' sources).
-fetch_sparse csvw w3c/csvw '/tests/'
-fetch_sparse veraPDF-corpus veraPDF/veraPDF-corpus '/*/*Metadata/' '/Isartor test files/*/*Metadata/'
+fetch csvw '/tests/'
+# veraPDF's PDF/A and PDF/UA corpus, for XMP (effect-rdf/xmp): only its metadata
+# sections (the whole corpus is several hundred MB).
+fetch veraPDF-corpus '/*/*Metadata/' '/Isartor test files/*/*Metadata/'
 echo "Test suites available in $DIR"

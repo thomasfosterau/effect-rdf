@@ -49,6 +49,12 @@ jobs:
           key: vp-task-v1-${{ runner.os }}-${{ matrix.node }}-${{ github.sha }}
           restore-keys: |
             vp-task-v1-${{ runner.os }}-${{ matrix.node }}-
+      - name: Restore the conformance suites
+        # Pinned in scripts/test-suites.txt; the fetch script checks out only what the cache lacks.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .test-suites
+          key: test-suites-v1-${{ hashFiles('scripts/test-suites.txt') }}
       - name: CI
         # Format, lint and type checks don't depend on Node: the latest leg runs only ci:node.
         run: vp run ${{ matrix.node == 'lts' && 'ci' || 'ci:node' }}

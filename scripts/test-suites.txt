@@ -1,0 +1,13 @@
+# The conformance suites scripts/fetch-test-suites.sh checks out, each at a
+# pinned commit so a CI run depends only on the commit under test. Move a pin
+# by hand (and fix what the new upstream tests show) to pick up new tests.
+#
+# name            repository              commit
+rdf-tests         w3c/rdf-tests           4b0bef73c2b75781222d379fa325609481b3c9a9
+json-ld-api       w3c/json-ld-api         fd4f7eb41f679fb73a54923143c473c3a1d06093
+json-ld-framing   w3c/json-ld-framing     3bf782ba9a40dd1b143435abe386d38df64f2b47
+data-shapes       w3c/data-shapes         cb1f9f5c766aadeba8b0c5d21e4a3d42c5297f03
+shexTest          shexSpec/shexTest       c22838910367ca382cb7fee730efcfe9cb2b980c
+N3                w3c/N3                  1d29dea774d3e5a97883ebbc8ab033a176ac11b5
+csvw              w3c/csvw                b3f461db0e86a68c019bc1f912e86f3555907e34
+veraPDF-corpus    veraPDF/veraPDF-corpus  bb75f4f0073d9350dfd058c0162a367e6fadf25e
