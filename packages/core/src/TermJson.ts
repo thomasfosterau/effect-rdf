@@ -17,6 +17,24 @@
  * @since 0.1.0
  */
 import * as Schema from 'effect/Schema';
+import { isLangTag } from './LanguageTag.ts';
+
+const XmlLang = Schema.String.check(
+  Schema.makeFilter((tag: string) => tag === '' || isLangTag(tag), {
+    identifier: 'XmlLang',
+    title: 'xml:lang',
+    description: 'An RDF language tag, or empty for none.',
+    expected: 'a language tag',
+  }),
+);
+const ItsDir = Schema.String.check(
+  Schema.makeFilter((dir: string) => dir === 'ltr' || dir === 'rtl', {
+    identifier: 'ItsDir',
+    title: 'its:dir',
+    description: 'A base direction.',
+    expected: '"ltr" or "rtl"',
+  }),
+);
 
 /**
  * The JSON encoding of an IRI.
@@ -173,8 +191,8 @@ export type BlankNodeSchema = typeof BlankNodeSchema.Type;
 export const LiteralSchema: Schema.Codec<Literal> = Schema.Struct({
   type: Schema.Literals(['literal', 'typed-literal']),
   value: Schema.String,
-  'xml:lang': Schema.optional(Schema.String),
-  'its:dir': Schema.optional(Schema.String),
+  'xml:lang': Schema.optional(XmlLang),
+  'its:dir': Schema.optional(ItsDir),
   datatype: Schema.optional(Schema.String),
 }).annotate({ identifier: 'JsonLiteral' });
 

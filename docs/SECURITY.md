@@ -10,6 +10,7 @@ The packages parse documents and run queries that may come from anyone. These de
 
 - **Parsers fail with typed errors**, never throw.
 - **IRI and language-tag validation runs in linear time** (no backtracking patterns).
+- **Writers never change what a term means.** N-Triples, N-Quads, Turtle, TriG and the SPARQL generator refuse a language tag outside `LANGTAG` or a direction other than `ltr` / `rtl`; the generator also refuses a variable name that is not a `VARNAME` and encodes blank-node labels. The RDF/XML and SPARQL results readers reject a malformed `xml:lang`.
 - **Patterns from the data never reach the JavaScript regex engine.** SPARQL `REGEX` / `REPLACE`, SHACL `sh:pattern`, ShEx `pattern`, CSVW `format` and the N3 string built-ins run on effect-rdf's own matcher: linear in the input, with a capped program size; back-references and lookahead run on a step-budgeted backtracker; lookbehind is rejected.
 - **RDF/XML loads no external entity or DTD** and caps entity expansion (1,000,000 characters), entity nesting (64) and element nesting (1,024). XMP inherits these, bounds-checks every JPEG / PNG segment and caps inflated `iTXt` at `maxXmpBytes`.
 - **JSON-LD nesting is bounded**; too-deep input fails with a `JsonLdError`.

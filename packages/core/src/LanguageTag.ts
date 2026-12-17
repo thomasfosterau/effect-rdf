@@ -64,6 +64,18 @@ const WELL_FORMED = new RegExp(`^(?:${LANGTAG}|${PRIVATE_USE}|${GRANDFATHERED})$
  */
 export const isWellFormed = (tag: string): boolean => WELL_FORMED.test(tag);
 
+const RDF_LANGTAG = /^[a-z]+(?:-[a-z0-9]+)*$/i;
+
+/**
+ * Whether a string matches the `LANGTAG` production the RDF syntaxes share
+ * (`[a-zA-Z]+ ('-' [a-zA-Z0-9]+)*`): the tags a writer can put after `@`
+ * without changing what the output means. Looser than `isWellFormed`.
+ *
+ * @since 0.6.0
+ * @category predicates
+ */
+export const isLangTag = (tag: string): boolean => RDF_LANGTAG.test(tag);
+
 /**
  * The form a language tag takes in an RDF term: lower case (RDF 1.2 compares
  * tags case-insensitively, and `Term.literal` lower-cases them).

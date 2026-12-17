@@ -7,6 +7,12 @@
  * where possible, and numeric/boolean literals use the short syntax when
  * their lexical form allows it.
  *
+ * Every function throws a `GenerateError` for a term it cannot write without
+ * changing the query's meaning: a variable name that is not a SPARQL
+ * `VARNAME`, or a literal whose language tag or direction is malformed.
+ * Blank-node labels that are not valid SPARQL labels are encoded, as the
+ * N-Triples writer does.
+ *
  * @since 0.1.0
  */
 import * as Arr from 'effect/Array';
@@ -16,6 +22,7 @@ import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Term from '../Term.ts';
+import * as Lexical from '../ntriples/Lexical.ts';
 import type * as Ast from './Ast.ts';
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
@@ -35,6 +42,17 @@ export interface GenerateOptions {
   readonly prologue?: boolean | undefined;
   /** Indentation unit. Defaults to two spaces. */
   readonly indent?: string | undefined;
+}
+
+/**
+ * Thrown for a term the generator cannot write without changing the query's
+ * meaning (see the module documentation).
+ *
+ * @since 0.6.0
+ * @category errors
+ */
+export class GenerateError extends Error {
+  override readonly name = 'GenerateError';
 }
 
 class Printer {
@@ -67,6 +85,9 @@ class Printer {
       if (dt === `${XSD}boolean` && (v === 'true' || v === 'false')) return v;
     }
     const lexical = `"${Term.escapeString(v)}"`;
+    if (!Lexical.isWritableLanguage(lit)) {
+      throw new GenerateError(`Invalid language tag or direction in ${lit.key}`);
+    }
     if (lit.language !== '') {
       return lit.direction === undefined
         ? `${lexical}@${lit.language}`
@@ -79,9 +100,12 @@ class Printer {
   term(t: Term.Term | Ast.TermPattern): string {
     return Match.value(t).pipe(
       Match.tag('NamedNode', (n) => this.iri(n)),
-      Match.tag('BlankNode', (b) => `_:${b.value}`),
+      Match.tag('BlankNode', (b) => `_:${Lexical.blankNodeLabel(b.value)}`),
       Match.tag('Literal', (l) => this.literal(l)),
-      Match.tag('Variable', (v) => `?${v.value}`),
+      Match.tag('Variable', (v) => {
+        if (!Lexical.isVarName(v.value)) throw new GenerateError(`Invalid variable name ${v.key}`);
+        return `?${v.value}`;
+      }),
       Match.tag('DefaultGraph', () => 'DEFAULT'),
       Match.tag(
         'Triple',

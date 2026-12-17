@@ -26,6 +26,7 @@ import * as Result from 'effect/Result';
 import * as Order from 'effect/Order';
 import * as Dataset from '../Dataset.ts';
 import * as Iri from '../Iri.ts';
+import { isLangTag } from '../LanguageTag.ts';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Serialization from '../Serialization.ts';
 import * as Term from '../Term.ts';
@@ -339,7 +340,12 @@ class RdfXmlParser {
     el.attributes.forEach((a) => {
       if (a.namespace === Xml.XML_NAMESPACE) {
         if (a.localName === 'base') base = Option.some(resolveIn(a.value, base));
-        else if (a.localName === 'lang') language = a.value;
+        else if (a.localName === 'lang') {
+          if (a.value !== '' && !isLangTag(a.value)) {
+            this.fail(`Invalid xml:lang value "${a.value}"`, a);
+          }
+          language = a.value;
+        }
       } else if (a.namespace === ITS && a.localName === 'dir') {
         dir = Option.some(a);
       } else if ((a.namespace === RDF || a.namespace === undefined) && a.localName === 'version') {
