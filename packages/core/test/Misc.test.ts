@@ -96,6 +96,38 @@ describe('Serialization', () => {
     expect(Serialization.negotiate(undefined, available)).toEqual(Option.some('text/turtle'));
   });
 
+  it('honours q=0 exclusions and the most specific range (RFC 9110)', () => {
+    expect(
+      Serialization.negotiate('text/turtle;q=0, */*', ['text/turtle', 'application/n-triples']),
+    ).toEqual(Option.some('application/n-triples'));
+    expect(
+      Serialization.negotiate('text/*;q=0.1, text/csv;q=0', [
+        'text/csv',
+        'text/tab-separated-values',
+      ]),
+    ).toEqual(Option.some('text/tab-separated-values'));
+    // A specific range overrides a wildcard's quality in either direction.
+    expect(
+      Serialization.negotiate('*/*;q=0.1, application/n-triples', [
+        'text/turtle',
+        'application/n-triples',
+      ]),
+    ).toEqual(Option.some('application/n-triples'));
+    expect(Serialization.negotiate('*/*;q=0', ['text/turtle'])).toEqual(Option.none());
+    expect(Serialization.negotiate('TEXT/Turtle;Q=0, */*', ['text/turtle'])).toEqual(Option.none());
+    // Out-of-range q-values are clamped; ties keep header order.
+    expect(
+      Serialization.negotiate('text/turtle;q=5, application/n-triples', [
+        'application/n-triples',
+        'text/turtle',
+      ]),
+    ).toEqual(Option.some('text/turtle'));
+    expect(Serialization.parseAccept('a/b;q=0, c/d;q=2')).toEqual([
+      { mediaType: 'c/d', q: 1 },
+      { mediaType: 'a/b', q: 0 },
+    ]);
+  });
+
   it.effect('builds schemas from parsers and serializers', () =>
     Effect.gen(function* () {
       const format = Serialization.makeFormat({

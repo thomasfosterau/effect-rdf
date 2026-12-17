@@ -1,7 +1,9 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Arr from 'effect/Array';
 import * as Equal from 'effect/Equal';
+import * as Hash from 'effect/Hash';
 import * as HashSet from 'effect/HashSet';
+import * as Schema from 'effect/Schema';
 import { Term } from '../src/index.ts';
 
 const ex = (name: string) => Term.namedNode(`http://example.org/${name}`);
@@ -86,4 +88,58 @@ describe('Term instances', () => {
     ).toBe(false);
     expect(Arr.dedupeWith(terms.concat(terms), Term.Equivalence)).toHaveLength(terms.length);
   });
+});
+
+const XSD = 'http://www.w3.org/2001/XMLSchema#';
+const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+
+// Raw constructor arguments, including the combinations RDF 1.2 rules out.
+const LiteralArgs = Schema.Tuple([
+  Schema.Literals(['x', 'y']),
+  Schema.Literals([`${XSD}string`, `${XSD}integer`, `${RDF}langString`, `${RDF}dirLangString`]),
+  Schema.Literals(['', 'en', 'ar']),
+  Schema.UndefinedOr(Schema.Literals(['ltr', 'rtl'])),
+]);
+
+describe('Literal shapes', () => {
+  const integer = Term.namedNode(`${XSD}integer`);
+  const langString = Term.namedNode(`${RDF}langString`);
+  const dirLangString = Term.namedNode(`${RDF}dirLangString`);
+
+  it('normalises to one of the three RDF 1.2 shapes', () => {
+    const tagged = new Term.Literal('x', integer, 'en');
+    expect(tagged.datatype.value).toBe(`${RDF}langString`);
+    expect(Equal.equals(tagged, Term.literal('x', 'en'))).toBe(true);
+    expect(new Term.Literal('x', langString, 'ar', 'rtl').datatype.value).toBe(
+      `${RDF}dirLangString`,
+    );
+    const noDirection = new Term.Literal('x', dirLangString, 'ar');
+    expect(noDirection.datatype.value).toBe(`${RDF}langString`);
+    expect(noDirection.key).toBe('"x"@ar');
+    const untagged = new Term.Literal('x', Term.namedNode(`${XSD}string`), '', 'rtl');
+    expect(untagged.direction).toBeUndefined();
+    expect(Term.literal('x', langString).datatype.value).toBe(`${XSD}string`);
+    expect(new Term.Literal('x', dirLangString).key).toBe('"x"');
+  });
+
+  it('keeps equal literals in one HashSet slot', () => {
+    const set = HashSet.make(new Term.Literal('x', integer, 'en'), Term.literal('x', 'en'));
+    expect(HashSet.size(set)).toBe(1);
+  });
+
+  it.prop(
+    'Equal implies equal hashes, for any constructor arguments',
+    {
+      args: LiteralArgs,
+      other: LiteralArgs,
+    },
+    ({ args, other }) => {
+      const make = ([value, datatype, language, direction]: typeof args) =>
+        new Term.Literal(value, Term.namedNode(datatype), language, direction);
+      const a = make(args);
+      const b = make(other);
+      return !Equal.equals(a, b) || Hash.hash(a) === Hash.hash(b);
+    },
+    { arbitrary: { runs: 500 } },
+  );
 });
