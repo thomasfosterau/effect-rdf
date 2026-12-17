@@ -762,6 +762,9 @@ export class Writer {
       }
     }
     const lexical = quoteString(l.value);
+    if (!Lexical.isWritableLanguage(l)) {
+      throw new SerializeFailure(`Invalid language tag or direction in ${l.key}`);
+    }
     if (l.language !== '') {
       const language = l.language.toLowerCase();
       return l.direction === undefined

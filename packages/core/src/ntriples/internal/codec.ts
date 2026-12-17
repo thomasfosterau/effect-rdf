@@ -136,7 +136,12 @@ const checkIris: (term: Term.Term) => void = Match.type<Term.Term>().pipe(
       throw new SerializeFailure(`Invalid or relative IRI ${term.key}`);
     }
   }),
-  Match.tag('Literal', (term) => checkIris(term.datatype)),
+  Match.tag('Literal', (term) => {
+    if (!Lexical.isWritableLanguage(term)) {
+      throw new SerializeFailure(`Invalid language tag or direction in ${term.key}`);
+    }
+    checkIris(term.datatype);
+  }),
   Match.tag('Triple', (term) => {
     checkIris(term.subject);
     checkIris(term.predicate);

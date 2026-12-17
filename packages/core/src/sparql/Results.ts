@@ -19,6 +19,7 @@ import * as Stream from 'effect/Stream';
 import type * as ParseError from '@thomasfosterau/effect-parse/ParseError';
 import * as Parser from '@thomasfosterau/effect-parse/Parser';
 import * as Serialization from '../Serialization.ts';
+import { isLangTag } from '../LanguageTag.ts';
 import * as Term from '../Term.ts';
 import * as TermJson from '../TermJson.ts';
 import * as XmlParser from '../rdfxml/Xml.ts';
@@ -438,6 +439,9 @@ const xmlToTerm = (e: XmlParser.Element): Term.GroundTerm => {
       const lang = Option.getOrElse(attribute(e, 'lang', XML_NS), () => '');
       const dir = Option.orElse(attribute(e, 'dir', ITS), () => attribute(e, 'dir'));
       const datatype = attribute(e, 'datatype');
+      if (lang !== '' && !isLangTag(lang)) {
+        throw new ResultsParseError({ format: 'xml', message: `Invalid xml:lang "${lang}"` });
+      }
       if (lang !== '') {
         return Option.isSome(dir) && (dir.value === 'ltr' || dir.value === 'rtl')
           ? Term.literal(textOf(e), { language: lang, direction: dir.value })

@@ -8,6 +8,7 @@
  *
  * @since 0.1.0
  */
+import { isLangTag } from '../LanguageTag.ts';
 import * as Term from '../Term.ts';
 import * as Match from 'effect/Match';
 
@@ -247,6 +248,45 @@ export const makeLiteral = (
     return new Term.Literal(value, annotation);
   }
   return Term.literal(value, annotation);
+};
+
+/**
+ * Whether a literal's language tag and direction can be written after `@`
+ * (`LANG_DIR`): a tag matching `LANGTAG` and a direction of `ltr` or `rtl`.
+ * True for a literal without a tag. A writer refuses any other literal, which
+ * could otherwise end the statement early and inject more.
+ *
+ * @since 0.6.0
+ * @category validation
+ */
+export const isWritableLanguage = (literal: Term.Literal): boolean =>
+  literal.language === '' ||
+  (isLangTag(literal.language) &&
+    (literal.direction === undefined ||
+      literal.direction === 'ltr' ||
+      literal.direction === 'rtl'));
+
+/**
+ * Whether a string is a SPARQL `VARNAME`, the name after `?` or `$`.
+ *
+ * @since 0.6.0
+ * @category validation
+ */
+export const isVarName = (name: string): boolean => {
+  const chars = Array.from(name, codePointOf);
+  return (
+    name !== '' &&
+    chars.every((c, i) =>
+      i === 0
+        ? isPnCharsU(c) || isDigit(c)
+        : isPnCharsU(c) ||
+          isDigit(c) ||
+          c === 0xb7 ||
+          (c >= 0x300 && c <= 0x36f) ||
+          c === 0x203f ||
+          c === 0x2040,
+    )
+  );
 };
 
 // -----------------------------------------------------------------------------
