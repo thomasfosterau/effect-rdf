@@ -480,13 +480,15 @@ export class Writer {
       }
       const items: Array<Term.Object> = [];
       const cells: Array<string> = [];
+      const visited: StringSet = MutableHashSet.empty();
       let current: string = label;
       let ok = false;
       loop(() => {
         const shape = listShape(current);
-        if (Option.isNone(shape) || cells.includes(current)) return false;
+        if (Option.isNone(shape) || MutableHashSet.has(visited, current)) return false;
         const [item, next] = shape.value;
         cells.push(current);
+        MutableHashSet.add(visited, current);
         items.push(item);
         if (Term.isNamedNode(next) && next.value === RDF_NIL) {
           ok = true;

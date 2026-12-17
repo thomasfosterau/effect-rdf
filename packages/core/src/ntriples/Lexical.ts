@@ -339,7 +339,8 @@ export const formatLiteral = (literal: Term.Literal): string => {
 
 // Built once: `formatTerm` runs for every term a serializer writes.
 const formatTermMatch = Match.type<Term.Term>().pipe(
-  Match.tag('NamedNode', (term) => formatIri(term.value)),
+  // `NamedNode.key` is `formatIri(value)`, computed once per term.
+  Match.tag('NamedNode', (term) => term.key),
   Match.tag('BlankNode', (term) => `_:${blankNodeLabel(term.value)}`),
   Match.tag('Literal', (term) => formatLiteral(term)),
   Match.tag('Triple', (term) => {
