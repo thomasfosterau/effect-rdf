@@ -1,6 +1,6 @@
 {
   "name": "effect-rdf",
-  // Tag = the catalog's `vite-plus` pin; Dependabot's devcontainers updates move it.
+  // Tag = the catalog's `vite-plus` pin; moved by hand with it.
   "image": "ghcr.io/voidzero-dev/vite-plus:1.8.0",
   "features": {
     "ghcr.io/devcontainers/features/github-cli:1": {},

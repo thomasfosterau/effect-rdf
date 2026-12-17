@@ -103,6 +103,8 @@ export default defineConfig({
           'effect/use-path-service': 'off',
           // A build script's console output is its report.
           'no-console': 'off',
+          // A config failure is a thrown `Error`, which Vite reports.
+          'effect/avoid-untagged-errors': 'off',
           // `...(x === undefined ? {} : { x })` is how a vitest option is left
           // unset under `exactOptionalPropertyTypes`.
           'effect/no-conditional-empty-object-spread': 'off',
@@ -374,7 +376,7 @@ export default defineConfig({
           'vp check',
           'vp run --concurrency-limit 2 check',
           './scripts/fetch-test-suites.sh',
-          'vp run --concurrency-limit 2 -r test:unit',
+          'REQUIRE_SUITES=1 vp run --concurrency-limit 2 -r test:unit',
           'vp run -r build',
           'vp run check:dist',
           'pnpm audit --audit-level high',
@@ -385,7 +387,7 @@ export default defineConfig({
       // gates run once (create's docs/testing.md).
       'ci:node': {
         command:
-          './scripts/fetch-test-suites.sh && vp run --concurrency-limit 2 -r test:unit && vp run -r build && vp run check:dist',
+          './scripts/fetch-test-suites.sh && REQUIRE_SUITES=1 vp run --concurrency-limit 2 -r test:unit && vp run -r build && vp run check:dist',
         cache: false,
       },
       // One Istanbul map for every package (coverage/coverage-final.json),
