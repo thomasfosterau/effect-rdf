@@ -10,6 +10,7 @@ import * as Arr from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import { loop } from './internal/loop.ts';
+import * as Xsd from './Xsd.ts';
 
 const transitiveClosure = (
   self: Dataset.Dataset,
@@ -140,9 +141,13 @@ export const instancesOf = (
  */
 export interface EntailmentOptions {
   /**
-   * Include the axiomatic and "every resource is an rdfs:Resource" style
-   * triples (rules rdfs4a/4b, rdfs8, rdfs10, rdfs12, rdfs13, rdf1). These
-   * produce many uninteresting triples; disabled by default.
+   * Include the RDF and RDFS axiomatic triples (RDF 1.1 Semantics §8.1.1 and
+   * §9.1) and the rules that make every resource an `rdfs:Resource` (rdf1,
+   * rdfs1, rdfs4a, rdfs4b, rdfs6, rdfs8, rdfs10, rdfs12, rdfs13). The
+   * `rdf:_n` axioms are added for the `rdf:_n` IRIs the graph uses, since
+   * the family is infinite; rdfs1 covers the recognised datatypes of the
+   * graph's literals. These produce many uninteresting triples; disabled by
+   * default.
    */
   readonly full?: boolean;
 }
@@ -153,8 +158,9 @@ export interface EntailmentOptions {
  *
  * Implemented rules: rdfs2 (domain), rdfs3 (range), rdfs5 (subPropertyOf
  * transitivity), rdfs7 (subproperty inheritance), rdfs9 (type inheritance),
- * rdfs11 (subClassOf transitivity), and — when `full` is set — rdf1, rdfs4a,
- * rdfs4b, rdfs6, rdfs8, rdfs10, rdfs12 and rdfs13.
+ * rdfs11 (subClassOf transitivity), and — when `full` is set — the RDF and
+ * RDFS axiomatic triples, rdf1, rdfs1, rdfs4a, rdfs4b, rdfs6, rdfs8, rdfs10,
+ * rdfs12 and rdfs13. Literals never become subjects (no generalized RDF).
  *
  * @since 0.1.0
  * @category entailment
@@ -171,8 +177,98 @@ export const closure = (
 const asSubject = (o: Term.Object): Option.Option<Term.Subject> =>
   Term.isLiteral(o) ? Option.none() : Option.some(o);
 
+const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
+const iri = (curie: string): Term.NamedNode =>
+  Term.namedNode(curie.startsWith('rdfs:') ? RDFS + curie.slice(5) : RDF + curie.slice(4));
+
+/** The finite RDF (§8.1.1) and RDFS (§9.1) axiomatic triples, as CURIEs. */
+const axioms: ReadonlyArray<readonly [string, string, string]> = [
+  ...[
+    'rdf:type',
+    'rdf:subject',
+    'rdf:predicate',
+    'rdf:object',
+    'rdf:first',
+    'rdf:rest',
+    'rdf:value',
+  ].map((p) => [p, 'rdf:type', 'rdf:Property'] as const),
+  ['rdf:nil', 'rdf:type', 'rdf:List'],
+  ['rdf:type', 'rdfs:domain', 'rdfs:Resource'],
+  ['rdfs:domain', 'rdfs:domain', 'rdf:Property'],
+  ['rdfs:range', 'rdfs:domain', 'rdf:Property'],
+  ['rdfs:subPropertyOf', 'rdfs:domain', 'rdf:Property'],
+  ['rdfs:subClassOf', 'rdfs:domain', 'rdfs:Class'],
+  ['rdf:subject', 'rdfs:domain', 'rdf:Statement'],
+  ['rdf:predicate', 'rdfs:domain', 'rdf:Statement'],
+  ['rdf:object', 'rdfs:domain', 'rdf:Statement'],
+  ['rdfs:member', 'rdfs:domain', 'rdfs:Resource'],
+  ['rdf:first', 'rdfs:domain', 'rdf:List'],
+  ['rdf:rest', 'rdfs:domain', 'rdf:List'],
+  ['rdfs:seeAlso', 'rdfs:domain', 'rdfs:Resource'],
+  ['rdfs:isDefinedBy', 'rdfs:domain', 'rdfs:Resource'],
+  ['rdfs:comment', 'rdfs:domain', 'rdfs:Resource'],
+  ['rdfs:label', 'rdfs:domain', 'rdfs:Resource'],
+  ['rdf:value', 'rdfs:domain', 'rdfs:Resource'],
+  ['rdf:type', 'rdfs:range', 'rdfs:Class'],
+  ['rdfs:domain', 'rdfs:range', 'rdfs:Class'],
+  ['rdfs:range', 'rdfs:range', 'rdfs:Class'],
+  ['rdfs:subPropertyOf', 'rdfs:range', 'rdf:Property'],
+  ['rdfs:subClassOf', 'rdfs:range', 'rdfs:Class'],
+  ['rdf:subject', 'rdfs:range', 'rdfs:Resource'],
+  ['rdf:predicate', 'rdfs:range', 'rdfs:Resource'],
+  ['rdf:object', 'rdfs:range', 'rdfs:Resource'],
+  ['rdfs:member', 'rdfs:range', 'rdfs:Resource'],
+  ['rdf:first', 'rdfs:range', 'rdfs:Resource'],
+  ['rdf:rest', 'rdfs:range', 'rdf:List'],
+  ['rdfs:seeAlso', 'rdfs:range', 'rdfs:Resource'],
+  ['rdfs:isDefinedBy', 'rdfs:range', 'rdfs:Resource'],
+  ['rdfs:comment', 'rdfs:range', 'rdfs:Literal'],
+  ['rdfs:label', 'rdfs:range', 'rdfs:Literal'],
+  ['rdf:value', 'rdfs:range', 'rdfs:Resource'],
+  ['rdf:Alt', 'rdfs:subClassOf', 'rdfs:Container'],
+  ['rdf:Bag', 'rdfs:subClassOf', 'rdfs:Container'],
+  ['rdf:Seq', 'rdfs:subClassOf', 'rdfs:Container'],
+  ['rdfs:ContainerMembershipProperty', 'rdfs:subClassOf', 'rdf:Property'],
+  ['rdfs:isDefinedBy', 'rdfs:subPropertyOf', 'rdfs:seeAlso'],
+  ['rdfs:Datatype', 'rdfs:subClassOf', 'rdfs:Class'],
+];
+
+const isMembershipProperty = (t: Term.Term): t is Term.NamedNode =>
+  Term.isNamedNode(t) &&
+  t.value.startsWith(RDF) &&
+  /^_[1-9][0-9]*$/.test(t.value.slice(RDF.length));
+
+/** The axioms, the `rdf:_n` axioms for the `rdf:_n` the graph uses, and rdfs1. */
+const axiomQuads = (input: Dataset.Dataset, graph: Term.Graph): ReadonlyArray<Term.Quad> => {
+  const used = MutableHashMap.empty<string, Term.NamedNode>();
+  const datatypes = MutableHashMap.empty<string, Term.NamedNode>();
+  Arr.fromIterable(input).forEach((t) => {
+    [t.subject, t.predicate, t.object].forEach((x) => {
+      if (isMembershipProperty(x)) MutableHashMap.set(used, x.key, x);
+      if (Term.isLiteral(x) && Xsd.isKnownDatatype(x.datatype.value))
+        MutableHashMap.set(datatypes, x.datatype.key, x.datatype);
+    });
+  });
+  const cmp = Arr.flatMap(Arr.fromIterable(MutableHashMap.values(used)), (n) => [
+    new Term.Quad(n, rdf.type, rdf.Property, graph),
+    new Term.Quad(n, rdf.type, rdfs.ContainerMembershipProperty, graph),
+    new Term.Quad(n, rdfs.domain, rdfs.Resource, graph),
+    new Term.Quad(n, rdfs.range, rdfs.Resource, graph),
+  ]);
+  const rdfs1 = Arr.map(
+    Arr.fromIterable(MutableHashMap.values(datatypes)),
+    (d) => new Term.Quad(d, rdf.type, rdfs.Datatype, graph),
+  );
+  return [
+    ...axioms.map(([s, p, o]) => new Term.Quad(iri(s), iri(p), iri(o), graph)),
+    ...cmp,
+    ...rdfs1,
+  ];
+};
+
 const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): Dataset.Dataset => {
-  let ds = input;
+  let ds = full ? Dataset.union(input, Dataset.fromIterable(axiomQuads(input, graph))) : input;
   const q = (s: Term.Subject, p: Term.Predicate, o: Term.Object) => new Term.Quad(s, p, o, graph);
   // Apply the rules until a round adds nothing
   loop(() => {

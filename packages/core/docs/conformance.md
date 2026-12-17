@@ -16,6 +16,8 @@ RDF results are compared with `Isomorphism.isomorphic`, JSON results structurall
 
 **SHACL**: the W3C SHACL test suite (`.test-suites/data-shapes`): all 98 SHACL Core tests pass. The 22 SHACL-SPARQL tests (`sparql/`) need a SPARQL evaluator; they run in `@thomasfosterau/effect-rdf/sparql`'s suite, where all 22 pass, and all 98 Core tests pass with the evaluator installed.
 
+**RDFS entailment** (root, `Rdfs.closure`): `test/rdfs/conformance.test.ts` runs the W3C RDF 1.1 Semantics tests (`rdf-tests/rdf/rdf11/rdf-mt`) whose regime is RDFS against `closure(…, { full: true })`: all 11 that need no recognised datatypes and expect a graph pass. Not run: the 11 that need D-entailment (`mf:recognizedDatatypes`) and the 2 inconsistency tests (`mf:result false`); the closure implements neither.
+
 **N-Triples and N-Quads** (`/ntriples`): The full W3C rdf11 / rdf12 N-Triples and N-Quads suites pass (syntax and canonicalisation): `test/ntriples/conformance.test.ts`.
 
 **Turtle and TriG** (`/turtle`): Every W3C rdf11 / rdf12 Turtle and TriG syntax and evaluation test passes, and every positive test round-trips through the serializer: `test/turtle/conformance.test.ts`.
