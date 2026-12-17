@@ -42,6 +42,26 @@ describe('CLI', () => {
     }),
   );
 
+  it.effect('is read-only, local and bounded by default', () =>
+    Effect.gen(function* () {
+      const args = yield* Cli.parse(['a.ttl']);
+      expect(args.serve).toMatchObject({
+        readOnly: true,
+        host: '127.0.0.1',
+        queryTimeout: 30_000,
+        maxResults: 100_000,
+      });
+      const open = yield* Cli.parse(['--writable', '--timeout', '0', '--max-results', '0']);
+      expect(open.serve).toMatchObject({
+        readOnly: false,
+        queryTimeout: undefined,
+        maxResults: undefined,
+      });
+      const both = yield* Effect.flip(Cli.parse(['--writable', '--read-only']));
+      expect(both.message).toContain('cannot be used together');
+    }),
+  );
+
   it.effect('reads unset flags from SPARQL_SERVER_* environment variables', () =>
     Effect.gen(function* () {
       const env = ConfigProvider.fromEnvRecord({
@@ -94,7 +114,14 @@ describe('CLI', () => {
       });
       yield* Cli.run(['--help']).pipe(Effect.provideService(Console.Console, capture));
       const help = lines.join('\n');
-      const flags = ['--port', '--read-only', '--graph-store', '--no-graph-store', '--base-url'];
+      const flags = [
+        '--port',
+        '--writable',
+        '--read-only',
+        '--graph-store',
+        '--no-graph-store',
+        '--base-url',
+      ];
       expect(flags.filter((flag) => !help.includes(flag))).toEqual([]);
       expect(help).toContain('[SPARQL_SERVER_MAX_RESULTS]');
       expect((yield* Cli.parse(['--help'])).help).toBe(true);

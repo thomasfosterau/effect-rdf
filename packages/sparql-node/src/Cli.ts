@@ -81,14 +81,15 @@ Protocol and the Graph Store HTTP Protocol.
 
 Flags (environment variable in brackets; a flag wins over the environment):
   -p, --port <port>          port to listen on (default 3030) [SPARQL_SERVER_PORT]
-      --host <host>          host to bind (default all interfaces) [SPARQL_SERVER_HOST]
+      --host <host>          host to bind (default 127.0.0.1; 0.0.0.0 for all interfaces) [SPARQL_SERVER_HOST]
       --path <path>          SPARQL endpoint path (default /sparql) [SPARQL_SERVER_PATH]
       --update-path <path>   separate update endpoint path [SPARQL_SERVER_UPDATE_PATH]
       --graph-store <path>   Graph Store Protocol path (default /rdf-graph-store) [SPARQL_SERVER_GRAPH_STORE]
       --no-graph-store       disable the Graph Store Protocol [SPARQL_SERVER_NO_GRAPH_STORE]
-      --read-only            reject updates and graph store writes [SPARQL_SERVER_READ_ONLY]
-      --timeout <ms>         query timeout in milliseconds [SPARQL_SERVER_TIMEOUT]
-      --max-results <n>      maximum number of results per query [SPARQL_SERVER_MAX_RESULTS]
+      --writable             accept updates and graph store writes (default read-only) [SPARQL_SERVER_WRITABLE]
+      --read-only            reject updates and graph store writes (the default) [SPARQL_SERVER_READ_ONLY]
+      --timeout <ms>         query timeout in milliseconds (default 30000; 0 for none) [SPARQL_SERVER_TIMEOUT]
+      --max-results <n>      maximum number of results per query (default 100000; 0 for none) [SPARQL_SERVER_MAX_RESULTS]
       --cors                 enable permissive CORS [SPARQL_SERVER_CORS]
       --union-default-graph  query the union of all graphs by default [SPARQL_SERVER_UNION_DEFAULT_GRAPH]
       --graph-per-file       load each file into a named graph (its file URL) [SPARQL_SERVER_GRAPH_PER_FILE]
@@ -142,14 +143,18 @@ const booleanFlag = (name: string, description: string) =>
  */
 export const config = {
   port: intFlag('port', 'port to listen on (default 3030)').pipe(Flag.withAlias('p')),
-  host: stringFlag('host', 'host to bind (default all interfaces)'),
+  host: stringFlag('host', 'host to bind (default 127.0.0.1; 0.0.0.0 for all interfaces)'),
   path: stringFlag('path', 'SPARQL endpoint path (default /sparql)'),
   updatePath: stringFlag('update-path', 'separate update endpoint path'),
   graphStore: stringFlag('graph-store', 'Graph Store Protocol path (default /rdf-graph-store)'),
   noGraphStore: booleanFlag('no-graph-store', 'disable the Graph Store Protocol'),
-  readOnly: booleanFlag('read-only', 'reject updates and graph store writes'),
-  timeout: intFlag('timeout', 'query timeout in milliseconds'),
-  maxResults: intFlag('max-results', 'maximum number of results per query'),
+  writable: booleanFlag('writable', 'accept updates and graph store writes (default read-only)'),
+  readOnly: booleanFlag('read-only', 'reject updates and graph store writes (the default)'),
+  timeout: intFlag('timeout', 'query timeout in milliseconds (default 30000; 0 for none)'),
+  maxResults: intFlag(
+    'max-results',
+    'maximum number of results per query (default 100000; 0 for none)',
+  ),
   cors: booleanFlag('cors', 'enable permissive CORS'),
   unionDefaultGraph: booleanFlag('union-default-graph', 'query the union of all graphs by default'),
   graphPerFile: booleanFlag('graph-per-file', 'load each file into a named graph (its file URL)'),
@@ -189,8 +194,30 @@ const endpointPath = (name: string, value: Option.Option<string>) =>
 const EndpointPath = Schema.TemplateLiteral(['/', Schema.String]);
 
 /**
+ * The defaults that keep an unconfigured server safe to start: it listens on
+ * the loopback interface only, is read-only, and bounds every query.
+ *
+ * @since 0.6.0
+ * @category cli
+ */
+export const defaults = {
+  host: '127.0.0.1',
+  timeout: 30_000,
+  maxResults: 100_000,
+} as const;
+
+// A limit flag: its default when absent, none when 0.
+const limit = (name: string, value: Option.Option<number>, fallback: number) =>
+  Effect.map(nonNegative(name, value), (n) => {
+    const chosen = n ?? fallback;
+    return chosen === 0 ? undefined : chosen;
+  });
+
+/**
  * Validates parsed flags into `Arguments`: integers must be non-negative,
  * paths must start with `/`, and `--base-url` must be an absolute IRI.
+ * Without flags the server is read-only, bound to `127.0.0.1` and bounded by
+ * `defaults`; `--writable` and `--read-only` together are an error.
  *
  * @since 0.1.0
  * @category cli
@@ -201,14 +228,17 @@ export const toArguments = (flags: Flags): Effect.Effect<Arguments, CliError> =>
     if (baseUrl !== undefined && !Iri.isValid(baseUrl)) {
       return yield* new CliError({ message: `--base-url must be an absolute IRI: ${baseUrl}` });
     }
+    if (flags.writable && flags.readOnly) {
+      return yield* new CliError({ message: '--writable and --read-only cannot be used together' });
+    }
     const graphStore = yield* endpointPath('graph-store', flags.graphStore);
     const options: Options.Options = {
       path: yield* endpointPath('path', flags.path),
       updatePath: yield* endpointPath('update-path', flags.updatePath),
       graphStorePath: flags.noGraphStore ? false : graphStore,
-      readOnly: flags.readOnly,
-      queryTimeout: yield* nonNegative('timeout', flags.timeout),
-      maxResults: yield* nonNegative('max-results', flags.maxResults),
+      readOnly: !flags.writable,
+      queryTimeout: yield* limit('timeout', flags.timeout, defaults.timeout),
+      maxResults: yield* limit('max-results', flags.maxResults, defaults.maxResults),
       cors: flags.cors,
       logging: true,
       baseUrl,
@@ -222,7 +252,7 @@ export const toArguments = (flags: Flags): Effect.Effect<Arguments, CliError> =>
       serve: {
         ...options,
         port: (yield* nonNegative('port', flags.port)) ?? 3030,
-        host: Option.getOrUndefined(flags.host),
+        host: Option.getOrElse(flags.host, () => defaults.host),
       },
     };
   });

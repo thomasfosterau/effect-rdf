@@ -312,6 +312,35 @@ describe('SPARQL endpoint', () => {
     ),
   );
 
+  it.effect('refuses cross-origin writes (CSRF) unless CORS admits the origin', () =>
+    withServer(
+      (client) =>
+        Effect.gen(function* () {
+          const form = 'application/x-www-form-urlencoded';
+          const update = `update=${encodeURIComponent('CLEAR ALL')}`;
+          const status = (headers: Record<string, string>) =>
+            Effect.map(post(client, '/sparql', update, form, headers), (r) => r.status);
+          expect(yield* status({ origin: 'http://evil.example' })).toBe(403);
+          expect(yield* status({ 'sec-fetch-site': 'cross-site' })).toBe(403);
+          expect(yield* status({ origin: 'null' })).toBe(403);
+          const put = yield* client.execute(
+            HttpClientRequest.put(`${BASE}/rdf-graph-store?default`, {
+              headers: { origin: 'http://evil.example' },
+            }).pipe(HttpClientRequest.bodyText('<a:a> <a:b> <a:c> .', 'text/turtle')),
+          );
+          expect(put.status).toBe(403);
+          // Queries stay open to any origin, and so do same-origin and CORS-admitted writes.
+          expect((yield* get(client, q('ASK {}'), { origin: 'http://evil.example' })).status).toBe(
+            200,
+          );
+          expect(yield* status({ origin: 'http://app.example' })).toBe(204);
+          expect(yield* status({ origin: 'http://localhost' })).toBe(204);
+          expect(yield* status({})).toBe(204);
+        }),
+      { cors: { allowedOrigins: ['http://app.example'] } },
+    ),
+  );
+
   it.effect('limits results with maxResults', () =>
     withServer(
       (client) =>

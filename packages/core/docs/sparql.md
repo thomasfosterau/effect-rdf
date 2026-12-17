@@ -235,7 +235,9 @@ A SPARQL 1.1 Protocol and Graph Store HTTP Protocol server built with
 - Errors as specified: `400` for syntax errors, repeated or conflicting
   parameters; `405` (with `Allow`) for other methods; `415` for missing or
   unsupported content types and non-UTF-8 charsets; `406` when no acceptable
-  result format exists; `403` for updates in read-only mode; `503` when a
+  result format exists; `403` for updates in read-only mode and for
+  updates and Graph Store writes from an origin CORS does not admit (CSRF,
+  `Options.isCrossOriginWrite`); `503` when a
   query exceeds its time limit; `500` for evaluation failures.
 - **Content negotiation**: SPARQL results as JSON, XML, CSV or TSV;
   `CONSTRUCT` / `DESCRIBE` results and graphs in every syntax of the core

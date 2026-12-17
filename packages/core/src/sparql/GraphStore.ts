@@ -216,14 +216,17 @@ export const handle = (
     const url = Options.requestUrl(request, options);
     const t = yield* target(url, root);
     const method = request.method;
-    const writes = ['PUT', 'POST', 'DELETE'];
+    const isWrite = method === 'PUT' || method === 'POST' || method === 'DELETE';
     const allowed = options.readOnly
       ? ['GET', 'HEAD', 'OPTIONS']
       : Predicate.isTagged(t, 'Store')
         ? ['POST', 'OPTIONS']
         : ['GET', 'HEAD', 'PUT', 'POST', 'DELETE', 'OPTIONS'];
-    if (options.readOnly && writes.includes(method)) {
+    if (options.readOnly && isWrite) {
       return yield* ProtocolErrors.methodNotAllowed(method, allowed);
+    }
+    if (isWrite && Options.isCrossOriginWrite(request, options)) {
+      return yield* ProtocolErrors.forbidden('Cross-origin graph store writes are refused');
     }
     yield* Effect.annotateCurrentSpan({ 'sparql.graph': describeTarget(t) });
 

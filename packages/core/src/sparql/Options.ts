@@ -3,6 +3,7 @@
  *
  * @since 0.1.0
  */
+import * as Arr from 'effect/Array';
 import * as Duration from 'effect/Duration';
 import * as Result from 'effect/Result';
 import type * as HttpServerRequest from 'effect/http/HttpServerRequest';
@@ -171,6 +172,33 @@ export const requestUrl = (
   const host = request.headers['host'] ?? 'localhost';
   const proto = ((request.headers['x-forwarded-proto'] ?? 'http').split(',', 1)[0] ?? '').trim();
   return new URL(parsed.pathname + parsed.search, `${proto}://${host}`);
+};
+
+/**
+ * Whether a write (an update or a Graph Store write) comes from a page on
+ * another origin that CORS does not admit: the browser says so
+ * (`Sec-Fetch-Site: cross-site`), or the `Origin` is neither the server's own
+ * nor one of `cors.allowedOrigins`. Such a request is how a form on any web
+ * page could change the store (CSRF), so the server refuses it. A request
+ * with neither header (curl, server-to-server) is not cross-origin, and
+ * permissive CORS (`cors: true`) admits every origin.
+ *
+ * @since 0.6.0
+ * @category utils
+ */
+export const isCrossOriginWrite = (
+  request: HttpServerRequest.HttpServerRequest,
+  options: Resolved,
+): boolean => {
+  const allowed = options.cors?.allowedOrigins;
+  if (options.cors !== undefined && (allowed === undefined || Arr.isReadonlyArrayEmpty(allowed))) {
+    return false;
+  }
+  const origin = request.headers['origin'];
+  if (origin !== undefined && allowed?.includes(origin) === true) return false;
+  if (request.headers['sec-fetch-site'] === 'cross-site') return true;
+  if (origin === undefined) return false;
+  return origin !== requestUrl(request, options).origin;
 };
 
 /**
