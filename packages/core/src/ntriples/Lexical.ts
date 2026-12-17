@@ -295,14 +295,16 @@ export const isVarName = (name: string): boolean => {
 
 /**
  * Encodes an arbitrary blank node label as a valid N-Triples label. Valid
- * labels are returned unchanged.
+ * labels that don't start with `x_` are returned unchanged; the rest become
+ * `x_` followed by the label with `_<hex>_` escapes, so distinct labels always
+ * get distinct encodings.
  *
  * @since 0.1.0
  * @category formatting
  */
 export const blankNodeLabel = (label: string): string => {
-  if (isBlankNodeLabel(label)) return label;
-  return `x${Array.from(label, (ch) => {
+  if (isBlankNodeLabel(label) && !label.startsWith('x_')) return label;
+  return `x_${Array.from(label, (ch) => {
     const c = codePointOf(ch);
     return isPnCharsBase(c) || isDigit(c) ? ch : `_${c.toString(16)}_`;
   }).join('')}`;

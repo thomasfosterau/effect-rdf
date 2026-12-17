@@ -1,0 +1,50 @@
+import { describe, expect, it } from '@effect/vitest';
+import * as Arr from 'effect/Array';
+import * as Order from 'effect/Order';
+import { Term, Xsd } from '@thomasfosterau/effect-rdf';
+import { compareTerms, numLiteral } from '../../src/sparql/internal/values.ts';
+
+const xsd = (local: string) => Term.namedNode(`http://www.w3.org/2001/XMLSchema#${local}`);
+const lit = (value: string, local: string) => Term.literal(value, xsd(local));
+const byOrderBy = Order.make<Term.Term>((a, b) => {
+  const c = compareTerms(a, b);
+  return c < 0 ? -1 : c > 0 ? 1 : 0;
+});
+const sorted = (xs: ReadonlyArray<Term.Term>) => Arr.map(Arr.sort(xs, byOrderBy), (t) => t.key);
+
+describe('ORDER BY over literals', () => {
+  it('is the same order whatever the input order, with numerics by value', () => {
+    const terms = [
+      lit('1', 'integer'),
+      lit('2.0', 'decimal'),
+      lit('P1D', 'duration'),
+      lit('2000', 'gYear'),
+      lit('abc', 'integer'),
+      lit('NaN', 'double'),
+      lit('0.5', 'float'),
+      Term.literal('a'),
+      Term.literal('a', 'en'),
+    ];
+    const expected = sorted(terms);
+    const rotations = Arr.map(terms, (_, i) => Arr.appendAll(terms.slice(i), terms.slice(0, i)));
+    expect(rotations.map(sorted)).toEqual(rotations.map(() => expected));
+    const numbers = expected.filter((k) => /#(integer|decimal|float|double)>$/.test(k));
+    expect(numbers).toEqual([
+      '"NaN"^^<http://www.w3.org/2001/XMLSchema#double>',
+      '"0.5"^^<http://www.w3.org/2001/XMLSchema#float>',
+      '"1"^^<http://www.w3.org/2001/XMLSchema#integer>',
+      '"2.0"^^<http://www.w3.org/2001/XMLSchema#decimal>',
+      '"abc"^^<http://www.w3.org/2001/XMLSchema#integer>',
+    ]);
+  });
+});
+
+describe('xsd:float canonical form', () => {
+  it('uses the shortest decimal that rounds to the float', () => {
+    expect(Xsd.float(0.1).value).toBe('1.0E-1');
+    expect(Xsd.float(3.3).value).toBe('3.3E0');
+    expect(Xsd.canonicalFloat(16777217)).toBe('1.6777216E7');
+    expect(numLiteral({ kind: 2, v: Math.fround(0.1) }).value).toBe('1.0E-1');
+    expect(Xsd.canonicalFloat(Number.NEGATIVE_INFINITY)).toBe('-INF');
+  });
+});

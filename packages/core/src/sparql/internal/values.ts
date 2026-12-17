@@ -153,7 +153,7 @@ export const numLiteral = (n: Num): Term.Literal =>
     : n.kind === 1
       ? new Term.Literal(Xsd.canonicalDecimal(n.v), dt.decimal)
       : n.kind === 2
-        ? new Term.Literal(Xsd.canonicalDouble(Math.fround(n.v)), dt.float)
+        ? new Term.Literal(Xsd.canonicalFloat(n.v), dt.float)
         : new Term.Literal(Xsd.canonicalDouble(n.v), dt.double);
 
 /** The numeric value of a literal; an evaluation error if it has none. */
@@ -472,6 +472,8 @@ export const ebv = (t: Term.Term): boolean => {
     if (!Xsd.isValidLexical(d, t.value)) return fail('Invalid boolean');
     return booleanValue(t);
   }
+  // SPARQL 1.2 narrows 1.1's rules: an ill-formed boolean and a
+  // language-tagged string are type errors (sparql12/expression/not-not).
   if (t.language === '' && d === Term.XSD_STRING) return Str.isNonEmpty(t.value);
   if (Xsd.isNumericDatatype(d)) {
     const n = numeric(t);
@@ -492,25 +494,56 @@ const termRank = (t: Term.Term): number =>
           ? 4
           : 5;
 
-/** Orders two literals: by value where comparable, else syntactically. */
+/** Orders two literals syntactically: by datatype, then language, then lexical form. */
+const compareLiteralSyntax = (a: Term.Literal, l: Term.Literal): number =>
+  compareCodepoints(a.datatype.value, l.datatype.value) ||
+  compareCodepoints(a.language, l.language) ||
+  compareCodepoints(a.direction ?? '', l.direction ?? '') ||
+  compareCodepoints(a.value, l.value);
+
+const isNaNum = (n: Num): boolean => n.kind >= FLOAT && Number.isNaN(n.v);
+
+/**
+ * The value class a literal sorts in: simple strings, then language-tagged
+ * strings, then well-formed numerics (all numeric datatypes together, so they
+ * stay ordered by value), then every other literal.
+ */
+const literalClass = (t: Term.Literal): number =>
+  t.language !== ''
+    ? 1
+    : t.datatype.value === Term.XSD_STRING
+      ? 0
+      : Option.isSome(numeric(t))
+        ? 2
+        : 3;
+
+/**
+ * Orders two literals, consistently with a total order: by value class,
+ * then by value where the class has one, then syntactically. Outside the
+ * numerics, literals of different datatypes order by datatype IRI, so a
+ * cross-datatype value comparison never makes the order cyclic.
+ */
 const compareLiteralOrder = (a: Term.Literal, l: Term.Literal): number => {
-  // Where the values cannot be compared, fall through to the syntactic
-  // ordering.
+  const ka = literalClass(a);
+  const kb = literalClass(l);
+  if (ka !== kb) return ka - kb;
+  const x = numeric(a);
+  const y = numeric(l);
+  if (Option.isSome(x) && Option.isSome(y)) {
+    // NaN sorts before every other number.
+    const nx = isNaNum(x.value);
+    const ny = isNaNum(y.value);
+    if (nx !== ny) return nx ? -1 : 1;
+    const c = nx ? 0 : compareNum(x.value, y.value);
+    return c !== 0 ? c : compareLiteralSyntax(a, l);
+  }
+  if (ka === 3 && a.datatype.value !== l.datatype.value) return compareLiteralSyntax(a, l);
   const compared = Result.try(() => compareLiterals(a, l));
   if (Result.isSuccess(compared)) {
     const c = compared.success;
     if (!Number.isNaN(c) && c !== 0) return c;
-    if (c === 0 && a.key === l.key) return 0;
   }
-  // Simple literals before language-tagged before other typed literals.
-  const ka = a.language !== '' ? 1 : a.datatype.value === Term.XSD_STRING ? 0 : 2;
-  const kb = l.language !== '' ? 1 : l.datatype.value === Term.XSD_STRING ? 0 : 2;
-  if (ka !== kb) return ka - kb;
-  return (
-    compareCodepoints(a.datatype.value, l.datatype.value) ||
-    compareCodepoints(a.language, l.language) ||
-    compareCodepoints(a.value, l.value)
-  );
+  return compareLiteralSyntax(a, l);
 };
 
 /**
