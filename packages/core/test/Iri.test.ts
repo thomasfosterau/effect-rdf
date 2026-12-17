@@ -89,6 +89,13 @@ describe('Iri', () => {
     expect(Option.isNone(Iri.relativize('https://other/', b))).toBe(true);
   });
 
+  it('falls back to an absolute path when the same-directory reference would not round-trip', () => {
+    // `/b` is the same-directory remainder of `/a//b`, but it resolves to `/b`.
+    expect(Iri.relativize('http://example.org/a//b', 'http://example.org/a/x')).toEqual(
+      Option.some('/a//b'),
+    );
+  });
+
   it('validates', () => {
     expect(Iri.isValid('http://example.org/a b')).toBe(false);
     expect(Iri.isValid('http://example.org/ä?x#y')).toBe(true);

@@ -139,13 +139,16 @@ export interface ParseResult {
  */
 export interface Parser<Options extends ParseOptions = ParseOptions> {
   readonly format: Format;
+  // Method syntax, so a parser for a narrower `Options` is still a `Parser` (bivariant
+  // parameters) and registries need no `Parser`.
   /** Parses a complete document. */
-  readonly parse: (input: string, options?: Options) => Effect.Effect<ParseResult, RdfParseError>;
+  parse(this: void, input: string, options?: Options): Effect.Effect<ParseResult, RdfParseError>;
   /** Parses a stream of text chunks into a stream of quads. */
-  readonly parseStream: <E, R>(
+  parseStream<E, R>(
+    this: void,
     input: Stream.Stream<string, E, R>,
     options?: Options,
-  ) => Stream.Stream<Term.Quad, RdfParseError | E, R>;
+  ): Stream.Stream<Term.Quad, RdfParseError | E, R>;
 }
 
 /**
@@ -193,16 +196,19 @@ export interface SerializeOptions {
  */
 export interface Serializer<Options extends SerializeOptions = SerializeOptions> {
   readonly format: Format;
+  // Method syntax, as in `Parser`.
   /** Serialises quads to a complete document. */
-  readonly serialize: (
+  serialize(
+    this: void,
     quads: Iterable<Term.Quad>,
     options?: Options,
-  ) => Effect.Effect<string, RdfSerializeError>;
+  ): Effect.Effect<string, RdfSerializeError>;
   /** Serialises a stream of quads to a stream of text chunks. */
-  readonly serializeStream: <E, R>(
+  serializeStream<E, R>(
+    this: void,
     quads: Stream.Stream<Term.Quad, E, R>,
     options?: Options,
-  ) => Stream.Stream<string, RdfSerializeError | E, R>;
+  ): Stream.Stream<string, RdfSerializeError | E, R>;
 }
 
 /**
@@ -276,8 +282,8 @@ export const makeCodec = <ParseOpts extends ParseOptions, SerializeOpts extends 
  * @category schemas
  */
 export const toSchema = (
-  parser: Parser<any>,
-  serializer: Serializer<any>,
+  parser: Parser,
+  serializer: Serializer,
 ): Schema.Codec<Dataset.Dataset, string> =>
   Schema.String.pipe(
     Schema.decodeTo(
@@ -325,8 +331,8 @@ export const formatError = (error: RdfParseError): string =>
 export class Formats extends Context.Service<
   Formats,
   {
-    readonly parsers: ReadonlyArray<Parser<any>>;
-    readonly serializers: ReadonlyArray<Serializer<any>>;
+    readonly parsers: ReadonlyArray<Parser>;
+    readonly serializers: ReadonlyArray<Serializer>;
   }
 >()('@thomasfosterau/effect-rdf/Formats') {}
 
@@ -337,11 +343,11 @@ export class Formats extends Context.Service<
  * @category layers
  */
 export const layer = (
-  ...entries: ReadonlyArray<Codec<any, any> | Parser<any> | Serializer<any>>
+  ...entries: ReadonlyArray<Codec | Parser | Serializer>
 ): Layer.Layer<Formats> =>
   Layer.succeed(Formats, {
-    parsers: entries.filter((e): e is Parser<any> => 'parse' in e),
-    serializers: entries.filter((e): e is Serializer<any> => 'serialize' in e),
+    parsers: entries.filter((e): e is Parser => 'parse' in e),
+    serializers: entries.filter((e): e is Serializer => 'serialize' in e),
   });
 
 const normalizeMediaType = (mediaType: string): string =>
@@ -356,7 +362,7 @@ const normalizeMediaType = (mediaType: string): string =>
 export const parserFor = (
   formats: Formats['Service'],
   mediaType: string,
-): Option.Option<Parser<any>> => {
+): Option.Option<Parser> => {
   const mt = normalizeMediaType(mediaType);
   return Option.fromNullishOr(formats.parsers.find((p) => p.format.mediaTypes.includes(mt)));
 };
@@ -370,7 +376,7 @@ export const parserFor = (
 export const serializerFor = (
   formats: Formats['Service'],
   mediaType: string,
-): Option.Option<Serializer<any>> => {
+): Option.Option<Serializer> => {
   const mt = normalizeMediaType(mediaType);
   return Option.fromNullishOr(formats.serializers.find((s) => s.format.mediaTypes.includes(mt)));
 };
@@ -384,7 +390,7 @@ export const serializerFor = (
 export const parserForExtension = (
   formats: Formats['Service'],
   extension: string,
-): Option.Option<Parser<any>> => {
+): Option.Option<Parser> => {
   const ext = extension.replace(/^\./, '').toLowerCase();
   return Option.fromNullishOr(formats.parsers.find((p) => p.format.extensions.includes(ext)));
 };
@@ -398,7 +404,7 @@ export const parserForExtension = (
 export const serializerForExtension = (
   formats: Formats['Service'],
   extension: string,
-): Option.Option<Serializer<any>> => {
+): Option.Option<Serializer> => {
   const ext = extension.replace(/^\./, '').toLowerCase();
   return Option.fromNullishOr(formats.serializers.find((s) => s.format.extensions.includes(ext)));
 };
@@ -628,7 +634,7 @@ export const serializeBytes = <Options extends SerializeOptions>(
  */
 export interface ReadFileOptions extends ParseOptions, BytesOptions {
   /** The parser to use; otherwise one is chosen by `mediaType` or the file extension. */
-  readonly parser?: Parser<any> | undefined;
+  readonly parser?: Parser | undefined;
   /** A media type to find the parser by in the `Formats` service. */
   readonly mediaType?: string | undefined;
 }
@@ -641,7 +647,7 @@ export interface ReadFileOptions extends ParseOptions, BytesOptions {
  */
 export interface WriteFileOptions extends SerializeOptions {
   /** The serializer to use; otherwise one is chosen by `mediaType` or the file extension. */
-  readonly serializer?: Serializer<any> | undefined;
+  readonly serializer?: Serializer | undefined;
   /** A media type to find the serializer by in the `Formats` service. */
   readonly mediaType?: string | undefined;
 }

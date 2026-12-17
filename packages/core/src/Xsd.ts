@@ -19,6 +19,7 @@ import {
   XSD_STRING,
   literal,
 } from './Term.ts';
+import { NAME_CHAR, NAME_START } from './internal/xmlChars.ts';
 import { xsd } from './Vocab.ts';
 import * as Predicate from 'effect/Predicate';
 
@@ -61,15 +62,18 @@ const lexical = MutableHashMap.fromIterable<string, RegExp>(
     yearMonthDuration: /^-?P(?=\d)(?:\d+Y)?(?:\d+M)?$/,
     dayTimeDuration: /^-?P(?=\d|T\d)(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d+)?S)?)?$/,
     hexBinary: /^(?:[0-9A-Fa-f]{2})*$/,
+    // XSD 1.1's `Base64Binary ::= (B64quad* B64final)?`: a space may follow each character
+    // but the last.
     base64Binary:
-      /^(?:(?:[A-Za-z0-9+/] ?){4})*(?:(?:[A-Za-z0-9+/] ?){2}[AEIMQUYcgkosw048] ?=|[A-Za-z0-9+/] ?[AQgw] ?= ?=)?$/,
+      /^(?:(?:(?:[A-Za-z0-9+/] ?){4})*(?:(?:[A-Za-z0-9+/] ?){3}[A-Za-z0-9+/]|(?:[A-Za-z0-9+/] ?){2}[AEIMQUYcgkosw048] ?=|[A-Za-z0-9+/] ?[AQgw] ?= ?=))?$/,
     language: LANGUAGE,
     // eslint-disable-next-line no-control-regex
     normalizedString: /^[^\r\n\t]*$/,
-    token: /^(?:[^\s](?:[^\s]| (?! ))*[^\s]|[^\s])?$/,
-    NMTOKEN: /^[\w.\-:\u00B7\u00C0-\uFFFD]+$/u,
-    Name: /^[A-Za-z_:\u00C0-\uFFFD][\w.\-:\u00B7\u00C0-\uFFFD]*$/u,
-    NCName: /^[A-Za-z_\u00C0-\uFFFD][\w.\-\u00B7\u00C0-\uFFFD]*$/u,
+    // XSD whitespace is only space, tab, line feed and carriage return, not JS `\s`.
+    token: /^(?:[^ \t\n\r](?:[^ \t\n\r]| (?! ))*[^ \t\n\r]|[^ \t\n\r])?$/,
+    NMTOKEN: new RegExp(`^[:${NAME_CHAR}]+$`, 'u'),
+    Name: new RegExp(`^[:${NAME_START}][:${NAME_CHAR}]*$`, 'u'),
+    NCName: new RegExp(`^[${NAME_START}][${NAME_CHAR}]*$`, 'u'),
   }),
 );
 

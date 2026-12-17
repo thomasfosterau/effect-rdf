@@ -25,7 +25,7 @@ import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import type * as Xml from '../Xml.ts';
-import { isNCName } from './chars.ts';
+import { isNCName } from '../../internal/xmlChars.ts';
 import { loop } from '../../internal/loop.ts';
 
 const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';

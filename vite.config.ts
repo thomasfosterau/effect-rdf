@@ -194,9 +194,9 @@ export default defineConfig({
       },
       // `Term.Object` is the RDF object-position type this module exports
       // (it shadows the global name, which is all the rule sees), and
-      // `equals(that: unknown)` is the RDF/JS term-equality contract.
+      // `equals(that: unknown)` (on `KeyedValue`) compares with any value.
       {
-        files: ['packages/core/src/Term.ts'],
+        files: ['packages/core/src/Term.ts', 'packages/core/src/internal/keyed.ts'],
         rules: { 'effect/avoid-object-type': 'off', 'effect/no-unknown-parameters': 'off' },
       },
       // `Xsd` maps literal values, it never reads the clock: epoch millis come

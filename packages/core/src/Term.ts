@@ -26,6 +26,7 @@ import * as SchemaTransformation from 'effect/SchemaTransformation';
 import type * as SchemaAST from 'effect/SchemaAST';
 import * as TermJson from './TermJson.ts';
 import { representations as Generate } from './internal/arbitrary.ts';
+import { KeyedValue } from './internal/keyed.ts';
 
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
@@ -50,76 +51,15 @@ export type TypeId = typeof TypeId;
  */
 export type Direction = 'ltr' | 'rtl';
 
-/** `isTerm` for a value already known to be an object. */
-const hasTermTypeId = (u: Equal.Equal): u is Term => TypeId in u;
-
 /** Mixed into the hashes of blank nodes and variables, so that `_:a` and `?a` differ from `<a>`. */
 const BLANK_SALT = 0x5f3a;
 const VARIABLE_SALT = 0x3f;
 
-abstract class TermBase implements Equal.Equal, Pipeable {
+abstract class TermBase extends KeyedValue {
   readonly [TypeId]: TypeId = TypeId;
-  abstract readonly _tag: string;
-  // Computed on first use. `''` stands for "not yet": only the default graph has the empty key,
-  // and computing it again is free. (A flag rather than a `NaN` hash, which would be a boxed
-  // number in every term.)
-  #key = '';
-  #hash = 0;
-  #hashed = false;
 
-  /** The canonical N-Triples serialisation of this term. */
-  get key(): string {
-    if (this.#key === '') this.#key = this.computeKey();
-    return this.#key;
-  }
-
-  protected abstract computeKey(): string;
-
-  /** RDF/JS compatible alias of `_tag`. */
-  get termType(): this['_tag'] {
-    return this._tag;
-  }
-
-  /** RDF/JS compatible equality. */
-  equals(that: unknown): boolean {
-    return isTerm(that) && that.key === this.key;
-  }
-
-  [Equal.symbol](that: Equal.Equal): boolean {
-    return hasTermTypeId(that) && that.key === this.key;
-  }
-
-  [Hash.symbol](): number {
-    if (!this.#hashed) {
-      this.#hash = this.computeHash();
-      this.#hashed = true;
-    }
-    return this.#hash;
-  }
-
-  /**
-   * The hash, consistent with `key` (terms with equal keys have equal
-   * hashes). IRIs, blank nodes, variables and literals hash their parts, so
-   * that hashing one builds no key.
-   */
-  protected computeHash(): number {
-    return Hash.string(this.key);
-  }
-
-  pipe() {
-    return pipeArguments(this, arguments);
-  }
-
-  toString(): string {
-    return this.key;
-  }
-
-  toJSON() {
-    return { _tag: this._tag, value: this.key };
-  }
-
-  [NodeInspectSymbol](): string {
-    return `${this._tag}(${this.key})`;
+  protected sameFamily(that: unknown): that is Term {
+    return isTerm(that);
   }
 }
 

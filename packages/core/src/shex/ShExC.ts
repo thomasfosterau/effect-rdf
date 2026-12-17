@@ -12,6 +12,7 @@ import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import * as Iri from '../Iri.ts';
 import * as PrefixMap from '../PrefixMap.ts';
+import * as Term from '../Term.ts';
 import { RdfParseError } from '../Serialization.ts';
 import { lineColumn } from './internal/lexer.ts';
 import { parseShExC } from './internal/shexcParser.ts';
@@ -116,36 +117,12 @@ export interface PrintOptions {
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
-const escapeIri = (iri: string): string =>
-  iri.replace(
-    // eslint-disable-next-line no-control-regex
-    /[\u0000- <>"{}|^`\\]/g,
-    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
-  );
-
-const escapeString = (s: string): string =>
-  s.replace(/["\\\n\r\t\b\f]/g, (c) =>
-    c === '"'
-      ? '\\"'
-      : c === '\\'
-        ? '\\\\'
-        : c === '\n'
-          ? '\\n'
-          : c === '\r'
-            ? '\\r'
-            : c === '\t'
-              ? '\\t'
-              : c === '\b'
-                ? '\\b'
-                : '\\f',
-  );
-
 const escapeRegexp = (s: string): string =>
   s.replace(/\//g, '\\/').replace(/\n/g, '\\n').replace(/\r/g, '\\r');
 
 const escapeCode = (s: string): string => s.replace(/\\/g, '\\\\').replace(/%/g, '\\%');
 
-const quoteLiteral = (s: string): string => `"${escapeString(s)}"`;
+const quoteLiteral = (s: string): string => `"${Term.escapeString(s)}"`;
 
 /** A value without a string `type`, or with a `value`, is an object literal in ShExJ. */
 const isObjectLiteral = (v: Exclude<ShExJ.ValueSetValue, string>): v is ShExJ.ObjectLiteral =>
@@ -166,7 +143,7 @@ class Printer {
     return Option.match(PrefixMap.compact(this.prefixes, iri), {
       onSome: ([prefix, local]) => `${prefix}:${local}`,
       onNone: () =>
-        `<${escapeIri(
+        `<${Term.escapeIri(
           Option.getOrElse(
             Option.flatMap(this.base, (base) => Iri.relativize(iri, base)),
             () => iri,
@@ -184,7 +161,7 @@ class Printer {
   }
 
   literal(l: ShExJ.ObjectLiteral): string {
-    const quoted = `"${escapeString(l.value)}"`;
+    const quoted = `"${Term.escapeString(l.value)}"`;
     if (l.language !== undefined) return `${quoted}@${l.language}`;
     if (l.type === undefined || l.type === `${XSD}string`) return quoted;
     if (l.type === `${XSD}integer` && /^[+-]?\d+$/.test(l.value)) return l.value;
@@ -374,8 +351,11 @@ class Printer {
 
   schema(schema: ShExJ.Schema): string {
     const header = [
-      ...Arr.fromOption(Option.map(this.base, (base) => `BASE <${escapeIri(base)}>`)),
-      ...Arr.map(PrefixMap.entries(this.prefixes), ([p, ns]) => `PREFIX ${p}: <${escapeIri(ns)}>`),
+      ...Arr.fromOption(Option.map(this.base, (base) => `BASE <${Term.escapeIri(base)}>`)),
+      ...Arr.map(
+        PrefixMap.entries(this.prefixes),
+        ([p, ns]) => `PREFIX ${p}: <${Term.escapeIri(ns)}>`,
+      ),
       ...Arr.map(schema.imports ?? [], (imp) => `IMPORT ${this.iri(imp)}`),
     ];
     const out = [
