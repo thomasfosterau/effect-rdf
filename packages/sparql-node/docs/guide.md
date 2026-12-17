@@ -127,6 +127,7 @@ on the command line wins over the environment, which wins over the default:
 | `--timeout`             | `SPARQL_SERVER_TIMEOUT`             | none               |
 | `--max-results`         | `SPARQL_SERVER_MAX_RESULTS`         | none               |
 | `--cors`                | `SPARQL_SERVER_CORS`                | `false`            |
+| `--compress`            | `SPARQL_SERVER_COMPRESS`            | `false`            |
 | `--union-default-graph` | `SPARQL_SERVER_UNION_DEFAULT_GRAPH` | `false`            |
 | `--graph-per-file`      | `SPARQL_SERVER_GRAPH_PER_FILE`      | `false`            |
 | `--base-url`            | `SPARQL_SERVER_BASE_URL`            | the request origin |

@@ -357,6 +357,48 @@ describe('SPARQL endpoint', () => {
     ),
   );
 
+  it.effect('gzips results for clients that accept it when compress is on', () =>
+    withServer(
+      (client) =>
+        Effect.gen(function* () {
+          const accept = { accept: 'application/sparql-results+json' };
+          const plain = yield* get(client, q(SELECT), accept);
+          expect(plain.headers['content-encoding']).toBeUndefined();
+          expect(plain.headers['vary']).toContain('Accept-Encoding');
+          const text = yield* plain.text;
+          const zipped = yield* get(client, q(SELECT), {
+            ...accept,
+            'accept-encoding': 'br;q=1, gzip;q=0.5',
+          });
+          expect(zipped.headers['content-encoding']).toBe('gzip');
+          const bytes = yield* zipped.arrayBuffer;
+          const unzipped = yield* Effect.tryPromise({
+            try: () =>
+              new Response(
+                new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')),
+              ).text(),
+            catch: (cause) => String(cause),
+          });
+          expect(unzipped).toBe(text);
+          const refused = yield* get(client, q(SELECT), {
+            ...accept,
+            'accept-encoding': 'gzip;q=0, *',
+          });
+          expect(refused.headers['content-encoding']).toBeUndefined();
+        }),
+      { compress: true },
+    ),
+  );
+
+  it.effect('does not compress unless asked', () =>
+    withServer((client) =>
+      Effect.gen(function* () {
+        const r = yield* get(client, q(SELECT), { 'accept-encoding': 'gzip' });
+        expect(r.headers['content-encoding']).toBeUndefined();
+      }),
+    ),
+  );
+
   it.live('answers 503 when a query exceeds the timeout', () => {
     // A store whose matches take a long time.
     const slow = Layer.effect(

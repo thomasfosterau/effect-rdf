@@ -43,6 +43,7 @@ import * as Store from './Store.ts';
 import * as ProtocolErrors from './ProtocolErrors.ts';
 import * as ServerFormats from './ServerFormats.ts';
 import * as GraphStore from './GraphStore.ts';
+import { compress } from './internal/compress.ts';
 import { prefetch, QueryTimeout } from './internal/prefetch.ts';
 import * as Options from './Options.ts';
 import * as Protocol from './Protocol.ts';
@@ -373,7 +374,12 @@ const finish =
     never,
     R | HttpServerRequest.HttpServerRequest
   > => {
-    const handled = withCors(options)(recover(app));
+    const cors = withCors(options)(recover(app));
+    const handled = options.compress
+      ? Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+          Effect.map(cors, (response) => compress(response, request.headers['accept-encoding'])),
+        )
+      : cors;
     return options.logging ? HttpMiddleware.logger(handled) : handled;
   };
 

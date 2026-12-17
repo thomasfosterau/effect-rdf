@@ -83,6 +83,14 @@ export interface Options {
   readonly federation?: boolean | undefined;
   /** Prefixes used when serialising graphs in syntaxes that support them. */
   readonly prefixes?: Readonly<Record<string, string>> | undefined;
+  /**
+   * Gzip query results and graphs, streamed, for clients that send
+   * `Accept-Encoding: gzip` (default `false`; leave it off behind a proxy
+   * that compresses). Uses the platform's `CompressionStream`.
+   *
+   * @since 0.6.0
+   */
+  readonly compress?: boolean | undefined;
 }
 
 /**
@@ -107,11 +115,15 @@ export interface Resolved {
   readonly unionDefaultGraph: boolean;
   readonly federation: boolean;
   readonly prefixes: Readonly<Record<string, string>>;
+  readonly compress: boolean;
 }
 
 /** Removes a trailing slash (but not the root's): the path still starts with `/`. */
 const trimSlash = (path: `/${string}`): `/${string}` =>
   path.length > 1 && path.endsWith('/') ? `/${path.slice(1, -1)}` : path;
+
+const duration = (input: Duration.Input | undefined): Duration.Duration | undefined =>
+  input === undefined ? undefined : Duration.fromInputUnsafe(input);
 
 /**
  * Applies the defaults.
@@ -131,14 +143,8 @@ export const resolve = (options: Options = {}): Resolved => {
     baseUrl: options.baseUrl,
     baseIri: options.baseIri,
     readOnly: options.readOnly ?? false,
-    queryTimeout:
-      options.queryTimeout === undefined
-        ? undefined
-        : Duration.fromInputUnsafe(options.queryTimeout),
-    updateTimeout:
-      options.updateTimeout === undefined
-        ? undefined
-        : Duration.fromInputUnsafe(options.updateTimeout),
+    queryTimeout: duration(options.queryTimeout),
+    updateTimeout: duration(options.updateTimeout),
     maxResults: options.maxResults,
     cors: options.cors === true ? {} : options.cors === false ? undefined : options.cors,
     logging: options.logging ?? false,
@@ -146,6 +152,7 @@ export const resolve = (options: Options = {}): Resolved => {
     unionDefaultGraph: options.unionDefaultGraph ?? false,
     federation: options.federation ?? false,
     prefixes: options.prefixes ?? {},
+    compress: options.compress ?? false,
   };
 };
 
