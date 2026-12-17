@@ -553,6 +553,71 @@ const checksOf = (pattern: Pattern): ReadonlyArray<Check> => {
   return checks;
 };
 
+/** Where a pattern's matches are: a source map, and the checks its quads must still pass. */
+interface Matching {
+  readonly source: HashMap.HashMap<string, Term.Quad>;
+  readonly checks: ReadonlyArray<Check>;
+}
+
+const NO_MATCH: Option.Option<Matching> = Option.none();
+
+/**
+ * The smallest inner map of the pattern's bound positions, and the checks
+ * left to make against it; `None` when a bound term is in no quad. A check
+ * whose inner map holds every quad (the default graph of a dataset with
+ * only default-graph quads, say) passes for every quad, so it is dropped.
+ */
+const matching = (self: Dataset, pattern: Pattern): Option.Option<Matching> => {
+  const spog = indexesOf(self);
+  const inner = checksOf(pattern).map((check) => ({
+    check,
+    map: HashMap.get(spog[check.position], check.key),
+  }));
+  if (inner.some((i) => Option.isNone(i.map))) return NO_MATCH;
+  const selective = Arr.getSomes(
+    inner.map((i) =>
+      Option.filter(
+        Option.map(i.map, (map) => ({ check: i.check, map })),
+        ({ map }) => HashMap.size(map) < self.size,
+      ),
+    ),
+  );
+  const smallest = Arr.reduce(selective, Option.none<(typeof selective)[number]>(), (best, i) =>
+    Option.isNone(best) || HashMap.size(i.map) < HashMap.size(best.value.map)
+      ? Option.some(i)
+      : best,
+  );
+  return Option.some(
+    Option.match(smallest, {
+      onNone: () => ({ source: self.quads, checks: [] }),
+      onSome: (best) => ({
+        source: best.map,
+        checks: selective.filter((i) => i !== best).map((i) => i.check),
+      }),
+    }),
+  );
+};
+
+const passes = (checks: ReadonlyArray<Check>) => (q: Term.Quad) => {
+  const ks = positions(q);
+  return checks.every(({ position, key }) => ks[position] === key);
+};
+
+/**
+ * The quads matching a pattern, read lazily from the most selective index:
+ * the dataset is immutable, so the iteration sees exactly what `match` would.
+ *
+ * @internal
+ */
+export const matchLazy = (self: Dataset, pattern: Pattern): Iterable<Term.Quad> =>
+  Option.match(matching(self, pattern), {
+    onNone: (): Iterable<Term.Quad> => [],
+    onSome: ({ source, checks }) =>
+      Arr.isReadonlyArrayEmpty(checks)
+        ? HashMap.values(source)
+        : Iterable.filter(HashMap.values(source), passes(checks)),
+  });
+
 /**
  * Returns all quads matching a pattern, using the most selective index.
  *
@@ -562,39 +627,13 @@ const checksOf = (pattern: Pattern): ReadonlyArray<Check> => {
 export const match: {
   (pattern: Pattern): (self: Dataset) => ReadonlyArray<Term.Quad>;
   (self: Dataset, pattern: Pattern): ReadonlyArray<Term.Quad>;
-} = dual(2, (self: Dataset, pattern: Pattern): ReadonlyArray<Term.Quad> => {
-  const checks = checksOf(pattern);
-  let candidates: Option.Option<HashMap.HashMap<string, Term.Quad>> = Option.none();
-  let candidateSize = Infinity;
-  // The smallest inner map of the bound positions; none of them holding the term matches nothing
-  const missing = checks.some(({ position, key }) => {
-    const inner = HashMap.get(indexesOf(self)[position], key);
-    if (Option.isNone(inner)) return true;
-    const size = HashMap.size(inner.value);
-    if (size < candidateSize) {
-      candidates = inner;
-      candidateSize = size;
-    }
-    return false;
-  });
-  if (missing) return [];
-  const source = Option.getOrElse(candidates, () => self.quads);
-  const out: Array<Term.Quad> = [];
-  if (checks.length > 1) {
-    HashMap.forEach(source, (q) => {
-      const ks = positions(q);
-      if (checks.every(({ position, key }) => ks[position] === key)) out.push(q);
-    });
-  } else {
-    HashMap.forEach(source, (q) => {
-      out.push(q);
-    });
-  }
-  return out;
-});
+} = dual(2, (self: Dataset, pattern: Pattern): ReadonlyArray<Term.Quad> =>
+  Arr.fromIterable(matchLazy(self, pattern)),
+);
 
 /**
- * Counts the quads matching a pattern.
+ * Counts the quads matching a pattern, without collecting them: a pattern
+ * with at most one selective bound position is counted from the index size.
  *
  * @since 0.1.0
  * @category queries
@@ -602,7 +641,15 @@ export const match: {
 export const count: {
   (pattern: Pattern): (self: Dataset) => number;
   (self: Dataset, pattern: Pattern): number;
-} = dual(2, (self: Dataset, pattern: Pattern): number => match(self, pattern).length);
+} = dual(2, (self: Dataset, pattern: Pattern): number =>
+  Option.match(matching(self, pattern), {
+    onNone: () => 0,
+    onSome: ({ source, checks }) =>
+      Arr.isReadonlyArrayEmpty(checks)
+        ? HashMap.size(source)
+        : Iterable.reduce(HashMap.values(source), 0, (n, q) => (passes(checks)(q) ? n + 1 : n)),
+  }),
+);
 
 /**
  * Returns a dataset containing only the quads matching a pattern.

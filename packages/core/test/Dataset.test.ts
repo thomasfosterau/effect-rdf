@@ -110,3 +110,40 @@ describe('Dataset', () => {
     expect(Dataset.objectsOf(ds, ex('a'), ex('p'))).toEqual([ex('b')]);
   });
 });
+
+const brute = (ds: Dataset.Dataset, p: Dataset.Pattern) =>
+  Array.from(ds).filter(
+    (q) =>
+      (p.subject === undefined || q.subject.key === p.subject.key) &&
+      (p.predicate === undefined || q.predicate.key === p.predicate.key) &&
+      (p.object === undefined || q.object.key === p.object.key) &&
+      (p.graph === undefined || q.graph.key === p.graph.key),
+  ).length;
+
+describe('Dataset.match and count', () => {
+  const g = ex('g');
+  const defaultOnly = Dataset.make(
+    Term.quad(ex('a'), ex('p'), ex('b')),
+    Term.quad(ex('a'), ex('q'), ex('c')),
+    Term.quad(ex('b'), ex('p'), ex('c')),
+  );
+  const mixed = Dataset.add(defaultOnly, Term.quad(ex('a'), ex('p'), ex('b'), g));
+  const patterns: ReadonlyArray<Dataset.Pattern> = [
+    {},
+    { graph: Term.defaultGraph },
+    { graph: g },
+    { predicate: ex('p'), graph: Term.defaultGraph },
+    { subject: ex('a'), predicate: ex('p') },
+    { subject: ex('a'), predicate: ex('p'), object: ex('b'), graph: g },
+    { subject: ex('zzz') },
+  ];
+
+  it('agree with a scan, including checks every quad passes', () => {
+    [defaultOnly, mixed].forEach((ds) =>
+      patterns.forEach((p) => {
+        expect(Dataset.count(ds, p)).toBe(brute(ds, p));
+        expect(Dataset.match(ds, p)).toHaveLength(brute(ds, p));
+      }),
+    );
+  });
+});

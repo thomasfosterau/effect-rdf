@@ -128,14 +128,21 @@ export interface SerializeOptions extends Serialization.SerializeOptions {
 
 class SerializeFailure extends Error {}
 
+// Shared IRIs (predicates, datatypes) recur in every quad: validate each object once.
+const writableIris = new WeakSet<Term.NamedNode>();
+
+const checkIri = (term: Term.NamedNode): void => {
+  if (writableIris.has(term)) return;
+  if (!Lexical.isWritableIri(term.value)) {
+    throw new SerializeFailure(`Invalid or relative IRI ${term.key}`);
+  }
+  writableIris.add(term);
+};
+
 // Built once: `checkIris` runs for every term of every quad serialised.
 const checkIris: (term: Term.Term) => void = Match.type<Term.Term>().pipe(
   Match.withReturnType<void>(),
-  Match.tag('NamedNode', (term) => {
-    if (!Lexical.isWritableIri(term.value)) {
-      throw new SerializeFailure(`Invalid or relative IRI ${term.key}`);
-    }
-  }),
+  Match.tag('NamedNode', checkIri),
   Match.tag('Literal', (term) => {
     if (!Lexical.isWritableLanguage(term)) {
       throw new SerializeFailure(`Invalid language tag or direction in ${term.key}`);
@@ -185,7 +192,7 @@ const formatQuad = (syntax: Syntax, quad: Term.Quad): string => {
   if (s === undefined || o === undefined || !Predicate.isTagged(quad.predicate, 'NamedNode')) {
     throw new SerializeFailure(`Cannot serialise non-ground quad ${quad.key}`);
   }
-  const triple = `${s} ${Lexical.formatIri(quad.predicate.value)} ${o}`;
+  const triple = `${s} ${quad.predicate.key} ${o}`;
   return formatGraph(quad, syntax, triple);
 };
 

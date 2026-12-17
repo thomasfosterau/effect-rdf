@@ -245,8 +245,11 @@ export const makeMemory = (
         Stream.suspend(() => {
           const p = toDatasetPattern(pattern);
           if (Option.isNone(p)) return Stream.empty;
-          return Stream.fromIterableEffect(
-            Effect.map(Ref.get(state), (s) => Dataset.match(s.dataset, p.value)),
+          // Lazily, in chunks, so `LIMIT` and `ASK` stop early.
+          return Stream.unwrap(
+            Effect.map(Ref.get(state), (s) =>
+              Stream.fromIterable(Dataset.matchLazy(s.dataset, p.value), { chunkSize: 1024 }),
+            ),
           );
         }),
       estimate: count,
