@@ -28,7 +28,7 @@ import * as Turtle from '../turtle/Turtle.ts';
  * @since 0.1.0
  * @category formats
  */
-export const codecs: ReadonlyArray<Serialization.Codec<any, any>> = [
+export const codecs: ReadonlyArray<Serialization.Codec> = [
   Turtle.codec,
   NTriples.codec,
   RdfXml.codec,
@@ -67,7 +67,7 @@ export const serializerMediaTypes = (
 export const negotiateSerializer = (
   formats: Serialization.Formats['Service'],
   accept: string | undefined,
-): Serialization.Serializer<any> | undefined => {
+): Serialization.Serializer | undefined => {
   const mediaType = Serialization.negotiate(accept, serializerMediaTypes(formats));
   if (Option.isNone(mediaType)) return undefined;
   const serializer = Serialization.serializerFor(formats, mediaType.value);

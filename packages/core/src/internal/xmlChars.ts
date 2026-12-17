@@ -1,6 +1,7 @@
 /**
- * XML 1.0 character classes, as regular expressions, for the `Xml`
- * predicates and the namespace checks of the tree builder.
+ * XML 1.0 character classes, as regular expressions: for the `Xml`
+ * predicates, the namespace checks of the RDF/XML tree builder and the XSD
+ * name types.
  *
  * @internal
  */

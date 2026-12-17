@@ -25,7 +25,7 @@ import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import type * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import * as Iri from '../Iri.ts';
 import * as LinkHeader from './internal/linkHeader.ts';
-import { parseJson } from './internal/json.ts';
+import { parse as parseJson } from '../internal/json.ts';
 import * as JsonLdError from './JsonLdError.ts';
 import * as Predicate from 'effect/Predicate';
 

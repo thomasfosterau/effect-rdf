@@ -24,7 +24,7 @@ import * as Term from '../Term.ts';
 import * as TermJson from '../TermJson.ts';
 import * as XmlParser from '../rdfxml/Xml.ts';
 import * as B from './Bindings.ts';
-import * as JsonText from './internal/json.ts';
+import * as JsonText from '../internal/json.ts';
 import * as TextResults from './internal/textResults.ts';
 
 type Bindings = B.Bindings;

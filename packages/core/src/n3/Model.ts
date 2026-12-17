@@ -27,15 +27,13 @@
  * @since 0.1.0
  */
 import * as Arr from 'effect/Array';
-import * as Equal from 'effect/Equal';
 import * as Hash from 'effect/Hash';
-import { NodeInspectSymbol } from 'effect/Inspectable';
 import * as MutableHashMap from 'effect/MutableHashMap';
-import { pipeArguments, type Pipeable } from 'effect/Pipeable';
 import * as Order from 'effect/Order';
 import { hasProperty } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaTransformation from 'effect/SchemaTransformation';
+import { KeyedValue } from '../internal/keyed.ts';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Term from '../Term.ts';
 import * as Guards from './internal/guards.ts';
@@ -53,63 +51,11 @@ export const TypeId: unique symbol = Symbol.for('@thomasfosterau/effect-rdf/n3/M
  */
 export type TypeId = typeof TypeId;
 
-abstract class N3Base implements Equal.Equal, Pipeable {
+abstract class N3Base extends KeyedValue {
   readonly [TypeId]: TypeId = TypeId;
-  abstract readonly _tag: string;
-  /** The key once computed (no key is empty: the shortest are `()` and `{}`). */
-  #key = '';
-  /** The hash once computed (0 until then; a hash of 0 is merely computed again). */
-  #hash = 0;
 
-  /** A canonical, N3-like serialisation used for equality and hashing. */
-  get key(): string {
-    if (this.#key === '') this.#key = this.computeKey();
-    return this.#key;
-  }
-
-  protected abstract computeKey(): string;
-
-  /**
-   * Statements, collections and formulas override this to combine their
-   * parts' hashes, so that a formula deduplicating its statements builds no
-   * key; whatever the override, equal keys give equal hashes.
-   */
-  protected computeHash(): number {
-    return Hash.string(this.key);
-  }
-
-  /** RDF/JS-style alias of `_tag`. */
-  get termType(): this['_tag'] {
-    return this._tag;
-  }
-
-  equals(that: unknown): boolean {
-    return isN3Base(that) && that.key === this.key;
-  }
-
-  [Equal.symbol](that: Equal.Equal): boolean {
-    return this.equals(that);
-  }
-
-  [Hash.symbol](): number {
-    if (this.#hash === 0) this.#hash = this.computeHash();
-    return this.#hash;
-  }
-
-  pipe() {
-    return pipeArguments(this, arguments);
-  }
-
-  toString(): string {
-    return this.key;
-  }
-
-  toJSON(): unknown {
-    return { _tag: this._tag, value: this.key };
-  }
-
-  [NodeInspectSymbol](): string {
-    return `${this._tag}(${this.key})`;
+  protected sameFamily(that: unknown): that is N3Base {
+    return isN3Base(that);
   }
 }
 

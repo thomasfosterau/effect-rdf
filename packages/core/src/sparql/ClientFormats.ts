@@ -26,7 +26,7 @@ import * as Turtle from '../turtle/Turtle.ts';
  * @since 0.1.0
  * @category formats
  */
-export const codecs: ReadonlyArray<Serialization.Codec<any, any>> = [
+export const codecs: ReadonlyArray<Serialization.Codec> = [
   NTriples.codec,
   Turtle.codec,
   NQuads.codec,

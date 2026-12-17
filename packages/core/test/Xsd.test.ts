@@ -16,6 +16,26 @@ describe('Xsd', () => {
     expect(Xsd.isValidLexical(xsd.duration.value, 'P')).toBe(false);
   });
 
+  it.each([
+    ['base64Binary', 'AAAA', true],
+    ['base64Binary', 'AA AA', true],
+    ['base64Binary', 'AAAA ', false],
+    ['base64Binary', 'AA==', true],
+    ['base64Binary', 'AA= =', true],
+    ['token', 'a\u00A0b', true],
+    ['token', 'a  b', false],
+    ['token', 'a\tb', false],
+    ['Name', 'x:y', true],
+    ['Name', 'a\u00D7b', false],
+    ['NCName', 'a\u{10000}', true],
+    ['NCName', 'x:y', false],
+    ['NCName', '\u00F7', false],
+    ['NMTOKEN', '-1:\u00B7', true],
+    ['NMTOKEN', '\u2028', false],
+  ])('checks xsd:%s %j against XSD 1.1 (%s)', (local, value, valid) => {
+    expect(Xsd.isValidLexical(`http://www.w3.org/2001/XMLSchema#${local}`, value)).toBe(valid);
+  });
+
   it('canonicalizes', () => {
     expect(Xsd.canonicalize(Term.literal('+007', xsd.integer)).value).toBe('7');
     expect(Xsd.canonicalize(Term.literal('1', xsd.boolean)).value).toBe('true');

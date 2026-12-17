@@ -159,12 +159,12 @@ export default defineConfig({
         ],
         rules: { 'effecttsgo/unstable-api-usage': 'off' },
       },
-      // The one native `JSON.parse` per nested subpath: `Schema.fromJsonString`
+      // The package's one native `JSON.parse`: `Schema.fromJsonString`
       // replaces the engine's SyntaxError with "Expected a valid JSON
       // string", and the parsers' error messages (and the positions in them)
       // are part of their contract.
       {
-        files: ['packages/*/src/*/internal/json.ts'],
+        files: ['packages/core/src/internal/json.ts'],
         rules: { 'effect/avoid-direct-json': 'off' },
       },
       // Public signatures over arbitrary JSON-LD / ShExJ / N3 JSON: a JSON-LD
@@ -194,9 +194,9 @@ export default defineConfig({
       },
       // `Term.Object` is the RDF object-position type this module exports
       // (it shadows the global name, which is all the rule sees), and
-      // `equals(that: unknown)` is the RDF/JS term-equality contract.
+      // `equals(that: unknown)` (on `KeyedValue`) compares with any value.
       {
-        files: ['packages/core/src/Term.ts'],
+        files: ['packages/core/src/Term.ts', 'packages/core/src/internal/keyed.ts'],
         rules: { 'effect/avoid-object-type': 'off', 'effect/no-unknown-parameters': 'off' },
       },
       // `Xsd` maps literal values, it never reads the clock: epoch millis come

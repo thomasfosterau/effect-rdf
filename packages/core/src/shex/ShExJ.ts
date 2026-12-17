@@ -16,7 +16,7 @@ import * as Match from 'effect/Match';
 import * as Result from 'effect/Result';
 import * as S from 'effect/Schema';
 import { ShExJError } from './ShExError.ts';
-import * as Json from './internal/json.ts';
+import * as Json from '../internal/json.ts';
 import * as Predicate from 'effect/Predicate';
 
 // -----------------------------------------------------------------------------

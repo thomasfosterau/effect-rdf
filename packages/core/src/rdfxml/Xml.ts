@@ -31,7 +31,7 @@ import type * as Ordering from 'effect/Ordering';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as Builder from './internal/builder.ts';
-import * as Chars from './internal/chars.ts';
+import * as Chars from '../internal/xmlChars.ts';
 
 /**
  * The XML namespace, bound to the `xml` prefix.

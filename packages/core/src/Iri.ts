@@ -210,26 +210,33 @@ export const relativize = (iri: string, base: string): Option.Option<string> => 
       query: i.query,
       fragment: i.fragment,
     });
+  // Each candidate is kept only if it resolves back to `iri`, so a failing one falls through.
+  const roundTrips = (candidate: Option.Option<string>): Option.Option<string> =>
+    Option.filter(candidate, (c) => resolve(c, base) === iri);
   const dir = b.path.slice(0, b.path.lastIndexOf('/') + 1);
   const rest = i.path.slice(dir.length);
-  const candidate: Option.Option<string> =
-    i.path === b.path
-      ? Equal.equals(i.query, b.query)
-        ? Option.map(i.fragment, (f) => `#${f}`)
-        : Option.isSome(i.query)
-          ? Option.some(relative(''))
-          : Option.none()
-      : Option.orElse(
+  return i.path === b.path
+    ? roundTrips(
+        Equal.equals(i.query, b.query)
+          ? Option.map(i.fragment, (f) => `#${f}`)
+          : Option.isSome(i.query)
+            ? Option.some(relative(''))
+            : Option.none(),
+      )
+    : Option.orElse(
+        roundTrips(
           // Avoid references whose first segment looks like a scheme.
           dir !== '' && i.path.startsWith(dir) && rest !== '' && !/^[^/]*:/.test(rest)
             ? Option.some(relative(rest))
             : Option.none(),
-          () =>
+        ),
+        () =>
+          roundTrips(
             i.path.startsWith('/') && !i.path.startsWith('//')
               ? Option.some(relative(i.path))
               : Option.none(),
-        );
-  return Option.filter(candidate, (c) => resolve(c, base) === iri);
+          ),
+      );
 };
 
 // IRI grammar (RFC 3987) character classes, used for validation.
