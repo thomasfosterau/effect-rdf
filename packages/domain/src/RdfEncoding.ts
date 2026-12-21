@@ -9,6 +9,7 @@
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import * as Order from 'effect/Order';
 import * as P from 'effect/Predicate';
 import * as R from 'effect/Record';
 import * as Result from 'effect/Result';
@@ -16,6 +17,7 @@ import * as Schema from 'effect/Schema';
 import * as SchemaAST from 'effect/SchemaAST';
 import * as Correspondence from '@thomasfosterau/effect-domain/Correspondence';
 import * as FieldRole from '@thomasfosterau/effect-domain/FieldRole';
+import * as Locale from '@thomasfosterau/effect-domain/Locale';
 import type * as Ontology from '@thomasfosterau/effect-domain/Ontology';
 import * as OpenStatement from '@thomasfosterau/effect-domain/OpenStatement';
 import * as Relationship from '@thomasfosterau/effect-domain/Relationship';
@@ -43,6 +45,13 @@ export interface Options {
    * percent-encoded. Relationship targets are named the same way.
    */
   readonly base: string;
+  /**
+   * The locale an imported instance's declared fields are read in, when it
+   * has values in that locale. Otherwise they are read in the first of its
+   * locales, in tag order, with a value for every required translatable
+   * field.
+   */
+  readonly baseLocale?: string;
 }
 
 /**
@@ -57,6 +66,8 @@ export type Exposed<T extends Type.Any> = T extends Type.Any
       readonly type: T['name'];
       readonly fields: Schema.Struct.Type<FieldRole.ExposedFields<T['fields']>>;
       readonly statements: OpenStatement.Statements;
+      /** Its locales, when it has language-tagged values (`Locale`). */
+      readonly localisation?: Locale.Localisation;
     }
   : never;
 
@@ -127,7 +138,11 @@ export interface RdfEncoding<Types extends Type.Any> {
    * The quads of one instance: an `rdf:type` for its instance type and its
    * supertypes, and for each published class they are equivalent to or
    * narrower than (never a close one); a quad per field value but the
-   * sensitive fields; and its open statements.
+   * sensitive fields; and its open statements. Once it has a locale, each
+   * translatable plain-text field is a literal tagged with the base locale,
+   * plus one tagged with each facet's locale that holds it (their revisions
+   * and lineage are not written). Fails for a translated value that is not
+   * plain text, which RDF can write only as a language-tagged string.
    */
   readonly encode: (
     id: string,
@@ -142,6 +157,13 @@ export interface RdfEncoding<Types extends Type.Any> {
    * writes is an open statement, so an imported value of another datatype,
    * language or lexical form is kept as it came. Blank-node, triple-term and
    * directional values are skipped: {@link importAll} returns them.
+   *
+   * When its translatable plain-text fields have only language-tagged values,
+   * those make its localisation: the base locale is `Options.baseLocale` when
+   * it has values in it, else the first locale in tag order with every
+   * required one, and each other locale is a facet at revision 0 with no
+   * lineage. An untagged value keeps the field as declared, and its tagged
+   * values decode as open statements.
    */
   readonly decode: (
     dataset: Dataset.Dataset,
@@ -160,6 +182,9 @@ export interface RdfEncoding<Types extends Type.Any> {
   ) => Effect.Effect<Imported<Types>, RdfEncodingError>;
 }
 
+/** A value of a locale's facet, decoded by its field's schema. */
+type FacetValue = Locale.Facet['fields'][string];
+
 /** How one exposed field of a type is written. */
 interface Field {
   readonly name: string;
@@ -170,6 +195,16 @@ interface Field {
   readonly relationship: boolean;
   /** Its key may be absent. */
   readonly optional: boolean;
+  /** It is translatable (`FieldRole.translatable`). */
+  readonly translatable: boolean;
+  /**
+   * A translatable, single-valued plain field whose JSON form is a string:
+   * each locale's value is a literal tagged with that locale.
+   */
+  readonly localised: boolean;
+  /** Its value to its JSON form and back, for a locale's facet. */
+  readonly encodeValue: (value: FacetValue) => Effect.Effect<Schema.Json, Schema.SchemaError>;
+  readonly decodeValue: (json: Schema.Json) => Effect.Effect<FacetValue, Schema.SchemaError>;
 }
 
 /** A type's exposed fields in their canonical JSON form (`Schema.toCodecJson`). */
@@ -196,6 +231,18 @@ const arrayValued = (json: SchemaAST.AST): ReadonlyArray<string> => {
   return SchemaAST.isObjects(encoded)
     ? Arr.filterMap(encoded.propertySignatures, (signature) =>
         P.isString(signature.name) && isArrays(signature.type)
+          ? Result.succeed(signature.name)
+          : Result.failVoid,
+      )
+    : [];
+};
+
+/** The names of the fields whose JSON form is a string, among those `json` encodes. */
+const stringValued = (json: SchemaAST.AST): ReadonlyArray<string> => {
+  const encoded = SchemaAST.toEncoded(json);
+  return SchemaAST.isObjects(encoded)
+    ? Arr.filterMap(encoded.propertySignatures, (signature) =>
+        P.isString(signature.name) && SchemaAST.isString(signature.type)
           ? Result.succeed(signature.name)
           : Result.failVoid,
       )
@@ -299,6 +346,69 @@ const statementOf = (quad: Term.Quad): Option.Option<OpenStatement.OpenStatement
   );
 };
 
+/** A literal's locale, when it is language-tagged with a well-formed tag and has no direction. */
+const taggedValue = (
+  object: Term.Object,
+): Result.Result<readonly [Locale.Tag, Term.Literal], void> => {
+  if (!Term.isLiteral(object) || object.language === '' || object.direction !== undefined) {
+    return Result.failVoid;
+  }
+  return Option.match(Locale.parse(object.language), {
+    onNone: () => Result.failVoid,
+    onSome: (tag) => Result.succeed([tag, object] as const),
+  });
+};
+
+/** A quad per translatable value of each facet but the base, tagged with its locale. */
+const facetQuads = (
+  node: Term.NamedNode,
+  found: Plan,
+  localisation: Locale.Localisation,
+): Effect.Effect<ReadonlyArray<Term.Quad>, RdfEncodingError> =>
+  Effect.map(
+    Effect.forEach(
+      R.toEntries(localisation.facets),
+      ([tag, facet]) =>
+        Effect.forEach(
+          Arr.filter(found.fields, (field) => field.translatable),
+          (field) =>
+            Option.match(R.get(facet.fields, field.name), {
+              onNone: () => Effect.succeedNone,
+              onSome: (value) =>
+                field.encodeValue(value).pipe(
+                  Effect.mapError((error) => failure(node, error.message)),
+                  Effect.flatMap((json) =>
+                    field.localised && P.isString(json)
+                      ? Effect.succeedSome(
+                          Term.quad(node, field.predicate, Term.literal(json, tag)),
+                        )
+                      : Effect.fail(
+                          failure(
+                            node,
+                            `${field.name} in ${tag} is not plain text, which RDF writes only as a language-tagged string`,
+                          ),
+                        ),
+                  ),
+                ),
+            }),
+          { concurrency: 1 },
+        ),
+      { concurrency: 1 },
+    ),
+    (quads) => Arr.getSomes(Arr.flatten(quads)),
+  );
+
+/** One field of a subject as `fieldOf` reads it. */
+interface FieldRead {
+  readonly field: Field;
+  readonly quads: ReadonlyArray<Term.Quad>;
+  readonly tagged: ReadonlyArray<{
+    readonly tag: Locale.Tag;
+    readonly value: string;
+    readonly quad: Term.Quad;
+  }>;
+}
+
 /** Why a required single-valued field holds none of its objects, the first of them `object`. */
 const unheld = (field: Field, node: Term.Subject, object: Term.Object) =>
   failure(
@@ -358,19 +468,33 @@ export const make = <Types extends Type.Any>(
     const exposed: Schema.Struct.Fields = FieldRole.exposedFields(type);
     const json = Schema.toCodecJson(Schema.Struct(exposed));
     const many = arrayValued(json.ast);
+    const strings = stringValued(json.ast);
+    const translatable = Locale.translatable(type);
     return {
       type,
       // SAFETY: an entity's declared fields are data schemas that ask for no service.
       encode: Schema.encodeEffect(json) as Plan['encode'],
       // SAFETY: as above.
       decode: Schema.decodeEffect(json) as Plan['decode'],
-      fields: Arr.map(R.toEntries(exposed), ([name, schema]) => ({
-        name,
-        predicate: Option.getOrElse(propertyOf(schema), () => className(name)),
-        many: Arr.contains(many, name),
-        relationship: Option.isSome(Relationship.declarationOf(schema)),
-        optional: SchemaAST.isOptional(schema.ast),
-      })),
+      fields: Arr.map(R.toEntries(exposed), ([name, schema]) => {
+        const relationship = Option.isSome(Relationship.declarationOf(schema));
+        const isMany = Arr.contains(many, name);
+        const isTranslatable = Arr.contains(translatable, name);
+        const codec = Schema.toCodecJson(schema);
+        return {
+          name,
+          predicate: Option.getOrElse(propertyOf(schema), () => className(name)),
+          many: isMany,
+          relationship,
+          optional: SchemaAST.isOptional(schema.ast),
+          translatable: isTranslatable,
+          localised: isTranslatable && !isMany && !relationship && Arr.contains(strings, name),
+          // SAFETY: an entity's declared fields are data schemas that ask for no service.
+          encodeValue: Schema.encodeUnknownEffect(codec) as Field['encodeValue'],
+          // SAFETY: as above.
+          decodeValue: Schema.decodeUnknownEffect(codec) as Field['decodeValue'],
+        };
+      }),
       classes: [
         ...Arr.map(type.ancestors, className),
         ...Arr.map(Correspondence.classesOf(type), (iri) => Term.namedNode(iri)),
@@ -413,6 +537,15 @@ export const make = <Types extends Type.Any>(
       const encoded = yield* found
         .encode(instance.fields)
         .pipe(Effect.mapError((error) => failure(node, error.message)));
+      const localisation = Option.fromUndefinedOr(instance.localisation);
+      const baseTerm = (field: Field, value: Schema.Json) =>
+        Option.match(localisation, {
+          onSome: ({ base }) =>
+            field.localised && P.isString(value)
+              ? Effect.succeed(Term.literal(value, base))
+              : valueTerm(field, value),
+          onNone: () => valueTerm(field, value),
+        });
       const fieldQuads = yield* Effect.forEach(
         found.fields,
         (field) =>
@@ -423,16 +556,21 @@ export const make = <Types extends Type.Any>(
                 field.many && isJsonArray(value) ? value : [value],
             }),
             (value) =>
-              Effect.map(valueTerm(field, value), (object) =>
+              Effect.map(baseTerm(field, value), (object) =>
                 Term.quad(node, field.predicate, object),
               ),
             { concurrency: 1 },
           ),
         { concurrency: 1 },
       ).pipe(Effect.mapError((error) => failure(node, error.message)));
+      const translationQuads = yield* Option.match(localisation, {
+        onNone: () => Effect.succeed<ReadonlyArray<Term.Quad>>([]),
+        onSome: (written) => facetQuads(node, found, written),
+      });
       return [
         ...Arr.map(found.classes, (type) => Term.quad(node, rdf.type, type)),
         ...Arr.flatten(fieldQuads),
+        ...translationQuads,
         ...Arr.map(instance.statements, (statement) =>
           Term.quad(node, Term.namedNode(statement.property), statementObject(statement)),
         ),
@@ -492,6 +630,7 @@ export const make = <Types extends Type.Any>(
         Dataset.objectsOf(dataset, node, field.predicate, Term.defaultGraph),
         Term.Order,
       );
+      const tagged = field.localised ? Arr.filterMap(objects, taggedValue) : [];
       const held = Arr.getSomes(
         yield* Effect.forEach(
           objects,
@@ -512,14 +651,94 @@ export const make = <Types extends Type.Any>(
           ? Option.none()
           : Option.some(values)
         : Arr.head(values);
-      if (Option.isNone(value) && !field.optional) {
+      if (Option.isNone(value) && !field.optional && Arr.isReadonlyArrayEmpty(tagged)) {
         const [first] = objects;
         if (first !== undefined) return yield* unheld(field, node, first);
       }
       return {
+        field,
         entry: Option.map(value, (present) => [field.name, present] as const),
         quads: Arr.map(held, ([object]) => Term.quad(node, field.predicate, object)),
+        tagged: Arr.map(tagged, ([tag, object]) => ({
+          tag,
+          value: object.value,
+          quad: Term.quad(node, field.predicate, object),
+        })),
       };
+    });
+
+  /**
+   * The localisation `read`'s language-tagged values make, when its localised
+   * fields have no untagged value: the base locale's values as declared
+   * fields, the others as facets, and the quads that hold them.
+   */
+  const localisationOf = (node: Term.Subject, read: ReadonlyArray<FieldRead>) =>
+    Effect.gen(function* () {
+      const localised = Arr.filter(read, ({ field }) => field.localised);
+      const values = Arr.flatMap(localised, ({ field, tagged }) =>
+        Arr.map(tagged, (value) => ({ field, ...value })),
+      );
+      const tags = Arr.sort(Arr.dedupe(Arr.map(values, ({ tag }) => tag)), Order.String);
+      if (
+        !Arr.isReadonlyArrayNonEmpty(tags) ||
+        Arr.some(localised, ({ quads }) => !Arr.isReadonlyArrayEmpty(quads))
+      ) {
+        return Option.none();
+      }
+      const inLocale = (tag: Locale.Tag) => Arr.filter(values, (value) => value.tag === tag);
+      const twice = Arr.findFirst(
+        values,
+        (value, i) =>
+          values.findIndex((other) => other.tag === value.tag && other.field === value.field) !== i,
+      );
+      if (Option.isSome(twice)) {
+        const { field, tag } = twice.value;
+        return yield* failure(node, `${field.name} has more than one value in ${tag}`);
+      }
+      const complete = (tag: Locale.Tag) =>
+        Arr.every(
+          localised,
+          ({ field }) =>
+            field.optional || Arr.some(inLocale(tag), (value) => value.field === field),
+        );
+      const preferred = Option.flatMap(Option.fromUndefinedOr(options.baseLocale), Locale.parse);
+      const base = Option.getOrElse(
+        Option.orElse(
+          Option.filter(preferred, (tag) => Arr.contains(tags, tag)),
+          () => Arr.findFirst(tags, complete),
+        ),
+        () => Arr.headNonEmpty(tags),
+      );
+      const facets = yield* Effect.forEach(
+        Arr.filter(tags, (tag) => tag !== base),
+        (tag) =>
+          Effect.map(
+            Effect.forEach(
+              inLocale(tag),
+              ({ field, value }) =>
+                Effect.map(field.decodeValue(value), (decoded) => [field.name, decoded] as const),
+              { concurrency: 1 },
+            ),
+            (entries): readonly [Locale.Tag, Locale.Facet] => [
+              tag,
+              { fields: R.fromEntries(entries), revision: 0, lineage: Option.none() },
+            ],
+          ),
+        { concurrency: 1 },
+      ).pipe(Effect.mapError((error) => failure(node, error.message)));
+      const localisation: Locale.Localisation = {
+        base,
+        revision: 0,
+        facets: R.fromEntries(facets),
+      };
+      return Option.some({
+        localisation,
+        entries: Arr.map(inLocale(base), ({ field, value }): readonly [string, Schema.Json] => [
+          field.name,
+          value,
+        ]),
+        quads: Arr.map(values, ({ quad }) => quad),
+      });
     });
 
   /** The instance `node` names, and the quads of `dataset` it holds. */
@@ -532,10 +751,19 @@ export const make = <Types extends Type.Any>(
       const read = yield* Effect.forEach(found.fields, (field) => fieldOf(dataset, node, field), {
         concurrency: 1,
       });
+      const localised = yield* localisationOf(node, read);
       const fields = yield* found
-        .decode(R.fromEntries(Arr.getSomes(Arr.map(read, (field) => field.entry))))
+        .decode(
+          R.fromEntries([
+            ...Arr.getSomes(Arr.map(read, (field) => field.entry)),
+            ...Option.match(localised, { onNone: () => [], onSome: ({ entries }) => entries }),
+          ]),
+        )
         .pipe(Effect.mapError((error) => failure(node, error.message)));
-      const fieldQuads = Arr.flatMap(read, (field) => field.quads);
+      const fieldQuads = [
+        ...Arr.flatMap(read, (field) => field.quads),
+        ...Option.match(localised, { onNone: () => [], onSome: ({ quads }) => quads }),
+      ];
       const isWrittenClass = (quad: Term.Quad) =>
         quad.predicate.equals(rdf.type) && Arr.some(found.classes, (c) => c.equals(quad.object));
       const others = Arr.sort(
@@ -554,6 +782,10 @@ export const make = <Types extends Type.Any>(
         type: found.type.name,
         fields,
         statements: Arr.map(statements, ([, statement]) => statement),
+        ...Option.match(localised, {
+          onNone: () => ({}),
+          onSome: ({ localisation }) => ({ localisation }),
+        }),
       };
       return {
         // SAFETY: `found` is the plan of a type of `ontology`, and `fields` decoded through its exposed fields.

@@ -7,11 +7,14 @@ import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
+import * as R from 'effect/Record';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { readFileSync } from 'node:fs';
 import {
   Correspondence,
   FieldRole,
+  Locale,
   Ontology,
   OpenStatement,
   Relationship,
@@ -397,6 +400,168 @@ describe('RdfEncoding.importAll', () => {
       const again = yield* wikidata.importAll(Dataset.union(yield* reencode(instances), rest));
       expect(again.instances).toEqual(instances);
       expect(lines(again.rest)).toEqual(lines(rest));
+    }),
+  );
+});
+
+const facetFields = (localisation: Locale.Localisation | undefined) =>
+  localisation === undefined
+    ? undefined
+    : {
+        base: localisation.base,
+        facets: R.map(localisation.facets, (facet) => facet.fields),
+      };
+
+describe('localised fields', () => {
+  const Note = Type.make('Note', {
+    fields: {
+      title: FieldRole.translatable(Schema.String),
+      summary: FieldRole.translatable(Schema.optionalKey(Schema.String)),
+      body: FieldRole.translatable(Schema.optionalKey(Schema.Struct({ text: Schema.String }))),
+      words: Schema.Int,
+    },
+  });
+  const notes = RdfEncoding.make(Ontology.make([Note]), {
+    vocabulary: ns,
+    base,
+    baseLocale: 'en-GB',
+  });
+  const enGB = Locale.Tag.make('en-GB');
+  const fr = Locale.Tag.make('fr');
+  const deCH = Locale.Tag.make('de-CH');
+  const translated = { from: enGB, method: 'human' } as const;
+  const writeNote = Effect.fn('writeNote')(function* () {
+    const written = yield* Locale.patch(
+      Note,
+      Type.of(Note, { title: 'Colour', summary: 'A note', words: 3 }),
+      enGB,
+      {},
+    );
+    const french = yield* Locale.patch(
+      Note,
+      written,
+      fr,
+      { title: 'Couleur', summary: 'Une note' },
+      translated,
+    );
+    return yield* Locale.patch(Note, french, deCH, { title: 'Farbe' }, translated);
+  });
+  const note = writeNote();
+  it.effect('writes each locale as a language-tagged literal', () =>
+    Effect.gen(function* () {
+      const quads = yield* notes.encode('n1', yield* note);
+      expect(
+        Arr.sort(
+          Arr.filterMap(quads, (quad) =>
+            quad.predicate.value.endsWith('title') || quad.predicate.value.endsWith('summary')
+              ? Result.succeed(quad.object.toString())
+              : Result.failVoid,
+          ),
+          Order.String,
+        ),
+      ).toEqual([
+        '"A note"@en-gb',
+        '"Colour"@en-gb',
+        '"Couleur"@fr',
+        '"Farbe"@de-ch',
+        '"Une note"@fr',
+      ]);
+    }),
+  );
+
+  it.effect('round-trips several locales through Turtle and JSON-LD', () =>
+    Effect.gen(function* () {
+      const written = yield* note;
+      const dataset = Dataset.fromIterable(yield* notes.encode('n1', written));
+      const viaTurtle = (yield* Turtle.parse(yield* Turtle.serialize(dataset))).dataset;
+      const viaJsonLd = (yield* JsonLd.parse(yield* JsonLd.serialize(dataset))).dataset;
+      const decoded = yield* Effect.forEach(
+        [viaTurtle, viaJsonLd],
+        (read) => notes.decode(read, notes.subject('n1')),
+        { concurrency: 1 },
+      );
+      expect(
+        Arr.map(decoded, ({ instance }) => ({
+          fields: instance.fields,
+          statements: instance.statements,
+          localisation: facetFields(instance.localisation),
+        })),
+      ).toEqual(
+        Arr.replicate(
+          {
+            fields: written.fields,
+            statements: [],
+            localisation: facetFields(written.localisation),
+          },
+          2,
+        ),
+      );
+    }),
+  );
+
+  it.effect('takes the first complete locale as the base without a preferred one', () =>
+    Effect.gen(function* () {
+      const dataset = Dataset.fromIterable(yield* notes.encode('n1', yield* note));
+      const plain = RdfEncoding.make(Ontology.make([Note]), { vocabulary: ns, base });
+      const { instance } = yield* plain.decode(dataset, plain.subject('n1'));
+      expect(instance.localisation?.base).toBe('de-CH');
+      expect(instance.fields).toEqual({ title: 'Farbe', words: 3 });
+      expect(Arr.sort(R.keys(instance.localisation?.facets ?? {}), Order.String)).toEqual([
+        'en-GB',
+        'fr',
+      ]);
+    }),
+  );
+
+  it.effect('keeps an untagged value as the declared field, and tags then as open statements', () =>
+    Effect.gen(function* () {
+      const subject = notes.subject('n2');
+      const title = node(`${ns}title`);
+      const dataset = Dataset.fromIterable([
+        Term.quad(subject, rdf.type, notes.classOf(Note)),
+        Term.quad(subject, title, Term.literal('Plain')),
+        Term.quad(subject, title, Term.literal('Simple', 'fr')),
+        Term.quad(
+          subject,
+          node(`${ns}words`),
+          Term.literal('1', Term.namedNode('http://www.w3.org/2001/XMLSchema#integer')),
+        ),
+      ]);
+      const { instance } = yield* notes.decode(dataset, subject);
+      expect(instance.fields).toEqual({ title: 'Plain', words: 1 });
+      expect(instance.localisation).toBeUndefined();
+      expect(instance.statements).toEqual([
+        OpenStatement.make(title.value, OpenStatement.literal('Simple', { language: 'fr' })),
+      ]);
+    }),
+  );
+
+  it.effect('fails for two values of a field in one locale', () =>
+    Effect.gen(function* () {
+      const subject = notes.subject('n3');
+      const title = node(`${ns}title`);
+      const dataset = Dataset.fromIterable([
+        Term.quad(subject, rdf.type, notes.classOf(Note)),
+        Term.quad(subject, title, Term.literal('One', 'fr')),
+        Term.quad(subject, title, Term.literal('Two', 'fr')),
+      ]);
+      const error = yield* Effect.flip(notes.decode(dataset, subject));
+      expect(error.message).toContain('title has more than one value in fr');
+    }),
+  );
+
+  it.effect('fails to write a translated value that is not plain text', () =>
+    Effect.gen(function* () {
+      const written = yield* note;
+      const withBody = yield* Locale.patch(
+        Note,
+        written,
+        fr,
+        { body: { text: 'Corps' } },
+        translated,
+      );
+      const error = yield* Effect.flip(notes.encode('n1', withBody));
+      expect(error.message).toContain('body in fr is not plain text');
     }),
   );
 });
