@@ -5,10 +5,10 @@ attributes (`itemscope`, `itemprop`) and JSON-LD `<script type="application/ld+j
 most schema.org data is published). This subpath parses a page once and reads all three into one
 dataset, as structured-data extractors do.
 
-| Module       | Contents                                                                                  |
-| ------------ | ----------------------------------------------------------------------------------------- |
-| `Structured` | `extractAll` (HTML text), `extractDocument` and `embeddedJsonLd` (an `Html.HtmlDocument`) |
-| `Microdata`  | `parse` (HTML text), `parseDocument` (an `Html.HtmlDocument`), `defaultRegistry`          |
+| Module       | Contents                                                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Structured` | `extractAll` (HTML text), `extractDocument` and `embeddedJsonLd` (an `Html.HtmlDocument`)                                                       |
+| `Microdata`  | `parse` (HTML text), `parseDocument` (an `Html.HtmlDocument`), `defaultRegistry`; `toJson` and `toJsonDocument` (the HTML standard's JSON form) |
 
 It builds on [`/rdfa`](rdfa.md) and [`/jsonld`](jsonld.md), so it needs the optional peers
 `@thomasfosterau/effect-xml` and `@thomasfosterau/effect-parse`.
@@ -67,3 +67,22 @@ with its `itemprop-reverse` extension:
   `xsd:duration`, ...); otherwise the text, tagged with the element's language.
 - A registry entry's `subPropertyOf` and `equivalentProperty` state those properties as well; the
   default registry makes schema.org's `additionalType` an `rdf:type`.
+
+### The JSON form
+
+`Microdata.toJson` (HTML text) and `Microdata.toJsonDocument` (an `Html.HtmlDocument`) return the
+items in the [HTML standard's JSON form](https://html.spec.whatwg.org/multipage/microdata.html#json),
+as `{ items: [{ type, id, properties }] }`, with no vocabulary or registry involved:
+
+```ts
+const json = Effect.runSync(
+  Microdata.toJson(
+    '<p itemscope itemtype="https://schema.org/Person"><span itemprop="name">Ada</span></p>',
+  ),
+);
+// { items: [{ type: ['https://schema.org/Person'], properties: { name: ['Ada'] } }] }
+```
+
+Every value is a string (`<time>` gives its `datetime`, `<data>` and `<meter>` their `value`, URL
+elements their resolved URL) or a nested item. `id` appears only on an item with a type, and an
+item that is, through `itemref`, a property of itself appears as `"ERROR"` rather than failing.

@@ -143,6 +143,28 @@ const indexOf = (root: Html.HtmlElement): Index => {
   return { ids, language, order, topLevel };
 };
 
+/** The item's property elements (Microdata, "associating names with items"), in tree order. */
+const propertiesOf = (index: Index, item: Html.HtmlElement): ReadonlyArray<Html.HtmlElement> => {
+  const pending: Array<Html.HtmlElement> = [...item.elements];
+  for (const id of tokens(item.attribute('itemref'))) {
+    const referenced = index.ids.get(id);
+    if (referenced !== undefined) pending.push(referenced);
+  }
+  const seen = new Set<Html.HtmlElement>();
+  const results: Array<Html.HtmlElement> = [];
+  while (Arr.isReadonlyArrayNonEmpty(pending)) {
+    const current = pending.pop() ?? item;
+    if (current === item || seen.has(current)) continue;
+    seen.add(current);
+    if (!has(current, 'itemscope')) pending.push(...current.elements);
+    if (has(current, 'itemprop') || has(current, 'itemprop-reverse')) results.push(current);
+  }
+  return Arr.sort(
+    results,
+    Order.mapInput(Order.Number, (e: Html.HtmlElement) => index.order.get(e) ?? 0),
+  );
+};
+
 class Converter {
   readonly #index: Index;
   readonly #base: string;
@@ -159,26 +181,8 @@ class Converter {
     this.#blank = blank;
   }
 
-  /** The item's property elements (Microdata, "associating names with items"), in tree order. */
   properties(item: Html.HtmlElement): ReadonlyArray<Html.HtmlElement> {
-    const pending: Array<Html.HtmlElement> = [...item.elements];
-    for (const id of tokens(item.attribute('itemref'))) {
-      const referenced = this.#index.ids.get(id);
-      if (referenced !== undefined) pending.push(referenced);
-    }
-    const seen = new Set<Html.HtmlElement>();
-    const results: Array<Html.HtmlElement> = [];
-    while (Arr.isReadonlyArrayNonEmpty(pending)) {
-      const current = pending.pop() ?? item;
-      if (current === item || seen.has(current)) continue;
-      seen.add(current);
-      if (!has(current, 'itemscope')) pending.push(...current.elements);
-      if (has(current, 'itemprop') || has(current, 'itemprop-reverse')) results.push(current);
-    }
-    return Arr.sort(
-      results,
-      Order.mapInput(Order.Number, (e: Html.HtmlElement) => this.#index.order.get(e) ?? 0),
-    );
+    return propertiesOf(this.#index, item);
   }
 
   /** The vocabulary an item's properties expand against, and its registry entry. */
@@ -309,4 +313,68 @@ export const convert = (
   const converter = new Converter(facts, base, registry, blank);
   for (const item of facts.topLevel) converter.item(item, Option.none());
   return converter.statements;
+};
+
+/** An item in the Microdata JSON form (HTML, "Converting HTML to other formats: JSON"). */
+export interface JsonItem {
+  readonly type?: ReadonlyArray<string>;
+  readonly id?: string;
+  readonly properties: Readonly<Record<string, ReadonlyArray<string | JsonItem>>>;
+}
+
+/** A page's items in the Microdata JSON form. */
+export interface JsonDocument {
+  readonly items: ReadonlyArray<JsonItem>;
+}
+
+/** The HTML standard's value of a non-item property element, as a string. */
+const stringValue = (element: Html.HtmlElement, base: string): string => {
+  if (element.namespace !== 'html') return element.textContent;
+  const attribute = (name: string) => Option.getOrElse(element.attribute(name), () => '');
+  if (element.name === 'meta') return attribute('content');
+  if (element.name === 'data' || element.name === 'meter') return attribute('value');
+  if (element.name === 'time')
+    return Option.getOrElse(element.attribute('datetime'), () => element.textContent);
+  return Option.match(Option.fromUndefinedOr(URL_ELEMENTS.get(element.name)), {
+    onNone: () => element.textContent,
+    onSome: (name) =>
+      Option.match(element.attribute(name), {
+        onNone: () => '',
+        onSome: (url) => Iri.resolve(url.trim(), base),
+      }),
+  });
+};
+
+/**
+ * The page's items in the HTML standard's JSON form. An item that is,
+ * through `itemref`, a property of itself appears there as `"ERROR"`.
+ * Throws {@link TooDeep}.
+ */
+export const toJson = (root: Html.HtmlElement, base: string): JsonDocument => {
+  const facts = indexOf(root);
+  const object = (item: Html.HtmlElement, memory: ReadonlySet<Html.HtmlElement>): JsonItem => {
+    if (memory.size > MAX_DEPTH) throw new TooDeep();
+    const properties = new Map<string, Array<string | JsonItem>>();
+    for (const element of propertiesOf(facts, item)) {
+      const value = !has(element, 'itemscope')
+        ? stringValue(element, base)
+        : memory.has(element)
+          ? 'ERROR'
+          : object(element, new Set([...memory, element]));
+      for (const name of tokens(element.attribute('itemprop'))) {
+        const values = properties.get(name) ?? [];
+        values.push(value);
+        properties.set(name, values);
+      }
+    }
+    const types = tokens(item.attribute('itemtype'));
+    const id = item.attribute('itemid');
+    return {
+      ...(Arr.isReadonlyArrayNonEmpty(types) && { type: types }),
+      ...(Arr.isReadonlyArrayNonEmpty(types) &&
+        Option.isSome(id) && { id: Iri.resolve(id.value.trim(), base) }),
+      properties: R.fromEntries(properties),
+    };
+  };
+  return { items: facts.topLevel.map((item) => object(item, new Set([item]))) };
 };

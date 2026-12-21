@@ -141,3 +141,74 @@ export const parse = (
     Effect.flatMap((document) => parseDocument(document, options)),
     Serialization.withParseSpan(trace, input),
   );
+
+/**
+ * An item in the HTML standard's Microdata JSON form: its types, its global
+ * identifier (when it has types) and its property values by name. A
+ * property value is a string, or an item.
+ *
+ * @since 0.7.0
+ * @category models
+ */
+export type JsonItem = Converter.JsonItem;
+
+/**
+ * The HTML standard's Microdata JSON form of a page: `{ items: [...] }`.
+ *
+ * @since 0.7.0
+ * @category models
+ */
+export type Json = Converter.JsonDocument;
+
+/**
+ * The microdata of an already-parsed page in the HTML standard's JSON form.
+ * URL values resolve against `baseIri` and the page's `<base href>`; an
+ * item that is, through `itemref`, a property of itself appears as
+ * `"ERROR"`, as the standard has it.
+ *
+ * @since 0.7.0
+ * @category conversions
+ */
+export const toJsonDocument = (
+  document: Html.HtmlDocument,
+  options?: { readonly baseIri?: string },
+): Effect.Effect<Json, Serialization.RdfParseError> =>
+  Effect.suspend(() => {
+    const root = document.children.find(Html.isHtmlElement);
+    if (root === undefined) return Effect.succeed({ items: [] });
+    return Effect.try({
+      try: () => Converter.toJson(root, documentBase(root, options?.baseIri ?? '')),
+      catch: (e) => {
+        if (e instanceof Converter.TooDeep) return parseError(e.message);
+        throw e;
+      },
+    });
+  });
+
+/**
+ * Parses an HTML page and returns its microdata in the HTML standard's JSON
+ * form.
+ *
+ * @since 0.7.0
+ * @category conversions
+ * @example
+ * ```ts
+ * import * as Effect from 'effect/Effect';
+ * import { Microdata } from '@thomasfosterau/effect-rdf/structured';
+ *
+ * const json = Effect.runSync(
+ *   Microdata.toJson(
+ *     '<p itemscope itemtype="https://schema.org/Person"><span itemprop="name">Ada</span></p>',
+ *   ),
+ * );
+ * // { items: [{ type: ['https://schema.org/Person'], properties: { name: ['Ada'] } }] }
+ * ```
+ */
+export const toJson = (
+  input: string,
+  options?: { readonly baseIri?: string },
+): Effect.Effect<Json, Serialization.RdfParseError> =>
+  Html.parseDocument(input).pipe(
+    Effect.mapError((error) => parseError(error.message)),
+    Effect.flatMap((document) => toJsonDocument(document, options)),
+  );
