@@ -236,9 +236,9 @@ export interface WrapOptions {
    * Bytes of whitespace padding before the trailer. Defaults to
    * `DEFAULT_PADDING` for a writable packet and 0 for a read-only one.
    */
-  readonly padding?: number | undefined;
+  readonly padding?: number;
   /** Whether the trailer is `end="w"` rather than `end="r"`. Defaults to `true`. */
-  readonly writable?: boolean | undefined;
+  readonly writable?: boolean;
 }
 
 const header = `<?xpacket begin="﻿" id="${PACKET_ID}"?>\n`;
@@ -289,7 +289,7 @@ export const byteLength = (text: string): number => new TextEncoder().encode(tex
 export const wrapToSize = (
   xml: string,
   size: number,
-  options?: { readonly writable?: boolean | undefined },
+  options?: { readonly writable?: boolean },
 ): Option.Option<string> => {
   const writable = options?.writable ?? true;
   const fixed = byteLength(`${header}${body(xml)}${trailerOf(writable)}`);

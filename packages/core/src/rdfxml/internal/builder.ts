@@ -322,8 +322,8 @@ class Builder {
         }
         this.doctype = Option.some({
           name: e.name,
-          publicId: Option.getOrUndefined(e.publicId),
-          systemId: Option.getOrUndefined(e.systemId),
+          publicId: e.publicId,
+          systemId: e.systemId,
           entities: entitiesOf(Option.getOrElse(e.internalSubset, () => '')),
         });
         return;
@@ -402,7 +402,7 @@ class Builder {
       const ans = ap === '' ? undefined : this.namespaceOf(ap, inScope, at);
       const duplicate = large
         ? MutableHashSet.has(this.expanded, `${ans ?? ''} ${al}`)
-        : attributes.some((b) => b.localName === al && b.namespace === ans);
+        : attributes.some((b) => b.localName === al && Option.getOrUndefined(b.namespace) === ans);
       if (duplicate) {
         fail(
           ans === undefined && ap === ''
@@ -417,7 +417,7 @@ class Builder {
         name,
         prefix: ap,
         localName: al,
-        namespace: ans,
+        namespace: Option.fromUndefinedOr(ans),
         value: a.value,
         // A defaulted attribute's span is its element's start tag
         defaulted: a.span.start.offset === tagStart,
@@ -491,7 +491,7 @@ const elementOf = (frame: Frame): Xml.Element => ({
   name: frame.qname,
   prefix: frame.prefix,
   localName: frame.localName,
-  namespace: frame.namespace === '' ? undefined : frame.namespace,
+  namespace: frame.namespace === '' ? Option.none() : Option.some(frame.namespace),
   attributes: frame.attributes,
   namespaceDeclarations: frame.declarations,
   inScopeNamespaces: frame.inScope,
@@ -589,10 +589,10 @@ export const parseText = (input: string, onRootChild: RootChildHook = keepChild)
   }
   return {
     _tag: 'Document',
-    version: Option.getOrUndefined(builder.version),
-    encoding: Option.getOrUndefined(builder.encoding),
-    standalone: Option.getOrUndefined(builder.standalone),
-    doctype: Option.getOrUndefined(builder.doctype),
+    version: builder.version,
+    encoding: builder.encoding,
+    standalone: builder.standalone,
+    doctype: builder.doctype,
     prolog: builder.prolog,
     root: Option.getOrElse(builder.root, () => fail('No root element', builder.at(text.length))),
     epilog: builder.epilog,

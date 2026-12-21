@@ -36,7 +36,7 @@ export type Mode = 'standard' | 'minimal';
  */
 export interface Options {
   /** The conversion mode (default `standard`). */
-  readonly mode?: Mode | undefined;
+  readonly mode?: Mode;
 }
 
 const csvw = (local: string) => Term.namedNode(`${Vocab.CSVW}${local}`);

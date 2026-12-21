@@ -116,24 +116,24 @@ export const parseMetadata = (
  */
 export interface SerializeOptions extends Serialization.SerializeOptions {
   /** Whether to wrap the XMP in an `<?xpacket?>` packet. Defaults to `true`. */
-  readonly packet?: boolean | undefined;
+  readonly packet?: boolean;
   /** Whether the packet trailer is `end="w"`. Defaults to `true`. */
-  readonly writable?: boolean | undefined;
+  readonly writable?: boolean;
   /**
    * Bytes of padding before the trailer. Defaults to `Packet.DEFAULT_PADDING`
    * for a writable packet and 0 for a read-only one.
    */
-  readonly padding?: number | undefined;
+  readonly padding?: number;
   /**
    * The exact byte length of the packet, padding the difference: how a
    * packet is updated in place. Serialization fails when the XMP does not
    * fit. Overrides `padding`.
    */
-  readonly size?: number | undefined;
+  readonly size?: number;
   /** The `x:xmptk` attribute naming the writing toolkit. Omitted by default. */
-  readonly toolkit?: string | undefined;
+  readonly toolkit?: string;
   /** The indentation unit. Defaults to one space, as Adobe's toolkit writes. */
-  readonly indent?: string | undefined;
+  readonly indent?: string;
 }
 
 const fail = (message: string): never => {
@@ -347,7 +347,10 @@ const write = (meta: Metadata.Metadata, options: SerializeOptions): string => {
   if (options.packet === false) return `${xml}\n`;
   const writable = options.writable ?? true;
   if (options.size === undefined) {
-    return Packet.wrap(xml, { writable, padding: options.padding });
+    return Packet.wrap(xml, {
+      writable,
+      ...(options.padding !== undefined && { padding: options.padding }),
+    });
   }
   const size = options.size;
   return Option.getOrElse(Packet.wrapToSize(xml, size, { writable }), () =>
