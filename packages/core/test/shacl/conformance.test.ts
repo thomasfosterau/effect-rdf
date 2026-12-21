@@ -189,7 +189,6 @@ const skipped = cases.flatMap((tc) =>
 describe.skipIf(!exists)('SHACL test suite', () => {
   Arr.forEach(runnable, (tc) => it.effect(tc.name, () => runCase(tc)));
   Arr.forEach(skipped, ({ tc, reason }) => {
-    // oxlint-disable-next-line vitest/no-disabled-tests -- deliberately skipped, see reason
     it.skip(`${tc.name} (skipped: ${reason})`, () => {});
   });
 });

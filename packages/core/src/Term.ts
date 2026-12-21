@@ -821,7 +821,6 @@ const escapeChar: (ch: string) => string = Match.type<string>().pipe(
  * @category formatting
  */
 export const escapeString = (value: string): string => {
-  // eslint-disable-next-line no-control-regex
   if (!/["\\\u0000-\u001f\u007f\ufffe\uffff]/.test(value)) return value;
   // By code point, as `for … of` iterates a string
   return value.replace(/[\s\S]/gu, (ch) => escapeChar(ch));
@@ -830,9 +829,7 @@ export const escapeString = (value: string): string => {
 // The characters an IRIREF cannot contain unescaped, hoisted so the hot
 // `NamedNode.key` path does not build a regex per call. `replace` resets the
 // global one's `lastIndex`, and `test` on the non-global one keeps no state.
-// eslint-disable-next-line no-control-regex
 const IRI_UNSAFE = /[\u0000- <>"{}|^`\\]/;
-// eslint-disable-next-line no-control-regex
 const IRI_UNSAFE_ALL = /[\u0000- <>"{}|^`\\]/g;
 
 /**

@@ -67,7 +67,6 @@ const lexical = MutableHashMap.fromIterable<string, RegExp>(
     base64Binary:
       /^(?:(?:(?:[A-Za-z0-9+/] ?){4})*(?:(?:[A-Za-z0-9+/] ?){3}[A-Za-z0-9+/]|(?:[A-Za-z0-9+/] ?){2}[AEIMQUYcgkosw048] ?=|[A-Za-z0-9+/] ?[AQgw] ?= ?=))?$/,
     language: LANGUAGE,
-    // eslint-disable-next-line no-control-regex
     normalizedString: /^[^\r\n\t]*$/,
     // XSD whitespace is only space, tab, line feed and carriage return, not JS `\s`.
     token: /^(?:[^ \t\n\r](?:[^ \t\n\r]| (?! ))*[^ \t\n\r]|[^ \t\n\r])?$/,

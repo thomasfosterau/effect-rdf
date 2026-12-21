@@ -178,7 +178,6 @@ runManifest('remote-doc', 'remote-doc-manifest.jsonld', (test, options) =>
 
 afterAll(() => {
   if (!exists) return;
-  // eslint-disable-next-line no-console
   console.log(
     Record.toEntries(stats)
       .map(([k, v]) => `${k}: ${v.pass} passed, ${v.fail} failed, ${v.skip} skipped`)

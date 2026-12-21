@@ -163,7 +163,6 @@ const bareWord: P<string> = Parser.terminated(TurtleGrammar.pnPrefix, Parser.not
 const word = (w: string): P<string> =>
   Parser.preceded(Parser.peek(lit(w.slice(0, 1))), bareWord.pipe(Parser.filter((x) => x === w)));
 
-// eslint-disable-next-line no-control-regex
 const forbiddenInIri = /[\u0000- <>"{}|^`\\]/u;
 
 /** IRIREF (escapes of characters not allowed in IRIs are rejected by the builder). */

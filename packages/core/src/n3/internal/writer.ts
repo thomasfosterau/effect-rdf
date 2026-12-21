@@ -326,7 +326,6 @@ class Writer {
 
   private quote(value: string): string {
     if (value.includes('\n') && !value.endsWith('"')) {
-      // eslint-disable-next-line no-control-regex
       const body = value.replace(/[\\"\u0000-\u0009\u000b-\u001f\u007f]/g, (ch) =>
         ch === '\\' || ch === '"' ? `\\${ch}` : Term.escapeString(ch),
       );
