@@ -37,7 +37,7 @@ export interface Context extends Functions.FunctionContext {
    * these (pattern evaluation is effectful) before evaluating the
    * expression; without it `EXISTS` is an error.
    */
-  readonly exists?: ((e: Algebra.ExistsExpression, solution: Bindings) => boolean) | undefined;
+  readonly exists?: (e: Algebra.ExistsExpression, solution: Bindings) => boolean;
 }
 
 /**
@@ -47,10 +47,10 @@ export interface Context extends Functions.FunctionContext {
  * @category constructors
  */
 export const makeContext = (options?: {
-  readonly now?: Date | undefined;
-  readonly baseIri?: string | undefined;
-  readonly functions?: Functions.Registry | undefined;
-  readonly random?: (() => number) | undefined;
+  readonly now?: Date;
+  readonly baseIri?: string;
+  readonly functions?: Functions.Registry;
+  readonly random?: () => number;
 }): Context => {
   const scopes = new WeakMap<Bindings, MutableHashMap.MutableHashMap<string, Term.BlankNode>>();
   let counter = 0;
@@ -60,7 +60,7 @@ export const makeContext = (options?: {
   const prefix = `e${Math.floor(defaultRandom.nextDoubleUnsafe() * 0xffffff).toString(36)}_`;
   return {
     now: options?.now ?? DateTime.toDateUtc(DateTime.nowUnsafe()),
-    baseIri: options?.baseIri,
+    ...(options?.baseIri !== undefined && { baseIri: options.baseIri }),
     functions: options?.functions ?? Functions.registry({}),
     random: options?.random ?? (() => defaultRandom.nextDoubleUnsafe()),
     blankNode: (label, solution) => {

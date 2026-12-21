@@ -141,9 +141,9 @@ export interface QuadStoreShape {
    * An estimate of the number of quads matching a pattern, used by the
    * optimizer to order joins. Should be cheap.
    */
-  readonly estimate?: ((pattern: QuadPattern) => Effect.Effect<number, StoreError>) | undefined;
+  readonly estimate?: (pattern: QuadPattern) => Effect.Effect<number, StoreError>;
   /** The exact number of quads matching a pattern, if the backend can count cheaply. */
-  readonly count?: ((pattern: QuadPattern) => Effect.Effect<number, StoreError>) | undefined;
+  readonly count?: (pattern: QuadPattern) => Effect.Effect<number, StoreError>;
   /** The named graphs of the store (including empty graphs it tracks). */
   readonly graphs: Stream.Stream<Term.NamedNode | Term.BlankNode, StoreError>;
   /** Whether a named graph exists. */
@@ -166,7 +166,7 @@ export interface QuadStoreShape {
     effect: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E | StoreError, R>;
   /** Native algebra evaluation, if supported. */
-  readonly query?: QueryCapability | undefined;
+  readonly query?: QueryCapability;
   /**
    * Reads one consistent snapshot and matches patterns against it
    * synchronously, if the backend holds its quads in memory. The engine then

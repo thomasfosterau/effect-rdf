@@ -1,3 +1,4 @@
+import * as Option from 'effect/Option';
 import { describe, expect, it } from '@effect/vitest';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
@@ -121,7 +122,7 @@ describe('N3.parse', () => {
       '<http://a.org/x/y>',
       '<http://a.org/x/q/r>',
     ]);
-    expect(doc.baseIri).toBe('http://a.org/x/q/');
+    expect(doc.baseIri).toEqual(Option.some('http://a.org/x/q/'));
   });
 
   it('scopes blank node labels to the document', () => {

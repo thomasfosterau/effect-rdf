@@ -76,7 +76,7 @@ const guard = <A>(f: () => A): Effect.Effect<A, UnrepresentableError> =>
  */
 export interface ToDatasetOptions {
   /** Prefix for the labels of blank nodes generated for formulas and lists. */
-  readonly blankNodePrefix?: string | undefined;
+  readonly blankNodePrefix?: string;
 }
 
 /** The state of one `toQuadsUnsafe` conversion, threaded through `rdfTerm`. */

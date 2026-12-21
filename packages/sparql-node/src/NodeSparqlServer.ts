@@ -63,9 +63,10 @@ export const layerMemory = (
   },
 ): Layer.Layer<HttpServer.HttpServer, HttpServerError.ServeError> => {
   const { data, engine, ...rest } = options;
+  const unionDefaultGraph = rest.unionDefaultGraph ?? engine?.unionDefaultGraph;
   return layer({
     ...rest,
-    unionDefaultGraph: rest.unionDefaultGraph ?? engine?.unionDefaultGraph,
+    ...(unionDefaultGraph !== undefined && { unionDefaultGraph }),
     federation: rest.federation ?? engine?.service !== undefined,
   }).pipe(Layer.provide(SparqlServer.layerMemoryServices(data, engine)));
 };

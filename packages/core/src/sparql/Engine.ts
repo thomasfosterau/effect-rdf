@@ -77,22 +77,22 @@ export interface EngineOptions {
    * When `true`, the default graph (absent `FROM`) is the union of all
    * graphs in the store; otherwise it is the store's default graph.
    */
-  readonly unionDefaultGraph?: boolean | undefined;
+  readonly unionDefaultGraph?: boolean;
   /** Base IRI for parsing and for `IRI()`. */
-  readonly baseIri?: string | undefined;
+  readonly baseIri?: string;
   /** Extension functions. */
-  readonly functions?: Functions.Registry | undefined;
+  readonly functions?: Functions.Registry;
   /** Federation support for `SERVICE`. */
-  readonly service?: ServiceHandler | undefined;
+  readonly service?: ServiceHandler;
   /** Document loader for `LOAD`. */
-  readonly load?: Loader | undefined;
+  readonly load?: Loader;
   /** Whether to run the algebra optimizer (default `true`). */
-  readonly optimize?: boolean | undefined;
+  readonly optimize?: boolean;
   /**
    * Record the text of string queries and updates on their spans
    * (`sparql.query.text`). Off by default: query text may contain user data.
    */
-  readonly traceQueryText?: boolean | undefined;
+  readonly traceQueryText?: boolean;
 }
 
 /**
@@ -103,15 +103,15 @@ export interface EngineOptions {
  */
 export interface RequestOptions {
   /** Base IRI used when parsing a query string. */
-  readonly baseIri?: string | undefined;
+  readonly baseIri?: string;
   /** Prefixes available without declaration when parsing. */
-  readonly prefixes?: Readonly<Record<string, string>> | undefined;
+  readonly prefixes?: Readonly<Record<string, string>>;
   /**
    * Overrides the dataset (e.g. the `default-graph-uri` / `named-graph-uri`
    * protocol parameters). A `FROM` / `FROM NAMED` clause in the query takes
    * precedence.
    */
-  readonly dataset?: Store.DatasetSpec | undefined;
+  readonly dataset?: Store.DatasetSpec;
   /**
    * Pre-bound variables (initial bindings). The solution is inserted into
    * every basic graph pattern, property path and `GRAPH ?var` pattern of the
@@ -119,7 +119,7 @@ export interface RequestOptions {
    * every `FILTER` and `BIND` of the query — the pre-binding semantics of
    * SHACL-SPARQL and of SPARQL `EXISTS`.
    */
-  readonly bindings?: B.Bindings | undefined;
+  readonly bindings?: B.Bindings;
 }
 
 /**
@@ -390,8 +390,8 @@ export const make = (
     graph: { _tag: 'DefaultGraph' },
     context: B.empty,
     expr: Expression.makeContext({
-      baseIri: Option.getOrUndefined(baseIri),
-      functions: options.functions,
+      ...Option.match(baseIri, { onNone: () => ({}), onSome: (b) => ({ baseIri: b }) }),
+      ...(options.functions !== undefined && { functions: options.functions }),
     }),
     service,
   });
@@ -400,12 +400,17 @@ export const make = (
   const baseIriFor = (request: RequestOptions, prologue?: Ast.Prologue): Option.Option<string> =>
     Option.fromUndefinedOr(prologue?.base ?? request.baseIri ?? options.baseIri);
 
+  const parseOptionsFor = (request: RequestOptions): Parser.ParseOptions => {
+    const baseIri = request.baseIri ?? options.baseIri;
+    return {
+      ...(baseIri !== undefined && { baseIri }),
+      ...(request.prefixes !== undefined && { prefixes: request.prefixes }),
+    };
+  };
+
   const parseQuery = (query: string | Ast.Query, request: RequestOptions) =>
     Predicate.isString(query)
-      ? Parser.parseQuery(query, {
-          baseIri: request.baseIri ?? options.baseIri,
-          prefixes: request.prefixes,
-        })
+      ? Parser.parseQuery(query, parseOptionsFor(request))
       : Effect.succeed(query);
 
   const optimize = (op: Algebra.Operation, env: Evaluator.Env) =>
@@ -649,10 +654,7 @@ export const make = (
   const update: SparqlEngineShape['update'] = (u, request = noRequest) =>
     Effect.gen(function* () {
       const ast = Predicate.isString(u)
-        ? yield* Parser.parseUpdate(u, {
-            baseIri: request.baseIri ?? options.baseIri,
-            prefixes: request.prefixes,
-          })
+        ? yield* Parser.parseUpdate(u, parseOptionsFor(request))
         : u;
       const baseIri = baseIriFor(request, ast.prologue);
       yield* Effect.annotateCurrentSpan('sparql.update.operations', ast.operations.length);

@@ -403,10 +403,8 @@ describe('SPARQL endpoint', () => {
     // A store whose matches take a long time.
     const slow = Layer.effect(
       Store.QuadStore,
-      Effect.map(Store.makeMemory(data), (store) => ({
+      Effect.map(Store.makeMemory(data), ({ estimate: _e, snapshotMatcher: _s, ...store }) => ({
         ...store,
-        estimate: undefined,
-        snapshotMatcher: undefined,
         match: (pattern: Store.QuadPattern) =>
           Stream.concat(
             Stream.fromEffect(Effect.sleep('2 seconds')).pipe(Stream.drain),
@@ -598,19 +596,22 @@ describe('Graph Store Protocol', () => {
 
 describe('Protocol', () => {
   it('parses content types', () => {
-    expect(Protocol.parseContentType('Text/Turtle; Charset="UTF-8"')).toEqual({
-      mediaType: 'text/turtle',
-      parameters: { charset: 'UTF-8' },
-    });
-    expect(Protocol.parseContentType(undefined)).toBeUndefined();
+    expect(Protocol.parseContentType('Text/Turtle; Charset="UTF-8"')).toEqual(
+      Option.some({ mediaType: 'text/turtle', parameters: { charset: 'UTF-8' } }),
+    );
+    expect(Protocol.parseContentType()).toEqual(Option.none());
     expect(
       Protocol.isNonUtf8(
-        Protocol.parseContentType('a/b; charset=utf8') ?? assert.fail('expected a content type'),
+        Option.getOrElse(Protocol.parseContentType('a/b; charset=utf8'), () =>
+          assert.fail('expected a content type'),
+        ),
       ),
     ).toBe(false);
     expect(
       Protocol.isNonUtf8(
-        Protocol.parseContentType('a/b; charset=latin1') ?? assert.fail('expected a content type'),
+        Option.getOrElse(Protocol.parseContentType('a/b; charset=latin1'), () =>
+          assert.fail('expected a content type'),
+        ),
       ),
     ).toBe(true);
   });

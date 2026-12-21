@@ -77,19 +77,19 @@ export type QueryEvent =
  */
 export interface SqlStoreOptions {
   /** The SQL dialect; detected from the `SqlClient` by default. */
-  readonly dialect?: Dialect.Dialect | undefined;
+  readonly dialect?: Dialect.Dialect;
   /** The prefix of the table names (default `rdf_`). */
-  readonly tablePrefix?: string | undefined;
+  readonly tablePrefix?: string;
   /** Whether to create / migrate the schema when the store is built (default `true`). */
-  readonly migrate?: boolean | undefined;
+  readonly migrate?: boolean;
   /** Whether to translate SPARQL algebra to SQL (default `true`). */
-  readonly translate?: boolean | undefined;
+  readonly translate?: boolean;
   /** The number of quads per insert / delete statement (default 500). */
-  readonly batchSize?: number | undefined;
+  readonly batchSize?: number;
   /** The number of quads per page of `match` (default 5000). */
-  readonly pageSize?: number | undefined;
+  readonly pageSize?: number;
   /** Debug hook: called for every algebra node offered to the store. */
-  readonly onQuery?: ((event: QueryEvent) => void) | undefined;
+  readonly onQuery?: (event: QueryEvent) => void;
 }
 
 /**
@@ -381,7 +381,11 @@ export const make = (
       options.dialect ??
       (yield* Effect.mapError(Dialect.fromClient(sql), storeError('Unsupported database')));
     const tables = Dialect.tables(options.tablePrefix);
-    if (options.migrate !== false) yield* migrate({ dialect, tablePrefix: options.tablePrefix });
+    if (options.migrate !== false)
+      yield* migrate({
+        dialect,
+        ...(options.tablePrefix !== undefined && { tablePrefix: options.tablePrefix }),
+      });
 
     const T = tables.terms;
     const Qt = tables.quads;

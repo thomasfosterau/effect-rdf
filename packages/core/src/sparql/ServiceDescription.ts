@@ -4,6 +4,7 @@
  *
  * @since 0.1.0
  */
+import * as Option from 'effect/Option';
 import * as Arr from 'effect/Array';
 import * as Term from '../Term.ts';
 import type * as Serialization from '../Serialization.ts';
@@ -62,7 +63,7 @@ export interface DescriptionOptions {
   /** The query endpoint URL. */
   readonly endpoint: string;
   /** The update endpoint URL, when updates are enabled. */
-  readonly updateEndpoint: string | undefined;
+  readonly updateEndpoint: Option.Option<string>;
   readonly formats: Serialization.Formats['Service'];
   readonly unionDefaultGraph: boolean;
   readonly federation: boolean;
@@ -83,9 +84,8 @@ export const describe = (options: DescriptionOptions): ReadonlyArray<Term.Quad> 
   const quads: Array<Term.Quad> = [];
   const add = (s: Term.Subject, p: Term.NamedNode, o: Term.Object) =>
     quads.push(Term.quad(s, p, o));
-  if (options.updateEndpoint !== undefined && options.updateEndpoint !== options.endpoint) {
-    endpoints.push(options.updateEndpoint);
-  }
+  const separateUpdate = Option.filter(options.updateEndpoint, (u) => u !== options.endpoint);
+  if (Option.isSome(separateUpdate)) endpoints.push(separateUpdate.value);
   endpoints.forEach((endpoint) => {
     const service = Term.blankNode();
     add(service, RDF_TYPE, sd('Service'));
@@ -94,7 +94,7 @@ export const describe = (options: DescriptionOptions): ReadonlyArray<Term.Quad> 
       add(service, sd('supportedLanguage'), sd('SPARQL10Query'));
       add(service, sd('supportedLanguage'), sd('SPARQL11Query'));
     }
-    if (options.updateEndpoint === endpoint) {
+    if (Option.contains(options.updateEndpoint, endpoint)) {
       add(service, sd('supportedLanguage'), sd('SPARQL11Update'));
     }
     const resultFormats = Arr.dedupe([

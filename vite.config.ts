@@ -94,6 +94,27 @@ export default defineConfig({
         files: ['packages/core/src/jsonld/internal/json.ts'],
         rules: { 'effect/prefer-option-over-null': 'off' },
       },
+      // The SPARQL AST and algebra mirror the grammar's optional parts (a
+      // query without LIMIT, a pattern without a dataset clause), and the
+      // generator and translator read them as such.
+      {
+        files: ['packages/core/src/sparql/Ast.ts', 'packages/core/src/sparql/Algebra.ts'],
+        rules: { 'effect/prefer-option-over-null': 'off' },
+      },
+      // The evaluator's per-solution paths: an unbound variable or a wildcard
+      // quad position is `undefined`, so matching and binding allocate no
+      // `Option` per row. `Bindings.get` is the `Option` twin for callers.
+      {
+        files: [
+          'packages/core/src/sparql/Bindings.ts',
+          'packages/core/src/sparql/Expression.ts',
+          'packages/core/src/sparql/Functions.ts',
+          'packages/core/src/sparql/Store.ts',
+          'packages/core/src/sparql/sql/Dialect.ts',
+          'packages/core/src/sparql/sql/Translation.ts',
+        ],
+        rules: { 'effect/prefer-option-over-null': 'off' },
+      },
       // Build/test configs are evaluated by Vite and Vitest in bare Node,
       // before any Effect runtime exists — there is no `Config` provider to
       // read from and no `FileSystem` service to call, so `process.env` and

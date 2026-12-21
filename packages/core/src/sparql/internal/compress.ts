@@ -11,7 +11,7 @@ import * as Str from 'effect/String';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 
 /** Whether an `Accept-Encoding` header admits gzip (RFC 9110 §12.5.3). */
-export const acceptsGzip = (header: string | undefined): boolean => {
+export const acceptsGzip = (header?: string): boolean => {
   if (header === undefined) return false;
   const weights = Arr.map(header.split(','), (part) => {
     const [coding = '', ...params] = part.split(';').map(Str.trim);
@@ -59,7 +59,7 @@ const appendVary = (response: HttpServerResponse.HttpServerResponse) => {
  */
 export const compress = (
   response: HttpServerResponse.HttpServerResponse,
-  acceptEncoding: string | undefined,
+  acceptEncoding?: string,
 ): HttpServerResponse.HttpServerResponse => {
   const body = response.body;
   if (response.headers['content-encoding'] !== undefined) return response;

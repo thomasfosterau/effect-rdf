@@ -22,18 +22,19 @@ export class QueryTimeout extends Schema.TaggedError<
  */
 export const prefetch = <A, E>(
   stream: Stream.Stream<A, E>,
-  timeout?: Duration.Duration,
+  timeout: Option.Option<Duration.Duration>,
 ): Effect.Effect<Stream.Stream<A, E | QueryTimeout>, E | QueryTimeout> =>
   Effect.gen(function* () {
     const queue = yield* Queue.bounded<A, E | QueryTimeout | Cause.Done>(256);
     const run = Stream.runIntoQueue(stream, queue);
-    const limited =
-      timeout === undefined
-        ? run
-        : Effect.timeoutOrElse(run, {
-            duration: timeout,
-            orElse: () => Queue.fail(queue, new QueryTimeout()),
-          });
+    const limited = Option.match(timeout, {
+      onNone: () => run,
+      onSome: (duration) =>
+        Effect.timeoutOrElse(run, {
+          duration,
+          orElse: () => Queue.fail(queue, new QueryTimeout()),
+        }),
+    });
     const fiber = yield* Effect.forkDetach(limited);
     const first = yield* Queue.take(queue).pipe(
       Effect.asSome,

@@ -101,10 +101,11 @@ const parseDocument = (
   text: string,
   baseIri: string,
 ): Effect.Effect<ReadonlyArray<Term.Quad>, ProtocolErrors.ProtocolError> => {
-  const ct = Protocol.parseContentType(contentType);
-  if (ct === undefined) {
+  const parsed = Protocol.parseContentType(contentType);
+  if (Option.isNone(parsed)) {
     return Effect.fail(ProtocolErrors.unsupportedMediaType('Missing Content-Type'));
   }
+  const ct = parsed.value;
   if (Protocol.isNonUtf8(ct)) {
     return Effect.fail(
       ProtocolErrors.unsupportedMediaType(`Unsupported charset '${ct.parameters['charset']}'`),
@@ -130,7 +131,7 @@ const partContentType = (
   name: string,
 ): string => {
   const ct = Protocol.parseContentType(contentType);
-  if (ct !== undefined && Option.isSome(Serialization.parserFor(formats, ct.mediaType))) {
+  if (Option.exists(ct, (c) => Option.isSome(Serialization.parserFor(formats, c.mediaType)))) {
     return contentType;
   }
   const dot = name.lastIndexOf('.');
@@ -149,7 +150,7 @@ const readQuads = (
   Effect.gen(function* () {
     const contentType = request.headers['content-type'];
     const ct = Protocol.parseContentType(contentType);
-    if (ct !== undefined && ct.mediaType === 'multipart/form-data') {
+    if (Option.exists(ct, (c) => c.mediaType === 'multipart/form-data')) {
       const parts = yield* Stream.runCollect(request.multipartStream).pipe(
         Effect.mapError((e) => ProtocolErrors.badRequest(`Invalid multipart body: ${e.message}`)),
       );
@@ -250,13 +251,14 @@ export const handle = (
             return yield* ProtocolErrors.notFound(`No such graph: ${describeTarget(t)}`);
           }
           const accept = request.headers['accept'];
-          const serializer = ServerFormats.negotiateSerializer(formats, accept);
-          if (serializer === undefined) {
+          const negotiated = ServerFormats.negotiateSerializer(formats, accept);
+          if (Option.isNone(negotiated)) {
             return yield* ProtocolErrors.notAcceptable(
               accept ?? '',
               ServerFormats.serializerMediaTypes(formats),
             );
           }
+          const serializer = negotiated.value;
           const headers = { 'content-type': charsetUtf8(serializer.format.mediaType) };
           if (method === 'HEAD') return HttpServerResponse.empty({ status: 200, headers });
           const quads = Stream.map(
