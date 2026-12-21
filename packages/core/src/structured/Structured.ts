@@ -1,6 +1,6 @@
 /**
- * Structured data embedded in HTML pages: RDFa and JSON-LD `<script>`
- * blocks, read from one parse of the page and merged into one dataset, as
+ * Structured data embedded in HTML pages: RDFa, microdata and JSON-LD
+ * `<script>` blocks, read from one parse of the page and merged into one dataset, as
  * structured-data extractors do.
  *
  * @since 0.7.0
@@ -17,6 +17,7 @@ import { parse as parseJson } from '../internal/json.ts';
 import type * as DocumentLoader from '../jsonld/DocumentLoader.ts';
 import * as JsonLd from '../jsonld/JsonLd.ts';
 import * as Rdfa from '../rdfa/Rdfa.ts';
+import * as Microdata from './Microdata.ts';
 import { documentBase } from '../rdfa/internal/processor.ts';
 
 const FORMAT_NAME = 'HTML structured data';
@@ -38,7 +39,7 @@ const trace: Serialization.SpanTarget = { module: 'Structured', format };
  * @since 0.7.0
  * @category models
  */
-export interface ExtractOptions extends Serialization.ParseOptions {
+export interface ExtractOptions extends Microdata.ParseOptions {
   /**
    * Loads the remote contexts JSON-LD blocks name (`"@context":
    * "https://schema.org"`). Without one, the `DocumentLoader` service is
@@ -144,8 +145,8 @@ export const embeddedJsonLd = (
   });
 
 /**
- * Reads everything a parsed page carries: its RDFa and its JSON-LD blocks,
- * in one dataset. The prefixes are those the RDFa declares.
+ * Reads everything a parsed page carries: its RDFa, its microdata and its
+ * JSON-LD blocks, in one dataset. The prefixes are those the RDFa declares.
  *
  * @since 0.7.0
  * @category parsing
@@ -158,12 +159,17 @@ export const extractDocument = (
     const blankNodePrefix = options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix();
     const scoped = { ...options, blankNodePrefix };
     const rdfa = yield* Rdfa.parseDocument(document, scoped);
+    const microdata = yield* Microdata.parseDocument(document, scoped);
     const jsonLd = yield* embeddedJsonLd(document, scoped);
-    return { ...rdfa, dataset: Dataset.union(rdfa.dataset, jsonLd) };
+    return {
+      ...rdfa,
+      dataset: Dataset.union(Dataset.union(rdfa.dataset, microdata.dataset), jsonLd),
+    };
   });
 
 /**
- * Parses an HTML page and reads all its structured data: RDFa and JSON-LD.
+ * Parses an HTML page and reads all its structured data: RDFa, microdata and
+ * JSON-LD.
  *
  * @since 0.7.0
  * @category parsing

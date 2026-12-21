@@ -64,16 +64,18 @@ describe('Structured.extractAll', () => {
     }),
   );
 
-  it.effect('keeps RDFa and JSON-LD blank nodes apart', () =>
+  it.effect('reads microdata too, keeping the blank nodes of each syntax apart', () =>
     Effect.gen(function* () {
       const { dataset } = yield* Structured.extractAll(
         page(
           script(`{"${SCHEMA}name": "JSON-LD"}`),
-          `<p vocab="${SCHEMA}" typeof="Thing"><span property="name">RDFa</span></p>`,
+          `<p vocab="${SCHEMA}" typeof="Thing"><span property="name">RDFa</span></p>` +
+            `<p itemscope itemtype="${SCHEMA}Thing"><span itemprop="name">Microdata</span></p>`,
         ),
         { blankNodePrefix: 'b' },
       );
-      expect(subjectsOf(dataset).length).toBe(2);
+      expect(objectsOf(dataset)).toEqual(['JSON-LD', 'Microdata', 'RDFa']);
+      expect(subjectsOf(dataset).length).toBe(3);
     }),
   );
 

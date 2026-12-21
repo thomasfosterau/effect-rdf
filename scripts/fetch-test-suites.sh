@@ -54,4 +54,7 @@ fetch veraPDF-corpus '/*/*Metadata/' '/Isartor test files/*/*Metadata/'
 # The RDFa test suite (effect-rdf/rdfa): only its test-suite/ directory (the
 # repository is the rdfa.info site).
 fetch rdfa '/test-suite/'
+# The Microdata to RDF test suite (effect-rdf/structured): its tests/ and the
+# default registry in ns/.
+fetch microdata-rdf '/tests/' '/ns/'
 echo "Test suites available in $DIR"
