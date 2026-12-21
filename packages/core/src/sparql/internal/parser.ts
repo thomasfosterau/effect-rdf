@@ -76,8 +76,8 @@ const END: Tok = {
 const tokenAt = (tokens: ReadonlyArray<Tok>, pos: number): Tok => tokens[pos] ?? END;
 
 /**
- * A set of token kinds, read through its backing `Map` by the token
- * predicates (one lookup per token, without an `Option` per lookup).
+ * A set of token kinds, a native `Map` read by the token predicates (one
+ * lookup per token, without an `Option` per lookup).
  */
 const kindSet = (kinds: Iterable<string>): ReadonlyMap<string, true> => StringMap.setOf(kinds);
 

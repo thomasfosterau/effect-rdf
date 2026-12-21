@@ -27,7 +27,6 @@
  */
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
-import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -186,13 +185,13 @@ export const rules = (formula: Model.Formula): ReadonlyArray<Rule> =>
 type Bindings = Builtins.Bindings;
 
 /** The bindings that bind nothing. */
-const noBindings: Bindings = MutableHashMap.empty<string, Model.N3Term>().backing;
+const noBindings: Bindings = new Map<string, Model.N3Term>();
 
 /** `b` with `name` bound to `value` (a copy: bindings are shared between solutions). */
 const extend = (b: Bindings, name: string, value: Model.N3Term): Bindings => {
-  const next = MutableHashMap.fromIterable(b);
-  MutableHashMap.set(next, name, value);
-  return next.backing;
+  const next = new Map(b);
+  next.set(name, value);
+  return next;
 };
 
 const noStatements: ReadonlyArray<Model.Statement> = [];
@@ -200,7 +199,7 @@ const noStatements: ReadonlyArray<Model.Statement> = [];
 class Store {
   readonly all: Array<Model.Statement> = [];
   readonly keys = MutableHashSet.empty<string>();
-  readonly byPredicate = MutableHashMap.empty<string, Array<Model.Statement>>();
+  readonly byPredicate = new Map<string, Array<Model.Statement>>();
   constructor(statements: Iterable<Model.Statement> = []) {
     Arr.fromIterable(statements).forEach((s) => this.add(s));
   }
@@ -212,14 +211,14 @@ class Store {
     MutableHashSet.add(this.keys, s.key);
     this.all.push(s);
     const k = s.predicate.key;
-    const l = this.byPredicate.backing.get(k);
-    if (l === undefined) MutableHashMap.set(this.byPredicate, k, [s]);
+    const l = this.byPredicate.get(k);
+    if (l === undefined) this.byPredicate.set(k, [s]);
     else l.push(s);
     return true;
   }
   /** The statements with the predicate `key`. */
   withPredicate(key: string): ReadonlyArray<Model.Statement> {
-    return this.byPredicate.backing.get(key) ?? noStatements;
+    return this.byPredicate.get(key) ?? noStatements;
   }
 }
 
@@ -410,12 +409,12 @@ const instantiate = (rule: Rule, b: Bindings): ReadonlyArray<Model.Statement> =>
     .filter(([k]) => MutableHashSet.has(used, k))
     .map(([k, v]) => `${k}=${resolve(v, b).key}`);
   const signature = Arr.sort(entries, Order.String).join('|');
-  const fresh = MutableHashMap.empty<string, Term.BlankNode>();
+  const fresh = new Map<string, Term.BlankNode>();
   const skolem = (label: string): Term.BlankNode => {
-    const known = fresh.backing.get(label);
+    const known = fresh.get(label);
     if (known !== undefined) return known;
     const node = new Term.BlankNode(`sk${hash(`${rule.source.key}|${signature}|${label}`)}`);
-    MutableHashMap.set(fresh, label, node);
+    fresh.set(label, node);
     return node;
   };
   // Blank nodes at the top level of the conclusion are instantiated per
@@ -559,10 +558,10 @@ export const query = (
     document: () => formula,
     conclusion: (f) => closureOf(f).closure,
   }).map((b) => {
-    const answer = MutableHashMap.empty<string, Model.N3Term>();
+    const answer = new Map<string, Model.N3Term>();
     b.forEach((v, k) => {
-      if (!k.startsWith(BLANK_VAR)) MutableHashMap.set(answer, k, resolve(v, b));
+      if (!k.startsWith(BLANK_VAR)) answer.set(k, resolve(v, b));
     });
-    return answer.backing;
+    return answer;
   });
 };

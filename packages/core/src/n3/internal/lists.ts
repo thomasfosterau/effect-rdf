@@ -4,32 +4,23 @@
  *
  * @internal
  */
-import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import { rdf } from '../../Vocab.ts';
 import * as Guards from './guards.ts';
 
 /** Adds one to the count of `key`. @internal */
-export const increment = (
-  counts: MutableHashMap.MutableHashMap<string, number>,
-  key: string,
-): void => {
-  MutableHashMap.set(counts, key, (counts.backing.get(key) ?? 0) + 1);
+export const increment = (counts: Map<string, number>, key: string): void => {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
 };
 
 /** The count of `key` (0 when it has none). @internal */
-export const count = (counts: MutableHashMap.MutableHashMap<string, number>, key: string): number =>
-  counts.backing.get(key) ?? 0;
+export const count = (counts: Map<string, number>, key: string): number => counts.get(key) ?? 0;
 
 /** Appends `value` to the values of `key`. @internal */
-export const append = <A>(
-  map: MutableHashMap.MutableHashMap<string, Array<A>>,
-  key: string,
-  value: A,
-): void => {
-  const values = map.backing.get(key);
-  if (values === undefined) MutableHashMap.set(map, key, [value]);
+export const append = <A>(map: Map<string, Array<A>>, key: string, value: A): void => {
+  const values = map.get(key);
+  if (values === undefined) map.set(key, [value]);
   else values.push(value);
 };
 
@@ -37,11 +28,8 @@ export const append = <A>(
 export type Cell<S> = readonly [first: S, rest: S];
 
 /** The single value of `key`, if it has exactly one. @internal */
-export const single = <A>(
-  map: MutableHashMap.MutableHashMap<string, Array<A>>,
-  key: string,
-): Option.Option<A> => {
-  const values = map.backing.get(key);
+export const single = <A>(map: Map<string, Array<A>>, key: string): Option.Option<A> => {
+  const values = map.get(key);
   return values?.length === 1 ? Option.fromUndefinedOr(values[0]) : Option.none();
 };
 
@@ -87,13 +75,12 @@ export const followList = <S extends { readonly object: unknown }>(
  * @internal
  */
 export const record = <S extends { readonly object: O }, O>(
-  heads: MutableHashMap.MutableHashMap<string, Array<O>>,
+  heads: Map<string, Array<O>>,
   consumed: WeakSet<S>,
   head: string,
   cells: ReadonlyArray<Cell<S>>,
 ): void => {
-  MutableHashMap.set(
-    heads,
+  heads.set(
     head,
     cells.map(([first]) => first.object),
   );

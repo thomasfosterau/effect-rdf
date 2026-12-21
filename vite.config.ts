@@ -296,11 +296,24 @@ export default defineConfig({
         ],
         rules: { 'effect/imperative-loops': 'off' },
       },
-      // The SPARQL engine's string-keyed maps (solution mappings, hash joins,
-      // indexes) are native `Map`s: string keys need no hashing, and a
-      // `MutableHashMap` lookup costs a `dual` call and an `Option` each.
+      // String- and number-keyed maps on hot paths (SPARQL solution mappings,
+      // hash joins and indexes; the N3 parser, writer, reasoner and
+      // isomorphism; the JSON-LD active context) are native `Map`s: these keys
+      // need no hashing, and a `MutableHashMap` lookup costs a `dual` call and
+      // an `Option` each.
       {
-        files: ['packages/core/src/sparql/internal/stringMap.ts'],
+        files: [
+          'packages/core/src/jsonld/JsonLd.ts',
+          'packages/core/src/jsonld/internal/compact.ts',
+          'packages/core/src/jsonld/internal/context.ts',
+          'packages/core/src/n3/Isomorphism.ts',
+          'packages/core/src/n3/Mapping.ts',
+          'packages/core/src/n3/Reasoner.ts',
+          'packages/core/src/n3/internal/lists.ts',
+          'packages/core/src/n3/internal/parser.ts',
+          'packages/core/src/n3/internal/writer.ts',
+          'packages/core/src/sparql/internal/stringMap.ts',
+        ],
         rules: { 'effect/avoid-native-object-helpers': 'off' },
       },
       // Three assertions TypeScript cannot check, each on a type whose keys

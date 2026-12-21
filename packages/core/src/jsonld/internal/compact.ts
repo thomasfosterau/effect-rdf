@@ -4,7 +4,6 @@
  * @internal
  */
 import * as Arr from 'effect/Array';
-import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Record from 'effect/Record';
@@ -43,8 +42,8 @@ import {
 
 /** The definition of `term`, read where a missing definition reads as its defaults. */
 const definitionOf = (active: ActiveContext, term: string) =>
-  // `termOf` without its `Option`: a string key's entry is in the map's `backing`.
-  active.terms.backing.get(term);
+  // `termOf` without its `Option`.
+  active.terms.get(term);
 
 /** @internal */
 export interface CompactOptions {
@@ -526,7 +525,7 @@ const emptyEntry = (term: string): ContainerEntry => {
  */
 export const inverseContext = (active: ActiveContext): InverseContext => {
   if (active.inverse !== undefined) return active.inverse;
-  const result: InverseContext = MutableHashMap.empty();
+  const result: InverseContext = new Map();
   const defaultLanguage = active.language !== undefined ? active.language.toLowerCase() : '@none';
   Arr.sort(active.terms, shortestTermFirst).forEach(([term, def]) => {
     const iri = def.iri;
@@ -534,9 +533,9 @@ export const inverseContext = (active: ActiveContext): InverseContext => {
     const container = Arr.isReadonlyArrayEmpty(def.container)
       ? '@none'
       : Arr.sort(def.container, Order.String).join('');
-    const containerMap = Option.getOrElse(MutableHashMap.get(result, iri), () => {
+    const containerMap = Option.getOrElse(Option.fromUndefinedOr(result.get(iri)), () => {
       const created: globalThis.Record<string, ContainerEntry> = Object.create(null);
-      MutableHashMap.set(result, iri, created);
+      result.set(iri, created);
       return created;
     });
     const entry = containerMap[container] ?? emptyEntry(term);
@@ -630,7 +629,7 @@ export const compactIri = (
   // 2, 3
   const inverse = inverseContext(active);
   // 4
-  const containerMap = vocab ? MutableHashMap.get(inverse, iri) : Option.none();
+  const containerMap = vocab ? Option.fromUndefinedOr(inverse.get(iri)) : Option.none();
   if (Option.isSome(containerMap)) {
     const defaultLanguage =
       active.direction !== undefined
@@ -753,12 +752,12 @@ export const compactIri = (
   if (vocab && active.vocab !== undefined) {
     if (iri.startsWith(active.vocab) && iri.length > active.vocab.length) {
       const suffix = iri.slice(active.vocab.length);
-      if (!MutableHashMap.has(active.terms, suffix)) return suffix;
+      if (!active.terms.has(suffix)) return suffix;
     }
   }
   // 6, 7
   let compactIriResult = Option.none<string>();
-  MutableHashMap.forEach(active.terms, (def, term) => {
+  active.terms.forEach((def, term) => {
     const prefixIri = def.iri;
     if (prefixIri === null || prefixIri === iri || !iri.startsWith(prefixIri) || !def.prefix) {
       return;
