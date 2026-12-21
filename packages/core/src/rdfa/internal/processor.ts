@@ -637,7 +637,7 @@ const listFor = (lists: ListMapping, predicate: Term.NamedNode): Array<Value> =>
 };
 
 /** The first `<base href>` in the document, resolved against the given base. */
-const documentBase = (root: Html.HtmlElement, base: string): string => {
+export const documentBase = (root: Html.HtmlElement, base: string): string => {
   const found = root.descendants('base', 'html').find((e) => Option.isSome(e.attribute('href')));
   const href = found === undefined ? Option.none<string>() : found.attribute('href');
   const resolved = Option.isSome(href) ? Iri.resolve(href.value, base) : base;

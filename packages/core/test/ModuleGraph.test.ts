@@ -5,7 +5,7 @@
  * and the subpaths that parse nothing (`/csvw`, `/rdfjson`, `/shacl`,
  * `/sparql/sql` and every flat module) must never import it, not even for a
  * type. `@thomasfosterau/effect-xml`, the other optional peer, is reached
- * only from the subpaths that read XML or HTML: `/rdfa`, `/rdfxml`, `/xmp` (through
+ * only from the subpaths that read XML or HTML: `/rdfa`, `/structured`, `/rdfxml`, `/xmp` (through
  * `/rdfxml`) and `/sparql` (SPARQL XML results and the RDF/XML codec) with
  * the subpaths built on it. effect-xml itself requires effect-parse, so
  * `/rdfxml` and `/xmp` need both installed though neither imports
@@ -79,9 +79,10 @@ const parsing = [
   'sparql',
   'sparql/ai',
   'sparql/shacl',
+  'structured',
   'turtle',
 ];
-const readingXml = ['rdfa', 'rdfxml', 'sparql', 'sparql/ai', 'sparql/shacl', 'xmp'];
+const readingXml = ['rdfa', 'rdfxml', 'sparql', 'sparql/ai', 'sparql/shacl', 'structured', 'xmp'];
 const subpaths = Arr.dedupe([...parsing, ...readingXml]);
 const xmlFree = [
   ...flatModules,

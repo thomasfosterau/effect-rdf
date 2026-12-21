@@ -27,6 +27,7 @@ export default packageConfig({
     'sparql/ai',
     'sparql/shacl',
     'sparql/sql',
+    'structured',
     'turtle',
     'xmp',
   ],

@@ -10,6 +10,7 @@
     "packages/core/src/ntriples/*.ts",
     "packages/core/src/rdfjson/*.ts",
     "packages/core/src/rdfa/*.ts",
+    "packages/core/src/structured/*.ts",
     "packages/core/src/rdfxml/*.ts",
     "packages/core/src/shacl/*.ts",
     "packages/core/src/shex/*.ts",
