@@ -36,7 +36,6 @@ import * as Term from '../Term.ts';
 import { rdf, xsd } from '../Vocab.ts';
 import * as Builtins from './internal/builtins.ts';
 import * as Guards from './internal/guards.ts';
-import { loop } from './internal/loop.ts';
 import * as Isomorphism from './Isomorphism.ts';
 import * as Model from './Model.ts';
 import { log } from './Vocab.ts';
@@ -381,13 +380,11 @@ const solve = (
 const hash = (s: string): string => {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
-  loop((i) => {
-    if (i >= s.length) return false;
+  for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     h1 = Math.imul(h1 ^ c, 0x01000193);
     h2 = Math.imul(h2 ^ c, 0x5bd1e995);
-    return true;
-  });
+  }
   return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
 };
 
@@ -468,9 +465,9 @@ const closureOf = (input: Model.Formula, options?: Options, depth = 0): Result =
     },
   };
   let result = Option.none<Result>();
-  loop((i) => {
+  for (let i = 0; ; i++) {
     const round = i + 1;
-    if (round > maxRounds) return false;
+    if (round > maxRounds) break;
     snapshot = Option.none();
     const fresh: Array<Model.Statement> = [];
     rules(new Model.Formula(store.all)).forEach((rule) => {
@@ -490,14 +487,14 @@ const closureOf = (input: Model.Formula, options?: Options, depth = 0): Result =
     if (store.all.length > maxStatements) {
       throw new LimitExceeded(`Closure exceeds ${maxStatements} statements`);
     }
-    if (added > 0) return true;
+    if (added > 0) continue;
     result = Option.some({
       closure: new Model.Formula(store.all),
       inferred: new Model.Formula(inferred),
       rounds: round,
     });
-    return false;
-  });
+    break;
+  }
   if (Option.isSome(result)) return result.value;
   throw new LimitExceeded(`No fixpoint after ${maxRounds} rounds`);
 };

@@ -22,7 +22,6 @@ import * as Expression from '../Expression.ts';
 import type * as Store from '../Store.ts';
 import * as StringMap from './stringMap.ts';
 import * as V from './values.ts';
-import { loop } from '../../internal/loop.ts';
 
 type Bindings = B.Bindings;
 
@@ -883,14 +882,12 @@ const topK = (xs: ReadonlyArray<Keyed>, order: Order.Order<Keyed>, k: number): A
     // The first position whose element sorts after `x`.
     let lo = 0;
     let hi = buffer.length;
-    loop(() => {
-      if (lo >= hi) return false;
+    while (lo < hi) {
       const mid = (lo + hi) >>> 1;
       const at = buffer[mid];
       if (at !== undefined && order(x, at) < 0) hi = mid;
       else lo = mid + 1;
-      return true;
-    });
+    }
     buffer.splice(lo, 0, x);
     if (buffer.length > k) buffer.pop();
   });

@@ -39,7 +39,6 @@ import * as Term from '../Term.ts';
 import { rdf } from '../Vocab.ts';
 import * as Guards from './internal/guards.ts';
 import * as Lists from './internal/lists.ts';
-import { loop } from './internal/loop.ts';
 import * as Model from './Model.ts';
 
 /**
@@ -130,12 +129,10 @@ export const toQuadsUnsafe = (
   const reserved = MutableHashSet.fromIterable(Model.blankNodes(self).map((b) => b.value));
   let counter = 0;
   let label = '';
-  const nextLabel = (): boolean => {
-    label = `${prefix}g${(counter++).toString(36)}`;
-    return MutableHashSet.has(reserved, label);
-  };
   const fresh = (): Term.BlankNode => {
-    loop(nextLabel);
+    do {
+      label = `${prefix}g${(counter++).toString(36)}`;
+    } while (MutableHashSet.has(reserved, label));
     return new Term.BlankNode(label);
   };
   const out: Array<Term.Quad> = [];

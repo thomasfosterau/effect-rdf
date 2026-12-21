@@ -8,7 +8,6 @@ import * as Equal from 'effect/Equal';
 import * as Str from 'effect/String';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
-import { loop } from './internal/loop.ts';
 
 interface Parts {
   readonly scheme: Option.Option<string>;
@@ -70,8 +69,7 @@ export const removeDotSegments = (path: string): string => {
   if (!DOT_SEGMENT.test(path)) return path;
   let input = path;
   const output: Array<string> = [];
-  loop(() => {
-    if (!Str.isNonEmpty(input)) return false;
+  while (Str.isNonEmpty(input)) {
     if (input.startsWith('../')) input = input.slice(3);
     else if (input.startsWith('./')) input = input.slice(2);
     else if (input.startsWith('/./')) input = input.slice(2);
@@ -90,8 +88,7 @@ export const removeDotSegments = (path: string): string => {
       output.push(segment);
       input = next === -1 ? '' : input.slice(next);
     }
-    return true;
-  });
+  }
   return output.join('');
 };
 

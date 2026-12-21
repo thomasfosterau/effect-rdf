@@ -15,7 +15,6 @@ import * as Result from 'effect/Result';
 import * as Str from 'effect/String';
 import * as Term from '../../Term.ts';
 import * as Xsd from '../../Xsd.ts';
-import { loop } from './loop.ts';
 import * as StringMap from './stringMap.ts';
 
 export const XSD = 'http://www.w3.org/2001/XMLSchema#';
@@ -371,11 +370,9 @@ const compareWithSurrogates = (a: string, b: string): number => {
   const n = Math.min(a.length, b.length);
   // The first offset where the strings differ (`n` if one is a prefix of the other).
   let i = 0;
-  loop(() => {
-    if (i >= n || a.charCodeAt(i) !== b.charCodeAt(i)) return false;
+  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) {
     i++;
-    return true;
-  });
+  }
   if (i < n) {
     const x = a.charCodeAt(i);
     const y = b.charCodeAt(i);

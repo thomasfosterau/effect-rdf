@@ -9,7 +9,6 @@ import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import { rdf } from '../../Vocab.ts';
 import * as Guards from './guards.ts';
-import { loop } from './loop.ts';
 
 /** Adds one to the count of `key`. @internal */
 export const increment = (
@@ -62,23 +61,22 @@ export const followList = <S extends { readonly object: unknown }>(
   const seen = MutableHashSet.empty<string>();
   let label = head;
   let ok = true;
-  loop(() => {
+  for (;;) {
     const cell = MutableHashSet.has(seen, label) ? Option.none() : cellOf(label, label === head);
     if (Option.isNone(cell)) {
       ok = false;
-      return false;
+      break;
     }
     MutableHashSet.add(seen, label);
     cells.push(cell.value);
     const next = cell.value[1].object;
-    if (Guards.isNamedNode(next) && next.value === rdf.nil.value) return false;
+    if (Guards.isNamedNode(next) && next.value === rdf.nil.value) break;
     if (!Guards.isBlankNode(next)) {
       ok = false;
-      return false;
+      break;
     }
     label = next.value;
-    return true;
-  });
+  }
   return ok ? Option.some(cells) : Option.none();
 };
 

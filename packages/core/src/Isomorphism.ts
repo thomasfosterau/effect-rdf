@@ -16,7 +16,6 @@ import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Predicate from 'effect/Predicate';
 import * as Dataset from './Dataset.ts';
-import { loop } from './internal/loop.ts';
 import * as Term from './Term.ts';
 
 /** Blank node labels, by blank node label. */
@@ -25,13 +24,11 @@ type Labels = MutableHashMap.MutableHashMap<string, string>;
 const fnv = (s: string): string => {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
-  loop((i) => {
-    if (i >= s.length) return false;
+  for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     h1 = Math.imul(h1 ^ c, 0x01000193);
     h2 = Math.imul(h2 ^ c, 0x5bd1e995);
-    return true;
-  });
+  }
   return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
 };
 
@@ -128,8 +125,7 @@ const refine = (quads: ReadonlyArray<Term.Quad>): Partition => {
   let labels: ReadonlyArray<string> = nodes.map(() => '');
   let classes = 1;
   // Refine until the number of classes stops growing (at most one round per node)
-  loop((round) => {
-    if (round > nodes.length) return false;
+  for (let round = 0; round <= nodes.length; round++) {
     const current = labels;
     const next = templates.map((ts, i) =>
       fnv(
@@ -141,10 +137,9 @@ const refine = (quads: ReadonlyArray<Term.Quad>): Partition => {
     );
     const nextClasses = MutableHashSet.size(MutableHashSet.fromIterable(next));
     labels = next;
-    if (nextClasses === classes) return false;
+    if (nextClasses === classes) break;
     classes = nextClasses;
-    return true;
-  });
+  }
   const final = labels;
   return {
     nodes,
@@ -243,13 +238,13 @@ export const bijection = (
   // Iterative depth-first search (graphs can have many thousands of blank nodes).
   const cursors: Array<number> = [0];
   let found = false;
-  loop(() => {
+  for (;;) {
     const i = cursors.length - 1;
     const node = order[i];
     if (i < 0 || node === undefined) {
       // The search is exhausted, or every node is assigned
       found = i === order.length;
-      return false;
+      break;
     }
     const candidates = classOf(groupsB, a.labels, node);
     const previous = MutableHashMap.get(mapping, node);
@@ -259,26 +254,24 @@ export const bijection = (
     }
     let next = cursors[i] ?? 0;
     let advanced = false;
-    loop(() => {
+    for (;;) {
       const candidate = candidates[next];
-      if (candidate === undefined) return false;
+      if (candidate === undefined) break;
       next++;
-      if (MutableHashSet.has(used, candidate)) return true;
+      if (MutableHashSet.has(used, candidate)) continue;
       MutableHashMap.set(mapping, node, candidate);
       MutableHashSet.add(used, candidate);
       if (consistent(node)) {
         advanced = true;
-        return false;
+        break;
       }
       MutableHashMap.remove(mapping, node);
       MutableHashSet.remove(used, candidate);
-      return true;
-    });
+    }
     cursors[i] = next;
     if (advanced) cursors.push(0);
     else cursors.pop();
-    return true;
-  });
+  }
   return found ? Option.some(toHashMap(mapping)) : Option.none();
 };
 

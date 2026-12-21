@@ -13,7 +13,6 @@ import * as Term from '../../Term.ts';
 import { rdf, xsd } from '../../Vocab.ts';
 import * as Model from '../Model.ts';
 import * as Guards from './guards.ts';
-import { loop } from './loop.ts';
 import { isPnChars, isPnCharsBase, isPnCharsU } from './parser.ts';
 import { i18n, log, sameAs } from '../Vocab.ts';
 
@@ -276,11 +275,9 @@ class Writer {
     const known = this.blankLabels.backing.get(b.value);
     if (known !== undefined) return `_:${known}`;
     let label = BLANK_LABEL.test(b.value) ? b.value : `b${MutableHashMap.size(this.blankLabels)}`;
-    loop(() => {
-      if (!MutableHashSet.has(this.usedLabels, label)) return false;
+    while (MutableHashSet.has(this.usedLabels, label)) {
       label = `${label}_`;
-      return true;
-    });
+    }
     MutableHashSet.add(this.usedLabels, label);
     MutableHashMap.set(this.blankLabels, b.value, label);
     return `_:${label}`;

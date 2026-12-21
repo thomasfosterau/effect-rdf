@@ -3,7 +3,6 @@ import * as Lexical from '../Lexical.ts';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
-import { loop } from './loop.ts';
 
 /** Spaces and tabs (sticky: matched from `lastIndex`). */
 const WS = /[ \t]*/y;
@@ -194,14 +193,14 @@ export class LineParser {
     let value = '';
     let chunk = this.pos;
     // Up to the closing `>`, decoding numeric escapes
-    loop(() => {
+    for (;;) {
       if (this.atEnd()) this.fail('Unterminated IRI', start);
       const c = this.input.charCodeAt(this.pos);
-      if (c === 0x3e) return false;
+      if (c === 0x3e) break;
       if (c === 0x5c) {
         value += this.input.slice(chunk, this.pos);
         const decoded = Lexical.decodeUchar(this.input, this.pos);
-        if (Predicate.isTagged(decoded, 'Error')) return this.fail(decoded.message);
+        if (Predicate.isTagged(decoded, 'Error')) this.fail(decoded.message);
         // A decoded escape is one code point
         if (!Lexical.isIriChar(decoded.value.codePointAt(0) ?? 0)) {
           this.fail('Escaped character is not allowed in an IRI');
@@ -209,12 +208,11 @@ export class LineParser {
         value += decoded.value;
         this.pos += decoded.length;
         chunk = this.pos;
-        return true;
+        continue;
       }
       if (!Lexical.isIriChar(c)) this.fail('Invalid character in IRI');
       this.pos++;
-      return true;
-    });
+    }
     value += this.input.slice(chunk, this.pos);
     this.pos++;
     if (!Lexical.isAbsoluteIri(value)) this.fail(`Relative IRI <${value}> is not allowed`, start);
@@ -257,11 +255,11 @@ export class LineParser {
       return this.input.slice(start + 1, this.pos - 1);
     }
     // Up to the closing quote, decoding escapes
-    loop(() => {
+    for (;;) {
       this.skip(plain);
       if (this.atEnd()) this.fail('Unterminated string literal', start);
       const c = this.input.charCodeAt(this.pos);
-      if (c === q) return false;
+      if (c === q) break;
       if (c === 0x5c) {
         value += this.input.slice(chunk, this.pos);
         const e = this.input.charCodeAt(this.pos + 1);
@@ -271,17 +269,16 @@ export class LineParser {
           this.pos += 2;
         } else {
           const decoded = Lexical.decodeUchar(this.input, this.pos);
-          if (Predicate.isTagged(decoded, 'Error')) return this.fail(decoded.message);
+          if (Predicate.isTagged(decoded, 'Error')) this.fail(decoded.message);
           value += decoded.value;
           this.pos += decoded.length;
         }
         chunk = this.pos;
-        return true;
+        continue;
       }
       if (c === 0x0a || c === 0x0d) this.fail('Line break in string literal');
       this.pos++;
-      return true;
-    });
+    }
     value += this.input.slice(chunk, this.pos);
     this.pos++;
     return value;

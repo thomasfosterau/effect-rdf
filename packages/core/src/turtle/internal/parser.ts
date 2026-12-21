@@ -32,7 +32,6 @@ import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Str from 'effect/String';
 import * as Grammar from '../Grammar.ts';
-import { loop } from './loop.ts';
 
 /** @internal */
 export class SyntaxFailure extends Error {
@@ -322,15 +321,15 @@ const scan = (
 ): Option.Option<Stop> => {
   let i = start;
   let error = Option.none<Stop>();
-  loop(() => {
+  for (;;) {
     const next = step(i);
     if (Predicate.isNumber(next)) {
       i = next;
-      return true;
+      continue;
     }
     error = next;
-    return false;
-  });
+    break;
+  }
   return error;
 };
 
@@ -1294,10 +1293,8 @@ const LINE_BREAK = /\r\n?|\n/g;
 const countLines = (text: string): number => {
   let n = 0;
   LINE_BREAK.lastIndex = 0;
-  loop(() => {
-    if (!LINE_BREAK.test(text)) return false;
+  while (LINE_BREAK.test(text)) {
     n++;
-    return true;
-  });
+  }
   return n;
 };

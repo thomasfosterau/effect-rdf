@@ -27,7 +27,6 @@ import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Ast from '../Ast.ts';
 import { resolve, type Tok, tokenize } from './lexer.ts';
-import { loop } from './loop.ts';
 import * as StringMap from './stringMap.ts';
 
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
@@ -153,11 +152,9 @@ class Context {
   freshBlankNode(): Term.BlankNode {
     let label = `g${this.bnodeCounter++}`;
     // Skips the labels the input uses.
-    loop(() => {
-      if (!this.usedLabels.has(label)) return false;
+    while (this.usedLabels.has(label)) {
       label = `g${this.bnodeCounter++}`;
-      return true;
-    });
+    }
     return Term.blankNode(label);
   }
 }

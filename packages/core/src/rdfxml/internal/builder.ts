@@ -26,7 +26,6 @@ import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import type * as Xml from '../Xml.ts';
 import { isNCName } from '../../internal/xmlChars.ts';
-import { loop } from '../../internal/loop.ts';
 
 const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';
 const XMLNS_NAMESPACE = 'http://www.w3.org/2000/xmlns/';
@@ -548,12 +547,10 @@ const lineStartsOf = (text: string): Array<number> => {
     return starts;
   }
   let i = text.indexOf('\n');
-  loop(() => {
-    if (i === -1) return false;
+  while (i !== -1) {
     starts.push(i + 1);
     i = text.indexOf('\n', i + 1);
-    return true;
-  });
+  }
   return starts;
 };
 

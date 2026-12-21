@@ -22,7 +22,6 @@ import * as Predicate from 'effect/Predicate';
 import * as Term from '../Term.ts';
 import * as Algebra from './Algebra.ts';
 import type * as Ast from './Ast.ts';
-import { loop } from './internal/loop.ts';
 import * as StringMap from './internal/stringMap.ts';
 import type * as Store from './Store.ts';
 
@@ -165,8 +164,7 @@ const orderBgp = (
     const bound = StringMap.emptySet();
     const out: Array<Ast.TriplePattern> = [];
     // Greedily picks the cheapest pattern, preferring those connected to the bound variables.
-    loop(() => {
-      if (!Arr.isArrayNonEmpty(remaining)) return false;
+    while (Arr.isArrayNonEmpty(remaining)) {
       const connected = remaining.some((r) => r.vars.some((v) => bound.has(v)));
       const scored = Arr.map(remaining, (r, i) => {
         const isConnected = r.vars.some((v) => bound.has(v));
@@ -179,8 +177,7 @@ const orderBgp = (
       remaining.splice(best.i, 1);
       out.push(best.r.p);
       best.r.vars.forEach((v) => bound.set(v, true));
-      return true;
-    });
+    }
     return out;
   });
 

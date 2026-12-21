@@ -9,7 +9,6 @@ import { rdf, rdfs } from './Vocab.ts';
 import * as Arr from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
-import { loop } from './internal/loop.ts';
 import * as Xsd from './Xsd.ts';
 
 const transitiveClosure = (
@@ -21,9 +20,9 @@ const transitiveClosure = (
   const seen = MutableHashMap.empty<string, Term.Object>();
   const stack: Array<Term.Object> = [start];
   // Depth-first, with an explicit stack: hierarchies can be deep
-  loop(() => {
+  for (;;) {
     const node = stack.pop();
-    if (node === undefined) return false;
+    if (node === undefined) break;
     const next: ReadonlyArray<Term.Object> =
       direction === 'up'
         ? Term.isLiteral(node)
@@ -36,8 +35,7 @@ const transitiveClosure = (
         stack.push(n);
       }
     });
-    return true;
-  });
+  }
   return Arr.fromIterable(MutableHashMap.values(seen));
 };
 
@@ -271,7 +269,7 @@ const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): D
   let ds = full ? Dataset.union(input, Dataset.fromIterable(axiomQuads(input, graph))) : input;
   const q = (s: Term.Subject, p: Term.Predicate, o: Term.Object) => new Term.Quad(s, p, o, graph);
   // Apply the rules until a round adds nothing
-  loop(() => {
+  for (;;) {
     const before = ds.size;
     ds = Dataset.mutate(ds, (b) => {
       const add = (s: Term.Subject, p: Term.Predicate, o: Term.Object) => {
@@ -331,7 +329,7 @@ const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): D
         }
       });
     });
-    return ds.size !== before;
-  });
+    if (ds.size === before) break;
+  }
   return ds;
 };

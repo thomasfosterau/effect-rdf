@@ -19,7 +19,6 @@ import * as Iri from '../../Iri.ts';
 import * as TurtleGrammar from '../../turtle/Grammar.ts';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
-import { loop } from './loop.ts';
 
 /** The kinds of SPARQL tokens. */
 export type TokenType =
@@ -270,7 +269,9 @@ const string: Parser.Parser<Partial> = Parser.make<Partial>((state) => {
     // A line break (the run stops only at the quote, `\` and line breaks).
     return error('Newline in string literal', i);
   };
-  loop(step);
+  while (step()) {
+    // `step` advances the cursor
+  }
   return token;
 });
 
@@ -430,13 +431,12 @@ export const resolve = (
 ): Resolved => {
   const state: ResolveState = { base: baseIri, prefixes: { ...initialPrefixes } };
   let i = 0;
-  loop(() => {
+  for (;;) {
     const t = tokens[i];
-    if (t === undefined) return false;
+    if (t === undefined) break;
     // Skips the tokens a directive consumed.
     i += resolveToken(t, tokens, i, state) + 1;
-    return true;
-  });
+  }
   return { base: state.base, prefixes: state.prefixes };
 };
 

@@ -18,7 +18,6 @@ import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
-import { loop } from './loop.ts';
 
 /** @internal */
 export class SerializeFailure extends Error {}
@@ -87,8 +86,7 @@ const encodeLocalChars = (local: string): Option.Option<string> => {
   let out = '';
   let i = 0;
   let ok = true;
-  loop(() => {
-    if (i > last) return false;
+  while (i <= last) {
     const ch = chars[i] ?? '';
     const c = codePoint(ch);
     const plain =
@@ -98,7 +96,7 @@ const encodeLocalChars = (local: string): Option.Option<string> => {
     if (plain) {
       out += ch;
       i += 1;
-      return true;
+      continue;
     }
     const h1 = chars[i + 1] ?? '';
     const h2 = chars[i + 2] ?? '';
@@ -110,16 +108,16 @@ const encodeLocalChars = (local: string): Option.Option<string> => {
     ) {
       out += ch + h1 + h2;
       i += 3;
-      return true;
+      continue;
     }
     if (LOCAL_ESCAPABLE.includes(ch)) {
       out += `\\${ch}`;
       i += 1;
-      return true;
+      continue;
     }
     ok = false;
-    return false;
-  });
+    break;
+  }
   return ok ? Option.some(out) : Option.none();
 };
 
@@ -483,21 +481,20 @@ export class Writer {
       const visited: StringSet = MutableHashSet.empty();
       let current: string = label;
       let ok = false;
-      loop(() => {
+      for (;;) {
         const shape = listShape(current);
-        if (Option.isNone(shape) || MutableHashSet.has(visited, current)) return false;
+        if (Option.isNone(shape) || MutableHashSet.has(visited, current)) break;
         const [item, next] = shape.value;
         cells.push(current);
         MutableHashSet.add(visited, current);
         items.push(item);
         if (Term.isNamedNode(next) && next.value === RDF_NIL) {
           ok = true;
-          return false;
+          break;
         }
-        if (!Term.isBlankNode(next)) return false;
+        if (!Term.isBlankNode(next)) break;
         current = next.value;
-        return true;
-      });
+      }
       if (!ok) return;
       MutableHashMap.set(lists, label, items);
       Arr.forEach(cells, (cell) => {
@@ -566,7 +563,7 @@ export class Writer {
     // Inline blank nodes and lists that rendering did not reach are written out, and re-planned
     const demoted: StringSet = MutableHashSet.empty();
     let out = '';
-    loop(() => {
+    for (;;) {
       this.plan = this.planGraph(graph, quads, demoted);
       this.rendered = MutableHashSet.empty();
       out = this.renderGraph(level);
@@ -582,8 +579,8 @@ export class Writer {
       Iterable.forEach(MutableHashMap.keys(this.plan.lists), (label) => {
         if (!MutableHashSet.has(this.rendered, label)) MutableHashSet.add(demoted, label);
       });
-      return MutableHashSet.size(demoted) !== before;
-    });
+      if (MutableHashSet.size(demoted) === before) break;
+    }
     return out;
   }
 

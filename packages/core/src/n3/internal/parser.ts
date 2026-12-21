@@ -34,7 +34,6 @@ import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Model from '../Model.ts';
 import { i18n, log, sameAs } from '../Vocab.ts';
-import { loop } from './loop.ts';
 
 /** @internal */
 export class SyntaxFailure {
@@ -357,29 +356,14 @@ const isAsciiLetter = (c: number): boolean => (c >= 0x61 && c <= 0x7a) || (c >= 
 const isAsciiNameChar = (c: number): boolean =>
   isAsciiLetter(c) || (c >= 0x30 && c <= 0x39) || c === 0x5f || c === 0x2d;
 
-/** The scan in progress: its input and position (one pair of step functions serves every scan). */
-let scanInput = '';
-let scanPos = 0;
+/** ASCII local-name characters: name characters, `.` and `:`. */
+const isAsciiLocalChar = (c: number): boolean => isAsciiNameChar(c) || c === 0x2e || c === 0x3a;
 
-const prefixStep = (): boolean => {
-  if (!isAsciiNameChar(scanInput.charCodeAt(scanPos))) return false;
-  scanPos++;
-  return true;
-};
-
-const localStep = (): boolean => {
-  const c = scanInput.charCodeAt(scanPos);
-  if (!isAsciiNameChar(c) && c !== 0x2e && c !== 0x3a) return false;
-  scanPos++;
-  return true;
-};
-
-/** Where the run of characters that `step` accepts, from `pos`, ends. */
-const scanTo = (step: () => boolean, input: string, pos: number): number => {
-  scanInput = input;
-  scanPos = pos;
-  loop(step);
-  return scanPos;
+/** Where the run of characters that `accept` accepts, from `pos`, ends. */
+const scanTo = (accept: (c: number) => boolean, input: string, pos: number): number => {
+  let end = pos;
+  while (accept(input.charCodeAt(end))) end++;
+  return end;
 };
 
 /**
@@ -393,7 +377,7 @@ const asciiPName: P<Model.N3Term> = Parser.make((state) => {
   const input = state.input;
   const start = state.pos;
   const colon = isAsciiLetter(input.charCodeAt(start))
-    ? scanTo(prefixStep, input, start + 1)
+    ? scanTo(isAsciiNameChar, input, start + 1)
     : start;
   if (input.charCodeAt(colon) !== 0x3a) return state.backtrack('Token');
   // A local name does not start with `-` or `.`
@@ -401,7 +385,7 @@ const asciiPName: P<Model.N3Term> = Parser.make((state) => {
   const i =
     first === 0x2d || first === 0x2e || !(isAsciiNameChar(first) || first === 0x3a)
       ? colon + 1
-      : scanTo(localStep, input, colon + 2);
+      : scanTo(isAsciiLocalChar, input, colon + 2);
   const c = input.charCodeAt(i);
   if (c === 0x25 || c === 0x5c || c >= 0x80) return state.backtrack('Token');
   // A dot cannot end a name (it ends the statement)
@@ -956,11 +940,9 @@ class Builder {
   /** The next generated label that the document does not use. */
   private freeLabel(): string {
     let label = this.freshLabel();
-    loop(() => {
-      if (!this.reserved.backing.has(label)) return false;
+    while (this.reserved.backing.has(label)) {
       label = this.freshLabel();
-      return true;
-    });
+    }
     return label;
   }
 
@@ -977,10 +959,10 @@ class Builder {
     const base = /^[A-Za-z_][A-Za-z0-9_]*$/.test(local) ? local : 'v';
     let name = base;
     if (MutableHashMap.has(this.variables, base)) {
-      loop((i) => {
+      for (let i = 0; ; i++) {
         name = `${base}_${i + 1}`;
-        return MutableHashMap.has(this.variables, name);
-      });
+        if (!MutableHashMap.has(this.variables, name)) break;
+      }
     }
     const node = new Term.Variable(name);
     MutableHashMap.set(this.variables, name, node);

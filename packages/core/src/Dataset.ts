@@ -26,7 +26,6 @@ import { hasProperty } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaTransformation from 'effect/SchemaTransformation';
 import { MAX_DATASET_SIZE } from './internal/arbitrary.ts';
-import { loop } from './internal/loop.ts';
 import * as Term from './Term.ts';
 import { pendingQuads } from './internal/pending.ts';
 import { rdf } from './Vocab.ts';
@@ -150,16 +149,15 @@ const distinct = (quads: ReadonlyArray<Term.Quad>): ReadonlyArray<Term.Quad> => 
     let i = hash & mask;
     let duplicate = false;
     // Linear probing: step to the next slot until an empty one or an equal quad
-    loop(() => {
+    for (;;) {
       const slot = slots[i] ?? 0;
-      if (slot === 0) return false;
+      if (slot === 0) break;
       if (hashes[i] === hash && (quads[slot - 1] ?? q).key === q.key) {
         duplicate = true;
-        return false;
+        break;
       }
       i = (i + 1) & mask;
-      return true;
-    });
+    }
     if (duplicate) return;
     hashes[i] = hash;
     slots[i] = k + 1;
@@ -820,12 +818,12 @@ export const list = (
   let node: Term.Object = head;
   let wellFormed = true;
   // Follow `rdf:rest` to `rdf:nil`, stopping at a literal, a cycle or a node without one value each
-  loop(() => {
+  for (;;) {
     const current = node;
-    if (Term.isNamedNode(current) && current.value === rdf.nil.value) return false;
+    if (Term.isNamedNode(current) && current.value === rdf.nil.value) break;
     if (Term.isLiteral(current) || MutableHashSet.has(seen, current.key)) {
       wellFormed = false;
-      return false;
+      break;
     }
     MutableHashSet.add(seen, current.key);
     const first = objectsOf(self, current, rdf.first, graphName);
@@ -837,12 +835,11 @@ export const list = (
       rest.length !== 1
     ) {
       wellFormed = false;
-      return false;
+      break;
     }
     items.push(first[0]);
     node = rest[0];
-    return true;
-  });
+  }
   return wellFormed ? Option.some(items) : Option.none();
 };
 

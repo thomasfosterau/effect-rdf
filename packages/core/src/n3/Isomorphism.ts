@@ -23,7 +23,6 @@ import * as Order from 'effect/Order';
 import { rdf } from '../Vocab.ts';
 import * as Guards from './internal/guards.ts';
 import * as Lists from './internal/lists.ts';
-import { loop } from './internal/loop.ts';
 import * as Model from './Model.ts';
 
 // A flattened formula: 4-tuples (subject, predicate, object, graph) of atoms.
@@ -178,11 +177,9 @@ const flatten = (self: Model.Formula): Array<Tuple> => {
 
 const hashString = (s: string): number => {
   let h = 0x811c9dc5;
-  loop((i) => {
-    if (i >= s.length) return false;
+  for (let i = 0; i < s.length; i++) {
     h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
-    return true;
-  });
+  }
   return h >>> 0;
 };
 
@@ -268,8 +265,7 @@ const refine = (tuples: ReadonlyArray<Tuple>): Partition => {
     const n = nodeAt[p] ?? -1;
     return n >= 0 ? (colour[n] ?? 0) : (fixedAt[p] ?? 0);
   };
-  loop((round) => {
-    if (round > nN || classes >= nN) return false;
+  for (let round = 0; round <= nN && classes < nN; round++) {
     tupleHash.forEach((_, ti) => {
       const at = ti * 4;
       tupleHash[ti] = mix(
@@ -285,10 +281,9 @@ const refine = (tuples: ReadonlyArray<Tuple>): Partition => {
     );
     const nextClasses = countClasses(next);
     colour = next;
-    if (nextClasses === classes) return false;
+    if (nextClasses === classes) break;
     classes = nextClasses;
-    return true;
-  });
+  }
   return { tuples, nodes, colour, byNode, nodeAt };
 };
 
@@ -388,44 +383,36 @@ const bijectionTuples = (
   );
   const next = new Int32Array(order.length);
   let i = 0;
-  // The node being placed, its candidates, and whether one was found
-  let node = 0;
-  let candidates = noNodes;
-  let found = false;
-  const tryNext = (): boolean => {
-    const k = next[i] ?? 0;
-    if (k >= candidates.length) return false;
-    next[i] = k + 1;
-    const candidate = candidates[k] ?? 0;
-    if (used[candidate] === 1) return true;
-    mapping[node] = candidate;
-    used[candidate] = 1;
-    if (consistent(node)) {
-      found = true;
-      return false;
-    }
-    mapping[node] = -1;
-    used[candidate] = 0;
-    return true;
-  };
-  loop(() => {
-    if (i < 0 || i >= order.length) return false;
-    node = order[i] ?? 0;
+  while (i >= 0 && i < order.length) {
+    const node = order[i] ?? 0;
     const previous = mapping[node] ?? -1;
     if (previous >= 0) {
       mapping[node] = -1;
       used[previous] = 0;
     }
-    candidates = candidatesOf(node);
-    found = false;
-    loop(tryNext);
+    const candidates = candidatesOf(node);
+    let found = false;
+    for (;;) {
+      const k = next[i] ?? 0;
+      if (k >= candidates.length) break;
+      next[i] = k + 1;
+      const candidate = candidates[k] ?? 0;
+      if (used[candidate] === 1) continue;
+      mapping[node] = candidate;
+      used[candidate] = 1;
+      if (consistent(node)) {
+        found = true;
+        break;
+      }
+      mapping[node] = -1;
+      used[candidate] = 0;
+    }
     if (found) i++;
     else {
       next[i] = 0;
       i--;
     }
-    return true;
-  });
+  }
   if (i !== order.length) return Option.none();
   const pair = (n: number): readonly [string, string] => [
     pa.nodes[n] ?? '',
