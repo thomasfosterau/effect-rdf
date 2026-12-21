@@ -20,6 +20,7 @@ import {
   stringSet,
 } from './util.ts';
 import * as Arr from 'effect/Array';
+import * as Equal from 'effect/Equal';
 import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
@@ -69,7 +70,7 @@ export class NeedDocument {
 /** @internal */
 export interface DefineState {
   readonly defined: Map<string, boolean>;
-  readonly baseUrl: string | null;
+  readonly baseUrl: Option.Option<string>;
   readonly protected: boolean;
   readonly overrideProtected: boolean;
   readonly remoteContexts: ReadonlyArray<string>;
@@ -78,15 +79,16 @@ export interface DefineState {
 
 /** @internal */
 export interface TermDefinition {
-  iri: string | null;
+  /** None when the term is defined as `null`. */
+  iri: Option.Option<string>;
   reverse: boolean;
   type?: string;
-  /** `undefined` = no language mapping, `null` = explicitly no language. */
-  language?: string | null;
-  direction?: 'ltr' | 'rtl' | null;
+  /** Absent = no language mapping (inherit the default); None = explicitly no language. */
+  language?: Option.Option<string>;
+  direction?: Option.Option<'ltr' | 'rtl'>;
   context?: Json;
   hasContext: boolean;
-  baseUrl?: string | null;
+  baseUrl?: Option.Option<string>;
   container: Array<string>;
   index?: string;
   nest?: string;
@@ -98,8 +100,8 @@ export interface TermDefinition {
 
 /** @internal */
 export interface ActiveContext {
-  base: string | null;
-  originalBase: string | null;
+  base: Option.Option<string>;
+  originalBase: Option.Option<string>;
   vocab?: string;
   language?: string;
   direction?: 'ltr' | 'rtl';
@@ -119,11 +121,47 @@ export interface ContainerEntry {
 }
 
 /** @internal */
-export const initialContext = (base: string | null): ActiveContext => ({
+export const initialContext = (base: Option.Option<string>): ActiveContext => ({
   base,
   originalBase: base,
   terms: new Map(),
 });
+
+/**
+ * The base URL a scoped context is processed against: the one its term was defined with.
+ *
+ * @internal
+ */
+export const baseUrlOf = (def: TermDefinition): Option.Option<string> =>
+  def.baseUrl ?? Option.none();
+
+/**
+ * The language a term's values take: its own mapping, else the active default.
+ *
+ * @internal
+ */
+export const languageOf = (
+  active: ActiveContext,
+  def: Option.Option<TermDefinition>,
+): Option.Option<string> =>
+  Option.match(def, {
+    onNone: () => Option.fromUndefinedOr(active.language),
+    onSome: (d) => d.language ?? Option.fromUndefinedOr(active.language),
+  });
+
+/**
+ * The base direction a term's values take: its own mapping, else the active default.
+ *
+ * @internal
+ */
+export const directionOf = (
+  active: ActiveContext,
+  def: Option.Option<TermDefinition>,
+): Option.Option<'ltr' | 'rtl'> =>
+  Option.match(def, {
+    onNone: () => Option.fromUndefinedOr(active.direction),
+    onSome: (d) => d.direction ?? Option.fromUndefinedOr(active.direction),
+  });
 
 /**
  * The definition of `term` in the active context.
@@ -179,8 +217,7 @@ export const applyTypeScopedContexts = (
     (result, term) =>
       Option.match(scopedTermOf(typeScoped, term), {
         onNone: () => result,
-        onSome: (def) =>
-          processContext(env, result, def.context, def.baseUrl ?? null, [], false, false),
+        onSome: (def) => processContext(env, result, def.context, baseUrlOf(def), [], false, false),
       }),
     active,
   );
@@ -209,7 +246,7 @@ export const processContext = (
   env: Env,
   active: ActiveContext,
   localContext: Json,
-  baseUrl: string | null,
+  baseUrl: Option.Option<string>,
   remoteContexts: ReadonlyArray<string> = [],
   overrideProtected = false,
   propagate = true,
@@ -243,7 +280,7 @@ export const processContext = (
         env,
         result,
         loaded.context,
-        loaded.documentUrl,
+        Option.some(loaded.documentUrl),
         [...remoteContexts, url],
         overrideProtected,
         true,
@@ -285,7 +322,7 @@ const processLocalContext = (
   env: Env,
   result: ActiveContext,
   definition: Json,
-  baseUrl: string | null,
+  baseUrl: Option.Option<string>,
   remoteContexts: ReadonlyArray<string>,
   overrideProtected: boolean,
   validateScoped: boolean,
@@ -328,7 +365,7 @@ const checkVersion = (env: Env, context: JsonObject): void => {
 };
 
 /** Step 5.6: the context merged over the one its `@import` names. */
-const withImport = (env: Env, context: JsonObject, baseUrl: string | null): JsonObject => {
+const withImport = (env: Env, context: JsonObject, baseUrl: Option.Option<string>): JsonObject => {
   if (!('@import' in context)) return context;
   if (env.processingMode === 'json-ld-1.0') fail('invalid context entry');
   const imp = context['@import'];
@@ -345,10 +382,10 @@ const withImport = (env: Env, context: JsonObject, baseUrl: string | null): Json
 
 /** Step 5.7: `@base`. */
 const setBase = (result: ActiveContext, value: Json): void => {
-  if (value === null) result.base = null;
+  if (value === null) result.base = Option.none();
   else if (!isString(value)) fail('invalid base IRI');
-  else if (isAbsoluteIri(value)) result.base = value;
-  else if (result.base !== null) result.base = resolveIri(value, result.base);
+  else if (isAbsoluteIri(value)) result.base = Option.some(value);
+  else if (Option.isSome(result.base)) result.base = Option.some(resolveIri(value, result.base));
   else fail('invalid base IRI');
 };
 
@@ -363,8 +400,8 @@ const setVocab = (env: Env, result: ActiveContext, value: Json): void => {
     fail('invalid vocab mapping');
   }
   const expanded = expandIri(env, result, value, true, true);
-  if (expanded === null || isKeyword(expanded)) fail('invalid vocab mapping');
-  result.vocab = expanded;
+  if (Option.isNone(expanded) || isKeyword(expanded.value)) fail('invalid vocab mapping');
+  result.vocab = expanded.value;
 };
 
 /** Steps 5.9 and 5.10: `@language` and `@direction`. */
@@ -503,7 +540,7 @@ export const createTermDefinition = (
   }
   // 10
   const def: TermDefinition = {
-    iri: null,
+    iri: Option.none(),
     reverse: false,
     hasContext: false,
     container: [],
@@ -521,11 +558,12 @@ export const createTermDefinition = (
   if ('@type' in value) {
     const type = value['@type'];
     if (!isString(type)) fail('invalid type mapping');
-    const expanded = expandIri(env, active, type, true, false, local, state);
+    const expandedType = expandIri(env, active, type, true, false, local, state);
+    if (Option.isNone(expandedType)) return fail('invalid type mapping', type);
+    const expanded = expandedType.value;
     if (expanded === '@json' || expanded === '@none') {
       if (env.processingMode === 'json-ld-1.0') fail('invalid type mapping');
     } else if (
-      expanded === null ||
       (expanded !== '@id' && expanded !== '@vocab' && !isAbsoluteIri(expanded)) ||
       isBlankNodeId(expanded)
     ) {
@@ -543,7 +581,9 @@ export const createTermDefinition = (
       return;
     }
     const iri = expandIri(env, active, rev, true, false, local, state);
-    if (iri === null || (!isAbsoluteIri(iri) && !isBlankNodeId(iri))) fail('invalid IRI mapping');
+    if (Option.isNone(iri) || (!isAbsoluteIri(iri.value) && !isBlankNodeId(iri.value))) {
+      fail('invalid IRI mapping');
+    }
     def.iri = iri;
     if ('@container' in value) {
       const c = value['@container'];
@@ -555,23 +595,25 @@ export const createTermDefinition = (
     // 15
     const id = value['@id'];
     if (id === null) {
-      def.iri = null;
+      def.iri = Option.none();
     } else {
       if (!isString(id)) fail('invalid IRI mapping');
       if (!isKeyword(id) && hasKeywordForm(id)) {
         defined.set(term, true);
         return;
       }
-      const iri = expandIri(env, active, id, true, false, local, state);
-      if (iri === null || (!isKeyword(iri) && !isAbsoluteIri(iri) && !isBlankNodeId(iri))) {
+      const expandedId = expandIri(env, active, id, true, false, local, state);
+      if (Option.isNone(expandedId)) return fail('invalid IRI mapping', id);
+      const iri = expandedId.value;
+      if (!isKeyword(iri) && !isAbsoluteIri(iri) && !isBlankNodeId(iri)) {
         fail('invalid IRI mapping', id);
       }
       if (iri === '@context') fail('invalid keyword alias');
-      def.iri = iri;
+      def.iri = expandedId;
       if (term.slice(1, -1).includes(':') || term.includes('/')) {
         defined.set(term, true);
         const termIri = expandIri(env, active, term, true, false, local, state);
-        if (termIri !== iri) fail('invalid IRI mapping', term);
+        if (!Option.contains(termIri, iri)) fail('invalid IRI mapping', term);
       }
       if (!term.includes(':') && !term.includes('/') && simpleTerm) {
         if (GEN_DELIMS.test(iri) || isBlankNodeId(iri)) def.prefix = true;
@@ -586,19 +628,21 @@ export const createTermDefinition = (
       createTermDefinition(env, active, local, prefix, state);
     }
     const prefixIri =
-      prefix === '_' ? null : Option.getOrNull(Option.map(termOf(active, prefix), (d) => d.iri));
-    def.iri = prefixIri === null ? term : prefixIri + suffix;
+      prefix === '_' ? Option.none() : Option.flatMap(termOf(active, prefix), (d) => d.iri);
+    def.iri = Option.some(
+      Option.match(prefixIri, { onNone: () => term, onSome: (p) => p + suffix }),
+    );
   } else if (term.includes('/')) {
     // 17
     const iri = expandIri(env, active, term, true);
-    if (iri === null || !isAbsoluteIri(iri)) fail('invalid IRI mapping', term);
+    if (Option.isNone(iri) || !isAbsoluteIri(iri.value)) fail('invalid IRI mapping', term);
     def.iri = iri;
   } else if (term === '@type') {
     // 18
-    def.iri = '@type';
+    def.iri = Option.some('@type');
   } else if (active.vocab !== undefined) {
     // 19
-    def.iri = active.vocab + term;
+    def.iri = Option.some(active.vocab + term);
   } else {
     fail('invalid IRI mapping', term);
   }
@@ -620,7 +664,7 @@ export const createTermDefinition = (
     const index = value['@index'];
     if (!isString(index)) fail('invalid term definition');
     const expanded = expandIri(env, active, index, true, false, local, state);
-    if (expanded === null || isKeyword(expanded) || !isAbsoluteIri(expanded)) {
+    if (Option.isNone(expanded) || isKeyword(expanded.value) || !isAbsoluteIri(expanded.value)) {
       fail('invalid term definition');
     }
     def.index = index;
@@ -641,13 +685,13 @@ export const createTermDefinition = (
   if ('@language' in value && !('@type' in value)) {
     const lang = value['@language'];
     if (lang !== null && !isString(lang)) fail('invalid language mapping');
-    def.language = lang;
+    def.language = Option.fromNullOr(lang);
   }
   // 24
   if ('@direction' in value && !('@type' in value)) {
     const dir = value['@direction'];
     if (dir !== null && dir !== 'ltr' && dir !== 'rtl') fail('invalid base direction');
-    def.direction = dir;
+    def.direction = Option.fromNullOr(dir);
   }
   // 25
   if ('@nest' in value) {
@@ -664,7 +708,7 @@ export const createTermDefinition = (
     const p = value['@prefix'];
     if (!Predicate.isBoolean(p)) fail('invalid @prefix value');
     def.prefix = p;
-    if (p && def.iri !== null && isKeyword(def.iri)) fail('invalid term definition');
+    if (p && Option.exists(def.iri, isKeyword)) fail('invalid term definition');
   }
   // 27
   checkTermKeys(value);
@@ -704,13 +748,11 @@ const isPending = (local: JsonObject, state: DefineState, term: string): boolean
   !Option.getOrElse(Option.fromUndefinedOr(state.defined.get(term)), () => false);
 
 const sameDefinition = (a: TermDefinition, b: TermDefinition): boolean =>
-  a.iri === b.iri &&
+  Equal.equals(a.iri, b.iri) &&
   a.reverse === b.reverse &&
   a.type === b.type &&
-  a.language === b.language &&
-  'language' in a === 'language' in b &&
-  a.direction === b.direction &&
-  'direction' in a === 'direction' in b &&
+  Equal.equals(a.language, b.language) &&
+  Equal.equals(a.direction, b.direction) &&
   a.hasContext === b.hasContext &&
   deepEqual(a.context, b.context) &&
   a.container.length === b.container.length &&
@@ -727,16 +769,16 @@ const sameDefinition = (a: TermDefinition, b: TermDefinition): boolean =>
 export const expandIri = (
   env: Env,
   active: ActiveContext,
-  value: string | null,
+  value: string,
   vocab = false,
   documentRelative = false,
   local?: JsonObject,
   state?: DefineState,
-): string | null => {
+): Option.Option<string> => {
   // 1
-  if (value === null || isKeyword(value)) return value;
+  if (isKeyword(value)) return Option.some(value);
   // 2
-  if (hasKeywordForm(value)) return null;
+  if (hasKeywordForm(value)) return Option.none();
   // 3
   if (local !== undefined && state !== undefined && isPending(local, state, value)) {
     createTermDefinition(env, active, local, value, state);
@@ -745,7 +787,7 @@ export const expandIri = (
   if (Option.isSome(def)) {
     const iri = def.value.iri;
     // 4
-    if (iri !== null && isKeyword(iri)) return iri;
+    if (Option.exists(iri, isKeyword)) return iri;
     // 5
     if (vocab) return iri;
   }
@@ -754,19 +796,20 @@ export const expandIri = (
   if (colon !== -1) {
     const prefix = value.slice(0, colon);
     const suffix = value.slice(colon + 1);
-    if (prefix === '_' || suffix.startsWith('//')) return value;
+    if (prefix === '_' || suffix.startsWith('//')) return Option.some(value);
     if (local !== undefined && state !== undefined && isPending(local, state, prefix)) {
       createTermDefinition(env, active, local, prefix, state);
     }
     const prefixDef = termOf(active, prefix);
-    if (Option.isSome(prefixDef) && prefixDef.value.iri !== null && prefixDef.value.prefix) {
-      return prefixDef.value.iri + suffix;
+    if (Option.isSome(prefixDef) && prefixDef.value.prefix) {
+      const prefixIri = prefixDef.value.iri;
+      if (Option.isSome(prefixIri)) return Option.some(prefixIri.value + suffix);
     }
-    if (isAbsoluteIri(value)) return value;
+    if (isAbsoluteIri(value)) return Option.some(value);
   }
   // 7
-  if (vocab && active.vocab !== undefined) return active.vocab + value;
+  if (vocab && active.vocab !== undefined) return Option.some(active.vocab + value);
   // 8
-  if (documentRelative) return resolveIri(value, active.base);
-  return value;
+  if (documentRelative) return Option.some(resolveIri(value, active.base));
+  return Option.some(value);
 };

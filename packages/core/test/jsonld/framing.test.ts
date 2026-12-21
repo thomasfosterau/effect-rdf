@@ -12,6 +12,7 @@ import {
   SUITES,
   jsonLdEqual,
   makeLoader,
+  optionValue,
   parseJsonText,
   toJsonText,
 } from './support.ts';
@@ -42,7 +43,7 @@ async function evaluate(test: TestEntry): Promise<{ ok: boolean; detail: string 
   const options: Record<string, Json> = {};
   options['documentLoader'] = makeLoader(BASE, DIR, { url: BASE + test.input, options: option });
   ['base', 'processingMode', 'omitGraph', 'ordered', 'compactArrays'].forEach((key) => {
-    if (key in option) options[key] = option[key];
+    if (key in option) options[key] = optionValue(key, option[key]);
   });
   const exit = await Effect.runPromiseExit(
     JsonLd.frame(BASE + test.input, BASE + test.frame, options),

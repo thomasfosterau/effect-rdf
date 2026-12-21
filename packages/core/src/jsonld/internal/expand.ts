@@ -10,8 +10,11 @@ import * as Record from 'effect/Record';
 import {
   type ActiveContext,
   applyTypeScopedContexts,
+  baseUrlOf,
+  directionOf,
   type Env,
   expandIri,
+  languageOf,
   processContext,
   scopedTermOf,
   termOf,
@@ -59,7 +62,7 @@ export const expandElement = (
   active: ActiveContext,
   activeProperty: ActiveProperty,
   element: Json,
-  baseUrl: string | null,
+  baseUrl: Option.Option<string>,
   options: ExpandOptions,
   fromMap = false,
 ): Json => {
@@ -77,7 +80,7 @@ export const expandElement = (
     if (Option.isNone(activeProperty) || activeProperty.value === '@graph') return null;
     if (Option.isSome(propertyScoped)) {
       const def = propertyScoped.value;
-      active = processContext(env, active, def.context, def.baseUrl ?? null);
+      active = processContext(env, active, def.context, baseUrlOf(def));
     }
     return expandValue(env, active, activeProperty.value, element);
   }
@@ -101,14 +104,14 @@ export const expandElement = (
     const keys = Record.keys(element);
     const keep = keys.some((key) => {
       const exp = expandIri(env, active, key, true);
-      return exp === '@value' || (keys.length === 1 && exp === '@id');
+      return Option.contains(exp, '@value') || (keys.length === 1 && Option.contains(exp, '@id'));
     });
     if (!keep) active = active.previous;
   }
   // 8
   if (Option.isSome(propertyScoped)) {
     const def = propertyScoped.value;
-    active = processContext(env, active, def.context, def.baseUrl ?? null, [], true);
+    active = processContext(env, active, def.context, baseUrlOf(def), [], true);
   }
   // 9
   if ('@context' in element) {
@@ -119,7 +122,7 @@ export const expandElement = (
   // 11
   const keys = Arr.sort(Record.keys(element), compareStrings);
   keys.forEach((key) => {
-    if (expandIri(env, active, key, true) !== '@type') return;
+    if (!Option.contains(expandIri(env, active, key, true), '@type')) return;
     const values = asArray(element[key]);
     active = applyTypeScopedContexts(
       env,
@@ -129,9 +132,10 @@ export const expandElement = (
     );
   });
   // 12
-  const typeKey = keys.find((key) => expandIri(env, active, key, true) === '@type');
+  const typeKey = keys.find((key) => Option.contains(expandIri(env, active, key, true), '@type'));
   const lastType = typeKey === undefined ? undefined : asArray(element[typeKey]).at(-1);
-  const inputIsJson = isString(lastType) && expandIri(env, active, lastType, true) === '@json';
+  const inputIsJson =
+    isString(lastType) && Option.contains(expandIri(env, active, lastType, true), '@json');
   // 13, 14
   const result: JsonObject = {};
   expandObject(
@@ -228,10 +232,10 @@ const expandKeyword = Match.fn(
 ).pipe(
   Match.withReturnType<Json>(),
   Match.when('@id', (_p, _ep, _key, value, kw) => {
-    if (isString(value)) return expandIri(kw.env, kw.active, value, false, true);
+    if (isString(value)) return Option.getOrNull(expandIri(kw.env, kw.active, value, false, true));
     if (kw.options.frameExpansion && isEmptyObject(value)) return [value];
     if (kw.options.frameExpansion && Array.isArray(value) && value.every(isString)) {
-      return value.map((v) => expandIri(kw.env, kw.active, v, false, true));
+      return value.map((v) => Option.getOrNull(expandIri(kw.env, kw.active, v, false, true)));
     }
     return fail('invalid @id value', stringifyJson(value));
   }),
@@ -246,12 +250,16 @@ const expandKeyword = Match.fn(
       Record.keys(value).length === 1
     ) {
       expandedValue = {
-        '@default': expandIri(kw.env, kw.typeScoped, value['@default'], true, true),
+        '@default': isString(value['@default'])
+          ? Option.getOrNull(expandIri(kw.env, kw.typeScoped, value['@default'], true, true))
+          : value['@default'],
       };
     } else if (isString(value)) {
-      expandedValue = expandIri(kw.env, kw.typeScoped, value, true, true);
+      expandedValue = Option.getOrNull(expandIri(kw.env, kw.typeScoped, value, true, true));
     } else if (Array.isArray(value) && value.every(isString)) {
-      expandedValue = value.map((v) => expandIri(kw.env, kw.typeScoped, v, true, true));
+      expandedValue = value.map((v) =>
+        Option.getOrNull(expandIri(kw.env, kw.typeScoped, v, true, true)),
+      );
     } else {
       fail('invalid type value', stringifyJson(value));
     }
@@ -373,7 +381,7 @@ const expandObject = (
   element: JsonObject,
   result: JsonObject,
   inputIsJson: boolean,
-  baseUrl: string | null,
+  baseUrl: Option.Option<string>,
   options: ExpandOptions,
 ): void => {
   const nests: Array<string> = [];
@@ -396,14 +404,11 @@ const expandObject = (
     // 13.1
     if (key === '@context') return;
     // 13.2
-    const expandedProperty = expandIri(env, active, key, true);
+    const expandedKey = expandIri(env, active, key, true);
     // 13.3
-    if (
-      expandedProperty === null ||
-      (!expandedProperty.includes(':') && !isKeyword(expandedProperty))
-    ) {
-      return;
-    }
+    if (Option.isNone(expandedKey)) return;
+    const expandedProperty = expandedKey.value;
+    if (!expandedProperty.includes(':') && !isKeyword(expandedProperty)) return;
     // 13.4
     if (isKeyword(expandedProperty)) {
       if (isProperty(activeProperty, '@reverse')) fail('invalid reverse property map');
@@ -436,8 +441,7 @@ const expandObject = (
       // 13.7
       const values: Array<Json> = [];
       expandedValue = values;
-      const direction =
-        Option.isSome(def) && 'direction' in def.value ? def.value.direction : active.direction;
+      const direction = directionOf(active, def);
       const langs = options.ordered
         ? Arr.sort(Record.keys(value), compareStrings)
         : Record.keys(value);
@@ -446,10 +450,13 @@ const expandObject = (
           if (item === null) return;
           if (!isString(item)) fail('invalid language map value');
           const v: JsonObject = { '@value': item, '@language': language };
-          if (language === '@none' || expandIri(env, active, language, true) === '@none') {
+          if (
+            language === '@none' ||
+            Option.contains(expandIri(env, active, language, true), '@none')
+          ) {
             delete v['@language'];
           }
-          if (direction !== null && direction !== undefined) v['@direction'] = direction;
+          if (Option.isSome(direction)) v['@direction'] = direction.value;
           values.push(v);
         }),
       );
@@ -474,11 +481,11 @@ const expandObject = (
               env,
               mapContext,
               indexDef.value.context,
-              indexDef.value.baseUrl ?? null,
+              baseUrlOf(indexDef.value),
             );
           }
         }
-        const expandedIndex = expandIri(env, active, index, true);
+        const expandedIndex = Option.getOrNull(expandIri(env, active, index, true));
         const indexValue = asArray(
           expandElement(
             env,
@@ -497,7 +504,10 @@ const expandObject = (
               : expandedItem;
           if (container.includes('@index') && indexKey !== '@index' && expandedIndex !== '@none') {
             const reExpanded = expandValue(env, active, indexKey, index);
-            const expandedIndexKey = expandIri(env, active, indexKey, true) ?? indexKey;
+            const expandedIndexKey = Option.getOrElse(
+              expandIri(env, active, indexKey, true),
+              () => indexKey,
+            );
             const existing = hasOwn(item, expandedIndexKey) ? asArray(item[expandedIndexKey]) : [];
             item[expandedIndexKey] = [reExpanded, ...existing];
             if (isValueObject(item) && Record.keys(item).length > 1) {
@@ -510,7 +520,7 @@ const expandObject = (
           ) {
             item['@index'] = index;
           } else if (container.includes('@id') && !('@id' in item) && expandedIndex !== '@none') {
-            item['@id'] = expandIri(env, active, index, false, true);
+            item['@id'] = Option.getOrNull(expandIri(env, active, index, false, true));
           } else if (container.includes('@type') && expandedIndex !== '@none') {
             item['@type'] = [expandedIndex, ...(item['@type'] ? asArray(item['@type']) : [])];
           }
@@ -555,13 +565,15 @@ const expandObject = (
   nestKeys.forEach((nestKey) =>
     asArray(element[nestKey]).forEach((nested) => {
       if (!isObject(nested)) fail('invalid @nest value');
-      if (Record.keys(nested).some((k) => expandIri(env, active, k, true) === '@value')) {
+      if (
+        Record.keys(nested).some((k) => Option.contains(expandIri(env, active, k, true), '@value'))
+      ) {
         fail('invalid @nest value');
       }
       const nestContext = Option.match(scopedTermOf(active, nestKey), {
         onNone: () => active,
         onSome: (nestDef) =>
-          processContext(env, active, nestDef.context, nestDef.baseUrl ?? null, [], true),
+          processContext(env, active, nestDef.context, baseUrlOf(nestDef), [], true),
       });
       expandObject(
         env,
@@ -589,14 +601,14 @@ export const expandValue = (
   activeProperty: string,
   value: Json,
 ): JsonObject => {
-  const def = Option.getOrNull(termOf(active, activeProperty));
-  const type = def === null ? undefined : def.type;
+  const def = termOf(active, activeProperty);
+  const type = Option.isSome(def) ? def.value.type : undefined;
   // 1, 2
   if (type === '@id' && isString(value)) {
-    return { '@id': expandIri(env, active, value, false, true) };
+    return { '@id': Option.getOrNull(expandIri(env, active, value, false, true)) };
   }
   if (type === '@vocab' && isString(value)) {
-    return { '@id': expandIri(env, active, value, true, true) };
+    return { '@id': Option.getOrNull(expandIri(env, active, value, true, true)) };
   }
   // 3
   const result: JsonObject = { '@value': value };
@@ -605,10 +617,10 @@ export const expandValue = (
     result['@type'] = type;
   } else if (isString(value)) {
     // 5
-    const language = def !== null && 'language' in def ? def.language : active.language;
-    const direction = def !== null && 'direction' in def ? def.direction : active.direction;
-    if (language !== null && language !== undefined) result['@language'] = language;
-    if (direction !== null && direction !== undefined) result['@direction'] = direction;
+    const language = languageOf(active, def);
+    const direction = directionOf(active, def);
+    if (Option.isSome(language)) result['@language'] = language.value;
+    if (Option.isSome(direction)) result['@direction'] = direction.value;
   }
   return result;
 };

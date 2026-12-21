@@ -16,6 +16,7 @@ import {
   SUITES,
   jsonLdEqual,
   makeLoader,
+  optionValue,
   parseJsonText,
   parseNQuads,
   toJsonText,
@@ -105,7 +106,7 @@ async function evaluate(
   const options: globalThis.Record<string, Json> = {};
   options['documentLoader'] = makeLoader(BASE, DIR, { url: BASE + test.input, options: option });
   OPTION_KEYS.forEach((key) => {
-    if (key in option) options[key] = option[key];
+    if (key in option) options[key] = optionValue(key, option[key]);
   });
   if ('expandContext' in option) options['expandContext'] = BASE + option['expandContext'];
   const exit = await Effect.runPromiseExit(run(test, options));

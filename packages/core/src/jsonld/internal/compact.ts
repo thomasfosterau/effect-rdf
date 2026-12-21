@@ -10,6 +10,9 @@ import * as Record from 'effect/Record';
 import {
   type ActiveContext,
   applyTypeScopedContexts,
+  baseUrlOf,
+  directionOf,
+  languageOf,
   type ContainerEntry,
   type Env,
   type InverseContext,
@@ -100,7 +103,7 @@ export const compactElement = (
   }
   // 6
   if (propDef?.hasContext === true) {
-    active = processContext(env, active, propDef.context, propDef.baseUrl ?? null, [], true);
+    active = processContext(env, active, propDef.context, baseUrlOf(propDef), [], true);
   }
   // 7
   if ('@value' in element || '@id' in element) {
@@ -423,7 +426,10 @@ const indexPropertyEntry = (scope: Scope, indexKey: string, compactedItem: Json)
   const containerKey =
     isObject(compactedItem) && hasOwn(compactedItem, indexKey)
       ? indexKey
-      : aliasOf(scope, expandIri(env, active, indexKey, true) ?? indexKey);
+      : aliasOf(
+          scope,
+          Option.getOrElse(expandIri(env, active, indexKey, true), () => indexKey),
+        );
   const values = isObject(compactedItem) ? asArray(compactedItem[containerKey] ?? []) : [];
   const key = Arr.isReadonlyArrayNonEmpty(values) && isString(values[0]) ? values[0] : undefined;
   if (key !== undefined) {
@@ -456,7 +462,7 @@ const typeMapEntry = (
   const onlyId =
     remaining.length === 1 &&
     only !== undefined &&
-    expandIri(env, active, only, true) === '@id' &&
+    Option.contains(expandIri(env, active, only, true), '@id') &&
     '@id' in expandedItem;
   return {
     key: values[0],
@@ -481,7 +487,7 @@ const nestResultFor = (
 ): JsonObject => {
   const nestTerm = definitionOf(active, itemActiveProperty)?.nest;
   if (nestTerm === undefined) return result;
-  if (nestTerm !== '@nest' && expandIri(env, active, nestTerm, true) !== '@nest') {
+  if (nestTerm !== '@nest' && !Option.contains(expandIri(env, active, nestTerm, true), '@nest')) {
     fail('invalid @nest value');
   }
   void options;
@@ -528,8 +534,8 @@ export const inverseContext = (active: ActiveContext): InverseContext => {
   const result: InverseContext = new Map();
   const defaultLanguage = active.language !== undefined ? active.language.toLowerCase() : '@none';
   Arr.sort(active.terms, shortestTermFirst).forEach(([term, def]) => {
-    const iri = def.iri;
-    if (iri === null) return;
+    if (Option.isNone(def.iri)) return;
+    const iri = def.iri.value;
     const container = Arr.isReadonlyArrayEmpty(def.container)
       ? '@none'
       : Arr.sort(def.container, Order.String).join('');
@@ -549,23 +555,31 @@ export const inverseContext = (active: ActiveContext): InverseContext => {
       typeMap['@any'] ??= term;
     } else if (def.type !== undefined) {
       typeMap[def.type] ??= term;
-    } else if ('language' in def && 'direction' in def) {
+    } else if (def.language !== undefined && def.direction !== undefined) {
+      const language = def.language;
+      const direction = def.direction;
       let langDir: string;
-      if (def.language != null && def.direction != null) {
-        langDir = `${def.language}_${def.direction}`.toLowerCase();
-      } else if (def.language != null) {
-        langDir = def.language.toLowerCase();
-      } else if (def.direction != null) {
-        langDir = `_${def.direction}`;
+      if (Option.isSome(language) && Option.isSome(direction)) {
+        langDir = `${language.value}_${direction.value}`.toLowerCase();
+      } else if (Option.isSome(language)) {
+        langDir = language.value.toLowerCase();
+      } else if (Option.isSome(direction)) {
+        langDir = `_${direction.value}`;
       } else {
         langDir = '@null';
       }
       languageMap[langDir] ??= term;
-    } else if ('language' in def) {
-      const language = def.language == null ? '@null' : def.language.toLowerCase();
+    } else if (def.language !== undefined) {
+      const language = Option.match(def.language, {
+        onNone: () => '@null',
+        onSome: (l) => l.toLowerCase(),
+      });
       languageMap[language] ??= term;
-    } else if ('direction' in def) {
-      const direction = def.direction == null ? '@none' : `_${def.direction}`;
+    } else if (def.direction !== undefined) {
+      const direction = Option.match(def.direction, {
+        onNone: () => '@none',
+        onSome: (d) => `_${d}`,
+      });
       languageMap[direction] ??= term;
     } else if (active.direction !== undefined) {
       const langDir =
@@ -734,7 +748,12 @@ export const compactIri = (
       '@id' in value
     ) {
       const compactedId = compactIri(env, active, value['@id'], null, true, false, options);
-      if (definitionOf(active, compactedId)?.iri === value['@id']) {
+      const compactedDef = definitionOf(active, compactedId);
+      if (
+        compactedDef !== undefined &&
+        isString(value['@id']) &&
+        Option.contains(compactedDef.iri, value['@id'])
+      ) {
         preferredValues.push('@vocab', '@id', '@none');
       } else {
         preferredValues.push('@id', '@vocab', '@none');
@@ -758,15 +777,14 @@ export const compactIri = (
   // 6, 7
   let compactIriResult = Option.none<string>();
   active.terms.forEach((def, term) => {
-    const prefixIri = def.iri;
-    if (prefixIri === null || prefixIri === iri || !iri.startsWith(prefixIri) || !def.prefix) {
-      return;
-    }
+    if (Option.isNone(def.iri)) return;
+    const prefixIri = def.iri.value;
+    if (prefixIri === iri || !iri.startsWith(prefixIri) || !def.prefix) return;
     const candidate = `${term}:${iri.slice(prefixIri.length)}`;
     const candidateDef = definitionOf(active, candidate);
     if (
       isBetterCompactIri(candidate, compactIriResult) &&
-      (candidateDef === undefined || (candidateDef.iri === iri && value === null))
+      (candidateDef === undefined || (Option.contains(candidateDef.iri, iri) && value === null))
     ) {
       compactIriResult = Option.some(candidate);
     }
@@ -805,8 +823,8 @@ export const compactValue = (
   const def = activeDefinition(active, activeProperty);
   const container = def?.container ?? [];
   const typeMapping = def?.type;
-  const language = def !== undefined && 'language' in def ? def.language : active.language;
-  const direction = def !== undefined && 'direction' in def ? def.direction : active.direction;
+  const language = languageOf(active, Option.fromUndefinedOr(def));
+  const direction = directionOf(active, Option.fromUndefinedOr(def));
   const keys = Record.keys(value);
   // 6
   if ('@id' in value) {
@@ -831,10 +849,15 @@ export const compactValue = (
     } else {
       const langMatch =
         '@language' in value
-          ? language != null && String(value['@language']).toLowerCase() === language.toLowerCase()
-          : language == null;
+          ? Option.exists(
+              language,
+              (l) => String(value['@language']).toLowerCase() === l.toLowerCase(),
+            )
+          : Option.isNone(language);
       const dirMatch =
-        '@direction' in value ? value['@direction'] === direction : direction == null;
+        '@direction' in value
+          ? Option.exists(direction, (d) => value['@direction'] === d)
+          : Option.isNone(direction);
       if (langMatch && dirMatch) return value['@value'];
     }
   }

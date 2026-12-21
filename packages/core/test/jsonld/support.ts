@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import * as Term from '@thomasfosterau/effect-rdf/Term';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
+import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as DocumentLoader from '../../src/jsonld/DocumentLoader.ts';
@@ -137,6 +138,12 @@ export const jsonLdEqual = (a: Json, b: Json, key?: string): boolean => {
 // Document loader backed by the test-suite files
 // -----------------------------------------------------------------------------
 
+/** A manifest option as the API takes it: `base` is an `Option` (`null`: no base IRI). */
+export const optionValue = (key: string, value: Json): Json =>
+  key === 'base' && (value === null || Predicate.isString(value))
+    ? Option.fromNullOr(value)
+    : value;
+
 export interface RemoteOptions {
   readonly contentType?: string;
   readonly httpLink?: string | ReadonlyArray<string>;
@@ -175,7 +182,7 @@ export const makeLoader = (
         url: finalUrl + fragment,
         status: 200,
         contentType: o.contentType ?? contentTypeFor(file),
-        link: o.httpLink,
+        ...(o.httpLink !== undefined && { link: o.httpLink }),
         body: fs.readFileSync(file, 'utf8'),
       });
     }),
