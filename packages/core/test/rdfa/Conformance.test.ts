@@ -27,12 +27,12 @@ const TestCase = Schema.Struct({
   isExpected: Schema.Boolean,
   hostLanguages: Schema.Array(Schema.String),
   versions: Schema.Array(Schema.String),
+  queryParam: Schema.optionalKey(Schema.String),
 });
 const Manifest = Schema.fromJsonString(Schema.Struct({ '@graph': Schema.Array(TestCase) }));
 
 /** Tests deliberately not run, with the reason (by version and number). */
 const HEAD_ATTRIBUTES = "effect-xml's HTML parser drops the attributes of a <head> start tag";
-const PROCESSOR_GRAPH = 'needs the processor graph (rdfagraph=processor), which is not produced';
 const VOCABULARY_EXPANSION =
   'needs vocabulary expansion (vocab_expansion=true), which fetches the vocabulary';
 const XML_LITERAL_FORM =
@@ -46,15 +46,12 @@ const skipList: ReadonlyArray<readonly [string, string]> = [
   ['rdfa1.1/html5/0265', HEAD_ATTRIBUTES],
   ['rdfa1.1/html5/0271', HEAD_ATTRIBUTES],
   ['rdfa1.1/xhtml5/0198', XML_LITERAL_FORM],
-  ['rdfa1.1-lite/0238', PROCESSOR_GRAPH],
-  ['rdfa1.1-lite/0239', PROCESSOR_GRAPH],
-  ['rdfa1.1-lite/0313', PROCESSOR_GRAPH],
   ['rdfa1.1-lite/0240', VOCABULARY_EXPANSION],
   ['rdfa1.1-lite/0241', VOCABULARY_EXPANSION],
   ['rdfa1.1-lite/0242', VOCABULARY_EXPANSION],
 ];
 
-const versions = ['rdfa1.1', 'rdfa1.1-lite'];
+const versions = ['rdfa1.1', 'rdfa1.1-lite', 'rdfa1.1-proc'];
 /** Host languages, with their input file extension and parser. */
 const hosts = [
   { host: 'html5', extension: 'html', parse: Rdfa.parse },
@@ -93,6 +90,7 @@ describe.skipIf(!exists)('RDFa test suite', () => {
       const query = fs.readFileSync(path.join(dir, `${test.num}.sparql`), 'utf8');
       const { dataset } = yield* parse(input, {
         baseIri: `${BASE}${version}/${host}/${test.num}.${extension}`,
+        ...(test.queryParam === 'rdfagraph=processor' && { rdfaGraph: 'processor' }),
       });
       const engine = Engine.make(yield* Store.makeMemory(dataset));
       const result = yield* engine.query(query);

@@ -65,10 +65,17 @@ interface Context {
   readonly lists: ListMapping;
 }
 
-/** Declared prefixes, for the parse result. */
+/** A processor graph message (RDFa Core, section 7.6.1): its `rdfa:` class and description. */
+export interface Message {
+  readonly kind: 'UnresolvedTerm' | 'UnresolvedCURIE' | 'PrefixRedefinition';
+  readonly description: string;
+}
+
+/** The statements, declared prefixes and processor messages, for the parse result. */
 export interface Output {
   readonly triples: ReadonlyArray<Statement>;
   readonly prefixes: Readonly<Record<string, string>>;
+  readonly messages: ReadonlyArray<Message>;
 }
 
 const TERM = /^[A-Za-z_][\w.\-/]*$/u;
@@ -178,6 +185,7 @@ const get = (step: Step, name: string): string =>
 class Processor {
   readonly triples: Array<Statement> = [];
   readonly declared: Record<string, string> = {};
+  readonly messages: Array<Message> = [];
   private readonly labels = new Map<string, Term.BlankNode>();
   private fresh = 0;
 
@@ -235,7 +243,10 @@ class Processor {
   /** `@about` and `@resource`: a safe CURIE, a CURIE or a relative IRI. */
   safeCurieOrCurieOrIri(value: string, context: Context): Option.Option<Resource> {
     if (value.startsWith('[') && value.endsWith(']')) {
-      return this.curie(value.slice(1, -1), context);
+      const curie = this.curie(value.slice(1, -1), context);
+      if (Option.isNone(curie))
+        this.messages.push({ kind: 'UnresolvedCURIE', description: `Unresolved CURIE: ${value}` });
+      return curie;
     }
     return Option.orElse(this.curie(value, context), () =>
       Option.some(Term.namedNode(Iri.resolve(value, context.base))),
@@ -244,16 +255,23 @@ class Processor {
 
   /** `@typeof`, `@rel`, `@rev`, `@property`, `@datatype`: a term, a CURIE or an absolute IRI. */
   termOrCurieOrAbsoluteIri(value: string, context: Context): Option.Option<Resource> {
-    if (TERM.test(value) && !value.includes(':')) {
-      return Option.match(context.vocabulary, {
-        onSome: (vocabulary) => Option.some(Term.namedNode(vocabulary + value)),
-        onNone: () =>
-          Option.map(lookupIgnoringCase(context.terms, value), (iri) => Term.namedNode(iri)),
-      });
-    }
-    return Option.orElse(this.curie(value, context), () =>
-      Iri.isAbsolute(value) ? Option.some(Term.namedNode(value)) : Option.none(),
-    );
+    const isTerm = TERM.test(value) && !value.includes(':');
+    const resolved = isTerm
+      ? Option.match(context.vocabulary, {
+          onSome: (vocabulary) => Option.some<Resource>(Term.namedNode(vocabulary + value)),
+          onNone: () =>
+            Option.map(lookupIgnoringCase(context.terms, value), (iri) => Term.namedNode(iri)),
+        })
+      : Option.orElse(this.curie(value, context), () =>
+          Iri.isAbsolute(value) ? Option.some(Term.namedNode(value)) : Option.none(),
+        );
+    if (Option.isNone(resolved))
+      this.messages.push(
+        isTerm
+          ? { kind: 'UnresolvedTerm', description: `Unresolved term: ${value}` }
+          : { kind: 'UnresolvedCURIE', description: `Unresolved CURIE: ${value}` },
+      );
+    return resolved;
   }
 
   /** The resources a space-separated attribute value lists. */
@@ -277,7 +295,15 @@ class Processor {
       ...prefixDeclarations(Option.getOrElse(attributeOf(element, 'prefix'), () => '')),
     ];
     if (Arr.isReadonlyArrayEmpty(found)) return inherited;
-    for (const [prefix, iri] of found) this.declared[prefix] = iri;
+    for (const [prefix, iri] of found) {
+      this.declared[prefix] = iri;
+      const previous = R.get(inherited, prefix);
+      if (Option.isSome(previous) && previous.value !== iri)
+        this.messages.push({
+          kind: 'PrefixRedefinition',
+          description: `Prefix ${prefix} redefined from <${previous.value}> to <${iri}>`,
+        });
+    }
     return { ...inherited, ...R.fromEntries(found) };
   }
 
@@ -777,5 +803,9 @@ export const process = (
     true,
     0,
   );
-  return { triples: copyProperties(processor.triples), prefixes: processor.declared };
+  return {
+    triples: copyProperties(processor.triples),
+    prefixes: processor.declared,
+    messages: processor.messages,
+  };
 };

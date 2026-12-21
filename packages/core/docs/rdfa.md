@@ -68,8 +68,28 @@ const { dataset } = Effect.runSync(
 A prefix bound to a relative IRI is resolved against `baseIri`, the document's own address, never
 against `<base>` or `xml:base`.
 
-Not yet: the processor graph (warnings and errors as RDF) and vocabulary expansion (which fetches the
-vocabulary named by `vocab`).
+## The processor graph
+
+`rdfaGraph` picks the graphs a read returns, as RDFa's `rdfagraph` parameter does: `'output'` (the
+document's statements, the default), `'processor'` (the processor graph alone) or `'both'`.
+
+```ts
+const { dataset } = Effect.runSync(
+  Rdfa.parse('<p property="undefinedTerm">x</p>', {
+    baseIri: 'https://example.org/',
+    rdfaGraph: 'processor',
+  }),
+);
+// _:p0 a rdfa:Warning, rdfa:UnresolvedTerm ; dcterms:description "Unresolved term: undefinedTerm" .
+```
+
+Each message is a blank node typed with its level (`rdfa:Warning` or `rdfa:Error`) and its class:
+`rdfa:UnresolvedTerm`, `rdfa:UnresolvedCURIE` or `rdfa:PrefixRedefinition` (a `prefix` or
+`xmlns:` declaration that rebinds a prefix in scope, the initial context's included). With the
+processor graph, a document that fails to parse returns an `rdfa:DocumentError` instead of failing.
+Messages carry no `dcterms:date` or `rdfa:context`, so a read stays deterministic.
+
+Not yet: vocabulary expansion (which fetches the vocabulary named by `vocab`).
 
 ## Limits
 
