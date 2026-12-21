@@ -250,7 +250,7 @@ export interface PngOptions {
    * The most bytes a compressed `iTXt` chunk may inflate to; past it the
    * read fails. Defaults to `DEFAULT_MAX_XMP_BYTES`.
    */
-  readonly maxXmpBytes?: number | undefined;
+  readonly maxXmpBytes?: number;
 }
 
 const concatChunks = (chunks: ReadonlyArray<Uint8Array>, total: number): Uint8Array => {

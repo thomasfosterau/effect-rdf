@@ -39,7 +39,7 @@ export type Mode = 'standard' | 'minimal';
  */
 export interface Options {
   /** The conversion mode (default `standard`). */
-  readonly mode?: Mode | undefined;
+  readonly mode?: Mode;
 }
 
 /** The JSON value of a cell value (Interpreting datatypes). */

@@ -12,7 +12,7 @@ import * as RdfXml from '../../rdfxml/RdfXml.ts';
 import * as Xml from '../../rdfxml/Xml.ts';
 import { RDF } from '../Namespaces.ts';
 
-const isRdf = (el: Xml.Element) => el.namespace === RDF && el.localName === 'RDF';
+const isRdf = (el: Xml.Element) => Option.contains(el.namespace, RDF) && el.localName === 'RDF';
 
 const children = (el: Xml.Element): ReadonlyArray<Xml.Element> =>
   el.children.filter((c): c is Xml.Element => Predicate.isTagged(c, 'Element'));

@@ -121,12 +121,12 @@ export const layerSources = (
  */
 export interface Options extends Table.Options {
   /** User-supplied (overriding) metadata: its URL and text. */
-  readonly metadata?: { readonly url: string; readonly text: string } | undefined;
+  readonly metadata?: { readonly url: string; readonly text: string };
   /**
    * Look for metadata through the `Link` header, `/.well-known/csvm` and the
    * default locations (default `true`).
    */
-  readonly locate?: boolean | undefined;
+  readonly locate?: boolean;
 }
 
 /**

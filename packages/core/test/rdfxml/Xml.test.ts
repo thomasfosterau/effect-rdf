@@ -50,21 +50,21 @@ describe('Xml.parse', () => {
   <plain/>
 </a:root>`,
       );
-      expect(doc.version).toBe('1.0');
-      expect(doc.encoding).toBe('UTF-8');
+      expect(doc.version).toEqual(Option.some('1.0'));
+      expect(doc.encoding).toEqual(Option.some('UTF-8'));
       const root = doc.root;
       expect(root.localName).toBe('root');
-      expect(root.namespace).toBe('urn:a');
+      expect(root.namespace).toEqual(Option.some('urn:a'));
       expect(root.attributes.map((a) => [a.namespace, a.localName, a.value])).toEqual([
-        ['urn:a', 'x', '1'],
-        [undefined, 'y', '2'],
+        [Option.some('urn:a'), 'x', '1'],
+        [Option.none(), 'y', '2'],
       ]);
       const [child, other, plain] = elements(root);
-      expect(child?.namespace).toBe('urn:default');
-      expect(other?.namespace).toBe('urn:b');
+      expect(child?.namespace).toEqual(Option.some('urn:default'));
+      expect(other?.namespace).toEqual(Option.some('urn:b'));
       expect(other?.children).toMatchObject([{ _tag: 'Text', value: 'text' }]);
       expect(other === undefined ? false : HashMap.has(other.inScopeNamespaces, '')).toBe(false);
-      expect(plain?.namespace).toBe('urn:default');
+      expect(plain?.namespace).toEqual(Option.some('urn:default'));
     }),
   );
 
@@ -109,16 +109,17 @@ describe('Xml.parse', () => {
   <!ATTLIST r kind CDATA "default" tok NMTOKEN #IMPLIED>
 ]>
 <r tok="  a  " a="&greeting;">&greeting;! &markup; &amp2;</r>`);
-    expect(doc.doctype?.name).toBe('r');
-    expect(
-      Option.getOrUndefined(HashMap.get(doc.doctype?.entities ?? HashMap.empty(), 'name')),
-    ).toBe('World');
+    const doctype = Option.getOrUndefined(doc.doctype);
+    expect(doctype?.name).toBe('r');
+    expect(Option.getOrUndefined(HashMap.get(doctype?.entities ?? HashMap.empty(), 'name'))).toBe(
+      'World',
+    );
     const attrs = Record.fromEntries(doc.root.attributes.map((a) => [a.localName, a.value]));
     expect(attrs).toEqual({ tok: 'a', a: 'Hello World', kind: 'default' });
     expect(doc.root.attributes.find((a) => a.localName === 'kind')?.defaulted).toBe(true);
     expect(doc.root.children).toMatchObject([
       { _tag: 'Text', value: 'Hello World! ' },
-      { _tag: 'Element', localName: 'b', namespace: 'urn:b' },
+      { _tag: 'Element', localName: 'b', namespace: Option.some('urn:b') },
       { _tag: 'Text', value: ' &' },
     ]);
   });
@@ -225,7 +226,7 @@ describe('Xml.parse', () => {
 
   it('drops a leading byte order mark', () => {
     const doc = parseOk('﻿<?xml version="1.0"?><a/>');
-    expect(doc.version).toBe('1.0');
+    expect(doc.version).toEqual(Option.some('1.0'));
     expect(doc.root.position).toEqual({ offset: 21, line: 1, column: 22 });
   });
 
@@ -234,7 +235,9 @@ describe('Xml.parse', () => {
       '<?xml version="1.0"?>\n<!-- c -->\n<?pi x?>\n<!DOCTYPE a [<!ENTITY e "x&#65;y"><!ENTITY % p "q"><!ENTITY s SYSTEM "s.xml"><!ENTITY e "ignored">]><a>&e;</a>',
     );
     expect(doc.root.children).toMatchObject([{ _tag: 'Text', value: 'xAy' }]);
-    expect([...(doc.doctype?.entities ?? [])]).toEqual([['e', 'xAy']]);
+    expect([...Option.match(doc.doctype, { onNone: () => [], onSome: (d) => d.entities })]).toEqual(
+      [['e', 'xAy']],
+    );
     expect(doc.prolog.map((n) => n._tag)).toEqual(['Comment', 'ProcessingInstruction']);
   });
 

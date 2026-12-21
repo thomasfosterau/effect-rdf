@@ -83,7 +83,7 @@ export interface Attribute {
   readonly prefix: string;
   readonly localName: string;
   /** The namespace name; unprefixed attributes have no namespace. */
-  readonly namespace: string | undefined;
+  readonly namespace: Option.Option<string>;
   readonly value: string;
   /** Whether the attribute was supplied by an `<!ATTLIST>` default. */
   readonly defaulted: boolean;
@@ -116,8 +116,8 @@ export interface Element {
   /** The prefix, or `""` for unprefixed elements. */
   readonly prefix: string;
   readonly localName: string;
-  /** The namespace name, or `undefined` when the element is in no namespace. */
-  readonly namespace: string | undefined;
+  /** The namespace name, or none when the element is in no namespace. */
+  readonly namespace: Option.Option<string>;
   readonly attributes: ReadonlyArray<Attribute>;
   readonly namespaceDeclarations: ReadonlyArray<NamespaceDeclaration>;
   /**
@@ -180,8 +180,8 @@ export type Node = Element | Text | Comment | ProcessingInstruction;
  */
 export interface DocumentType {
   readonly name: string;
-  readonly publicId: string | undefined;
-  readonly systemId: string | undefined;
+  readonly publicId: Option.Option<string>;
+  readonly systemId: Option.Option<string>;
   /** Internal general entities (name → replacement text). */
   readonly entities: HashMap.HashMap<string, string>;
 }
@@ -194,10 +194,10 @@ export interface DocumentType {
  */
 export interface Document {
   readonly _tag: 'Document';
-  readonly version: string | undefined;
-  readonly encoding: string | undefined;
-  readonly standalone: boolean | undefined;
-  readonly doctype: DocumentType | undefined;
+  readonly version: Option.Option<string>;
+  readonly encoding: Option.Option<string>;
+  readonly standalone: Option.Option<boolean>;
+  readonly doctype: Option.Option<DocumentType>;
   /** Comments and processing instructions before the root element. */
   readonly prolog: ReadonlyArray<Comment | ProcessingInstruction>;
   readonly root: Element;
@@ -373,8 +373,10 @@ const byPrefix = Order.make<readonly [string, string]>((a, b) => compareStrings(
 
 const byExpandedName = Order.make<Attribute>(
   (a, b) =>
-    compareStrings(a.namespace ?? '', b.namespace ?? '') ||
-    compareStrings(a.localName, b.localName),
+    compareStrings(
+      Option.getOrElse(a.namespace, () => ''),
+      Option.getOrElse(b.namespace, () => ''),
+    ) || compareStrings(a.localName, b.localName),
 );
 
 /** The prefixes an element visibly utilises: its own, and those of its prefixed attributes. */

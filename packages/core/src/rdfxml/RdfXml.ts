@@ -71,7 +71,7 @@ export interface ParseOptions extends Serialization.ParseOptions {
    * (base direction and triple terms) are only enabled when a version other
    * than `"1.0"`/`"1.1"` is in scope. Defaults to none.
    */
-  readonly version?: string | undefined;
+  readonly version?: string;
 }
 
 const rdf = (local: string) => RDF + local;
@@ -227,7 +227,7 @@ const propertyAttribute = (a: Attr, parser: RdfXmlParser, attrs: PropertyAttribu
 };
 
 const isRdfRoot = (root: Xml.Element): boolean =>
-  root.namespace === RDF && root.localName === 'RDF';
+  Option.contains(root.namespace, RDF) && root.localName === 'RDF';
 
 class RdfXmlParser {
   sink: Array<Term.Triple> = [];
@@ -338,7 +338,7 @@ class RdfXmlParser {
     let version = parent.version;
     let dir = Option.none<Xml.Attribute>();
     el.attributes.forEach((a) => {
-      if (a.namespace === Xml.XML_NAMESPACE) {
+      if (Option.contains(a.namespace, Xml.XML_NAMESPACE)) {
         if (a.localName === 'base') base = Option.some(resolveIn(a.value, base));
         else if (a.localName === 'lang') {
           if (a.value !== '' && !isLangTag(a.value)) {
@@ -346,9 +346,12 @@ class RdfXmlParser {
           }
           language = a.value;
         }
-      } else if (a.namespace === ITS && a.localName === 'dir') {
+      } else if (Option.contains(a.namespace, ITS) && a.localName === 'dir') {
         dir = Option.some(a);
-      } else if ((a.namespace === RDF || a.namespace === undefined) && a.localName === 'version') {
+      } else if (
+        (Option.contains(a.namespace, RDF) || Option.isNone(a.namespace)) &&
+        a.localName === 'version'
+      ) {
         version = Option.some(a.value);
       }
     });
@@ -367,9 +370,9 @@ class RdfXmlParser {
   attributes(el: Xml.Element): Array<Attr> {
     const out: Array<Attr> = [];
     el.attributes.forEach((a) => {
-      if (a.namespace === Xml.XML_NAMESPACE) return;
+      if (Option.contains(a.namespace, Xml.XML_NAMESPACE)) return;
       if (a.prefix.toLowerCase().startsWith('xml')) return;
-      if (a.namespace === undefined) {
+      if (Option.isNone(a.namespace)) {
         if (a.localName.toLowerCase().startsWith('xml')) return;
         if (!MutableHashSet.has(UNQUALIFIED_RDF_ATTRIBUTES, a.localName)) {
           this.fail(`Unqualified attribute "${a.localName}" is not allowed`, a);
@@ -377,17 +380,22 @@ class RdfXmlParser {
         out.push({ iri: this.qualified(RDF, a.localName), value: a.value, attribute: a });
         return;
       }
-      if (a.namespace === ITS && (a.localName === 'dir' || a.localName === 'version')) return;
-      out.push({ iri: this.qualified(a.namespace, a.localName), value: a.value, attribute: a });
+      if (Option.contains(a.namespace, ITS) && (a.localName === 'dir' || a.localName === 'version'))
+        return;
+      out.push({
+        iri: this.qualified(a.namespace.value, a.localName),
+        value: a.value,
+        attribute: a,
+      });
     });
     return out;
   }
 
   elementIri(el: Xml.Element): string {
-    if (el.namespace === undefined) {
-      this.fail(`Element "${el.name}" is not in a namespace`, el);
+    if (Option.isNone(el.namespace)) {
+      return this.fail(`Element "${el.name}" is not in a namespace`, el);
     }
-    return this.qualified(el.namespace, el.localName);
+    return this.qualified(el.namespace.value, el.localName);
   }
 
   document(doc: Xml.Document, base: Option.Option<string>): void {
@@ -785,7 +793,7 @@ const toQuadsResult = (
 ): QuadsResult => {
   const graph = options?.graph ?? Term.defaultGraph;
   const xmlBase = doc.root.attributes.find(
-    (a) => a.namespace === Xml.XML_NAMESPACE && a.localName === 'base',
+    (a) => Option.contains(a.namespace, Xml.XML_NAMESPACE) && a.localName === 'base',
   );
   const baseIri =
     xmlBase === undefined
@@ -903,19 +911,19 @@ export const parser: Serialization.Parser<ParseOptions> = Serialization.makePars
  */
 export interface SerializeOptions extends Serialization.SerializeOptions {
   /** The indentation unit. Defaults to two spaces. */
-  readonly indent?: string | undefined;
+  readonly indent?: string;
   /**
    * Whether to nest blank nodes that are the object of exactly one triple
    * inside the referencing property element. Defaults to `true`.
    */
-  readonly nestBlankNodes?: boolean | undefined;
+  readonly nestBlankNodes?: boolean;
   /**
    * Whether to use typed node elements (`<ex:Person>`) for an `rdf:type`
    * of each node. Defaults to `true`.
    */
-  readonly typedNodes?: boolean | undefined;
+  readonly typedNodes?: boolean;
   /** Whether to write the `<?xml …?>` declaration. Defaults to `true`. */
-  readonly xmlDeclaration?: boolean | undefined;
+  readonly xmlDeclaration?: boolean;
 }
 
 class SerializeFailure {

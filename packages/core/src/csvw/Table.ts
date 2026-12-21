@@ -461,7 +461,7 @@ export interface Options {
    * invalid cells are errors rather than warnings, and primary and foreign
    * keys are checked.
    */
-  readonly validate?: boolean | undefined;
+  readonly validate?: boolean;
 }
 
 /**

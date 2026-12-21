@@ -413,7 +413,7 @@ const attribute = (e: XmlParser.Element, local: string, ns?: string): Option.Opt
   Option.map(
     Arr.findFirst(
       e.attributes,
-      (a) => a.localName === local && (ns === undefined || a.namespace === ns),
+      (a) => a.localName === local && (ns === undefined || Option.contains(a.namespace, ns)),
     ),
     (a) => a.value,
   );
