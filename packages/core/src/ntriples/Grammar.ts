@@ -294,7 +294,7 @@ export const langTag: Parser.Parser<string> = Parser.preceded(Token.literal('@')
  */
 export interface LangDir {
   readonly language: string;
-  readonly direction: 'ltr' | 'rtl' | undefined;
+  readonly direction: Option.Option<'ltr' | 'rtl'>;
 }
 
 /**
@@ -309,9 +309,4 @@ export const langDir: Parser.Parser<LangDir> = Parser.seq(
   Parser.opt(
     Parser.preceded(Token.literal('--'), Parser.alt(Token.literal('ltr'), Token.literal('rtl'))),
   ),
-).pipe(
-  Parser.map(([language, direction]) => ({
-    language,
-    direction: Option.getOrUndefined(direction),
-  })),
-);
+).pipe(Parser.map(([language, direction]) => ({ language, direction })));

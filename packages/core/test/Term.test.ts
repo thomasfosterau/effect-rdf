@@ -3,6 +3,7 @@ import * as Arr from 'effect/Array';
 import * as Equal from 'effect/Equal';
 import * as Hash from 'effect/Hash';
 import * as HashSet from 'effect/HashSet';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { Term } from '../src/index.ts';
 
@@ -117,7 +118,7 @@ describe('Literal shapes', () => {
     expect(noDirection.datatype.value).toBe(`${RDF}langString`);
     expect(noDirection.key).toBe('"x"@ar');
     const untagged = new Term.Literal('x', Term.namedNode(`${XSD}string`), '', 'rtl');
-    expect(untagged.direction).toBeUndefined();
+    expect(untagged.direction).toEqual(Option.none());
     expect(Term.literal('x', langString).datatype.value).toBe(`${XSD}string`);
     expect(new Term.Literal('x', dirLangString).key).toBe('"x"');
   });

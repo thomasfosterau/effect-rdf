@@ -6,4 +6,4 @@ import type { Dataset } from '@thomasfosterau/effect-rdf';
 import * as Effect from 'effect/Effect';
 
 export const parseTurtle = (input: string, baseIri?: string): Dataset.Dataset =>
-  Effect.runSync(Turtle.parse(input, { baseIri })).dataset;
+  Effect.runSync(Turtle.parse(input, baseIri === undefined ? {} : { baseIri })).dataset;

@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
+import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { Term } from '@thomasfosterau/effect-rdf';
@@ -32,7 +33,7 @@ const isUpdate = (text: string): boolean => text.startsWith('INSERT') || text.st
 const parse = (text: string): Result.Result<Ast.Query | Ast.Update, Parser.SparqlParseError> =>
   isUpdate(text) ? Parser.parseUpdateResult(text) : Parser.parseQueryResult(text);
 
-const term = (t: Term.Term): string => formatTerm(t) ?? '';
+const term = (t: Term.Term): string => Option.getOrElse(formatTerm(t), () => '');
 
 // The printer encodes a label that is not a valid BLANK_NODE_LABEL (or that starts with `x_`,
 // the encoding's own prefix), so labels may change between prints; they are numbered in order of

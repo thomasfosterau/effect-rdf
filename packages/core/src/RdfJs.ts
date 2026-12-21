@@ -7,6 +7,7 @@
  * @since 0.1.0
  */
 import * as Match from 'effect/Match';
+import * as Option from 'effect/Option';
 import * as Term from './Term.ts';
 
 /**
@@ -41,7 +42,7 @@ export interface RdfJsLiteral {
   readonly termType: 'Literal';
   readonly value: string;
   readonly language: string;
-  readonly direction?: 'ltr' | 'rtl' | '' | null | undefined;
+  readonly direction?: 'ltr' | 'rtl' | '' | null;
   readonly datatype: RdfJsNamedNode;
 }
 
@@ -125,11 +126,12 @@ const fromNamedNode = (term: RdfJsNamedNode): Term.NamedNode => new Term.NamedNo
 const fromBlankNode = (term: RdfJsBlankNode): Term.BlankNode => new Term.BlankNode(term.value);
 const fromLiteral = (term: RdfJsLiteral): Term.Literal =>
   term.language !== ''
-    ? Term.literal(term.value, {
-        language: term.language,
-        direction:
-          term.direction === 'ltr' || term.direction === 'rtl' ? term.direction : undefined,
-      })
+    ? Term.literal(
+        term.value,
+        term.direction === 'ltr' || term.direction === 'rtl'
+          ? { language: term.language, direction: term.direction }
+          : { language: term.language },
+      )
     : Term.literal(term.value, fromNamedNode(term.datatype));
 const fromQuadTerm = (term: RdfJsQuad): Term.Triple =>
   new Term.Triple(
@@ -210,7 +212,7 @@ const toLiteral = (term: Term.Literal): RdfJsLiteral => ({
   termType: 'Literal',
   value: term.value,
   language: term.language,
-  direction: term.direction ?? '',
+  direction: Option.getOrElse(term.direction, () => ''),
   datatype: { termType: 'NamedNode', value: term.datatype.value },
 });
 const toQuadTerm = (term: Term.Triple): RdfJsQuad => ({

@@ -33,7 +33,6 @@
 import * as Serialization from '../Serialization.ts';
 import type * as Term from '../Term.ts';
 import type * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 import type * as Stream from 'effect/Stream';
 import * as internal from './internal/parse.ts';
 import * as internalSerialize from './internal/serialize.ts';
@@ -71,7 +70,7 @@ export const format: Serialization.Format = Serialization.makeFormat({
 const syntax: internal.Syntax = {
   name: 'Turtle',
   trig: false,
-  trace: Option.some({ module: 'Turtle', format }),
+  trace: { module: 'Turtle', format },
 };
 
 /**

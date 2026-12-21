@@ -208,7 +208,7 @@ export type Value =
       readonly _tag: 'String';
       readonly value: string;
       readonly language: string;
-      readonly direction: 'ltr' | 'rtl' | undefined;
+      readonly direction: Option.Option<'ltr' | 'rtl'>;
     }
   | { readonly _tag: 'Boolean'; readonly value: boolean }
   | { readonly _tag: 'Integer'; readonly value: bigint }
@@ -228,8 +228,8 @@ export type Value =
         | 'gDay';
       /** Milliseconds since the epoch, interpreting missing timezones as UTC. */
       readonly epochMillis: number;
-      /** Timezone offset in minutes, or `undefined` when absent. */
-      readonly timezone: number | undefined;
+      /** Timezone offset in minutes, if the value has one. */
+      readonly timezone: Option.Option<number>;
     }
   | { readonly _tag: 'Duration'; readonly months: number; readonly seconds: number }
   | { readonly _tag: 'Other'; readonly lexical: string; readonly datatype: string };
@@ -290,7 +290,7 @@ const valueOf = Match.fn((local: string, _v: string, _dt: string) => local).pipe
       _tag: 'DateTime',
       kind: 'dateTime',
       epochMillis: toEpoch(y, mo, d, h, mi, s, tz),
-      timezone: Option.getOrUndefined(tz),
+      timezone: tz,
     };
   }),
   Match.when('date', (_local, _l, v) => {
@@ -300,7 +300,7 @@ const valueOf = Match.fn((local: string, _v: string, _dt: string) => local).pipe
       _tag: 'DateTime',
       kind: 'date',
       epochMillis: toEpoch(y, mo, d, 0, 0, 0, tz),
-      timezone: Option.getOrUndefined(tz),
+      timezone: tz,
     };
   }),
   Match.when('time', (_local, _l, v) => {
@@ -310,7 +310,7 @@ const valueOf = Match.fn((local: string, _v: string, _dt: string) => local).pipe
       _tag: 'DateTime',
       kind: 'time',
       epochMillis: toEpoch(1972, 12, 31, h, mi, s, tz),
-      timezone: Option.getOrUndefined(tz),
+      timezone: tz,
     };
   }),
   Match.when(Match.is('gYear', 'gYearMonth', 'gMonth', 'gMonthDay', 'gDay'), (local, _l, v) => {
@@ -332,7 +332,7 @@ const valueOf = Match.fn((local: string, _v: string, _dt: string) => local).pipe
       _tag: 'DateTime',
       kind: local,
       epochMillis: toEpoch(y, mo, d, 0, 0, 0, tz),
-      timezone: Option.getOrUndefined(tz),
+      timezone: tz,
     };
   }),
   Match.when(Match.is('duration', 'yearMonthDuration', 'dayTimeDuration'), (_local, _l, v) => {

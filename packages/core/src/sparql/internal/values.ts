@@ -9,6 +9,7 @@
  * @internal
  */
 import * as BigDecimal from 'effect/BigDecimal';
+import * as Equal from 'effect/Equal';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
@@ -79,9 +80,9 @@ export const isStringLiteral = (t: Term.Term): t is Term.Literal =>
 export const stringLike = (value: string, like: Term.Literal): Term.Literal =>
   like.language === ''
     ? new Term.Literal(value, dt.string)
-    : like.direction === undefined
+    : Option.isNone(like.direction)
       ? new Term.Literal(value, dt.langString, like.language)
-      : new Term.Literal(value, dt.dirLangString, like.language, like.direction);
+      : new Term.Literal(value, dt.dirLangString, like.language, like.direction.value);
 
 export const simple = (value: string): Term.Literal => new Term.Literal(value, dt.string);
 
@@ -290,7 +291,7 @@ const computeDateValue = (t: Term.Literal): Option.Option<DateValue> => {
   return Option.some({
     kind: local === 'dateTimeStamp' ? 'dateTime' : local,
     millis: v.epochMillis,
-    zoned: v.timezone !== undefined,
+    zoned: Option.isSome(v.timezone),
   });
 };
 
@@ -409,7 +410,7 @@ export const compareLiterals = (a: Term.Term, b: Term.Term): number => {
     Term.isLiteral(b) &&
     a.language !== '' &&
     a.language === b.language &&
-    a.direction === b.direction
+    Equal.equals(a.direction, b.direction)
   ) {
     return compareCodepoints(a.value, b.value);
   }
@@ -527,7 +528,10 @@ const termRank = (t: Term.Term): number =>
 const compareLiteralSyntax = (a: Term.Literal, l: Term.Literal): number =>
   compareCodepoints(a.datatype.value, l.datatype.value) ||
   compareCodepoints(a.language, l.language) ||
-  compareCodepoints(a.direction ?? '', l.direction ?? '') ||
+  compareCodepoints(
+    Option.getOrElse(a.direction, () => ''),
+    Option.getOrElse(l.direction, () => ''),
+  ) ||
   compareCodepoints(a.value, l.value);
 
 const isNaNum = (n: Num): boolean => n.kind >= FLOAT && Number.isNaN(n.v);

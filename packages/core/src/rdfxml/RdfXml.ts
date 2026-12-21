@@ -784,11 +784,13 @@ const toQuadsResult = (
   options?: ParseOptions,
 ): QuadsResult => {
   const graph = options?.graph ?? Term.defaultGraph;
-  let baseIri = options?.baseIri;
   const xmlBase = doc.root.attributes.find(
     (a) => a.namespace === Xml.XML_NAMESPACE && a.localName === 'base',
   );
-  if (xmlBase !== undefined) baseIri = Iri.resolve(xmlBase.value, baseIri);
+  const baseIri =
+    xmlBase === undefined
+      ? Option.fromUndefinedOr(options?.baseIri)
+      : Option.some(Iri.resolve(xmlBase.value, options?.baseIri));
   return {
     quads: triples.map((t) => new Term.Quad(t.subject, t.predicate, t.object, graph)),
     prefixes,
@@ -1281,10 +1283,10 @@ const serializeGraph = (triples: ReadonlyArray<Term.Triple>, options: SerializeO
       let attrs = '';
       if (o.language !== '') {
         attrs += ` xml:lang="${escapeAttr(o.language)}"`;
-        if (o.direction !== undefined) {
+        if (Option.isSome(o.direction)) {
           writer.needsVersion = true;
           writer.needsIts = true;
-          attrs += ` its:dir="${o.direction}"`;
+          attrs += ` its:dir="${o.direction.value}"`;
         }
       } else if (o.datatype.value !== XSD_STRING) {
         attrs += ` rdf:datatype="${writer.iriRef(o.datatype.value)}"`;

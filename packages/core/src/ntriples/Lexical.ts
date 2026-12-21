@@ -11,6 +11,7 @@
 import { isLangTag } from '../LanguageTag.ts';
 import * as Term from '../Term.ts';
 import * as Match from 'effect/Match';
+import * as Option from 'effect/Option';
 
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const RDF_LANG_STRING = `${RDF}langString`;
@@ -187,7 +188,7 @@ const echar = Match.type<number>().pipe(
   Match.when(0x22, () => '"'),
   Match.when(0x27, () => "'"),
   Match.when(0x5c, () => '\\'),
-  Match.orElse(() => undefined),
+  Match.option,
 );
 
 /**
@@ -197,7 +198,7 @@ const echar = Match.type<number>().pipe(
  * @since 0.1.0
  * @category escapes
  */
-export const decodeEchar = (c: number): string | undefined => echar(c);
+export const decodeEchar = (c: number): Option.Option<string> => echar(c);
 
 /**
  * A language tag with an optional base direction.
@@ -207,25 +208,28 @@ export const decodeEchar = (c: number): string | undefined => echar(c);
  */
 export interface LanguageTag {
   readonly language: string;
-  readonly direction: Term.Direction | undefined;
+  readonly direction?: Term.Direction;
 }
 
 const LANG_DIR = /^([a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*)(?:--([a-zA-Z]+))?$/;
 
 /**
  * Parses the text of a `LANG_DIR` token (without the leading `@`). Returns
- * `undefined` when the tag or direction is invalid; directions must be
+ * `None` when the tag or direction is invalid; directions must be
  * `ltr` or `rtl`.
  *
  * @since 0.1.0
  * @category validation
  */
-export const parseLanguageTag = (text: string): LanguageTag | undefined => {
+export const parseLanguageTag = (text: string): Option.Option<LanguageTag> => {
   const m = LANG_DIR.exec(text);
-  if (m === null) return undefined;
+  if (m === null) return Option.none();
+  const language = m[1] ?? '';
   const direction = m[2];
-  if (direction !== undefined && direction !== 'ltr' && direction !== 'rtl') return undefined;
-  return { language: m[1] ?? '', direction };
+  if (direction === undefined) return Option.some({ language });
+  return direction === 'ltr' || direction === 'rtl'
+    ? Option.some({ language, direction })
+    : Option.none();
 };
 
 /**
@@ -238,7 +242,7 @@ export const parseLanguageTag = (text: string): LanguageTag | undefined => {
  */
 export const makeLiteral = (
   value: string,
-  annotation: LanguageTag | Term.NamedNode | undefined,
+  annotation?: LanguageTag | Term.NamedNode,
 ): Term.Literal | string => {
   if (annotation === undefined) return Term.literal(value);
   if (Term.isNamedNode(annotation)) {
@@ -262,9 +266,10 @@ export const makeLiteral = (
 export const isWritableLanguage = (literal: Term.Literal): boolean =>
   literal.language === '' ||
   (isLangTag(literal.language) &&
-    (literal.direction === undefined ||
-      literal.direction === 'ltr' ||
-      literal.direction === 'rtl'));
+    Option.match(literal.direction, {
+      onNone: () => true,
+      onSome: (dir) => dir === 'ltr' || dir === 'rtl',
+    }));
 
 /**
  * Whether a string is a SPARQL `VARNAME`, the name after `?` or `$`.
@@ -329,9 +334,9 @@ export const formatLiteral = (literal: Term.Literal): string => {
   const lexical = `"${Term.escapeString(literal.value)}"`;
   if (literal.language !== '') {
     const language = literal.language.toLowerCase();
-    return literal.direction === undefined
+    return Option.isNone(literal.direction)
       ? `${lexical}@${language}`
-      : `${lexical}@${language}--${literal.direction}`;
+      : `${lexical}@${language}--${literal.direction.value}`;
   }
   if (literal.datatype.value === XSD_STRING) return lexical;
   return `${lexical}^^${formatIri(literal.datatype.value)}`;
@@ -340,25 +345,25 @@ export const formatLiteral = (literal: Term.Literal): string => {
 // Built once: `formatTerm` runs for every term a serializer writes.
 const formatTermMatch = Match.type<Term.Term>().pipe(
   // `NamedNode.key` is `formatIri(value)`, computed once per term.
-  Match.tag('NamedNode', (term) => term.key),
-  Match.tag('BlankNode', (term) => `_:${blankNodeLabel(term.value)}`),
-  Match.tag('Literal', (term) => formatLiteral(term)),
-  Match.tag('Triple', (term) => {
-    const s = formatTerm(term.subject);
-    const o = formatTerm(term.object);
-    return s === undefined || o === undefined
-      ? undefined
-      : `<<( ${s} ${formatIri(term.predicate.value)} ${o} )>>`;
-  }),
-  Match.orElse(() => undefined),
+  Match.tag('NamedNode', (term) => Option.some(term.key)),
+  Match.tag('BlankNode', (term) => Option.some(`_:${blankNodeLabel(term.value)}`)),
+  Match.tag('Literal', (term) => Option.some(formatLiteral(term))),
+  Match.tag('Triple', (term) =>
+    Option.zipWith(
+      formatTerm(term.subject),
+      formatTerm(term.object),
+      (s, o) => `<<( ${s} ${formatIri(term.predicate.value)} ${o} )>>`,
+    ),
+  ),
+  Match.orElse(() => Option.none<string>()),
 );
 
 /**
  * Formats a ground term (IRI, blank node, literal or triple term) in
- * canonical N-Triples form. Returns `undefined` for variables and the
+ * canonical N-Triples form. Returns `None` for variables and the
  * default graph, which have no N-Triples representation.
  *
  * @since 0.1.0
  * @category formatting
  */
-export const formatTerm = (term: Term.Term): string | undefined => formatTermMatch(term);
+export const formatTerm = (term: Term.Term): Option.Option<string> => formatTermMatch(term);

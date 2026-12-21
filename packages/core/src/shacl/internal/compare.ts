@@ -75,8 +75,7 @@ const compareDateTimes = (
   const d = x.epochMillis - y.epochMillis;
   // One value has a timezone and the other does not: the result is only
   // determinate when they are more than 14 hours apart.
-  return Predicate.isUndefined(x.timezone) === Predicate.isUndefined(y.timezone) ||
-    Math.abs(d) > FOURTEEN_HOURS
+  return Option.isSome(x.timezone) === Option.isSome(y.timezone) || Math.abs(d) > FOURTEEN_HOURS
     ? Option.some(sign(d))
     : none;
 };

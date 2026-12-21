@@ -349,12 +349,12 @@ export const RdfJsonFromString: Schema.Codec<Document, string> = Schema.fromJson
  */
 export interface ToDatasetOptions {
   /** The graph to place triples in. Defaults to the default graph. */
-  readonly graph?: Term.Graph | undefined;
+  readonly graph?: Term.Graph;
   /**
    * Prefix for blank node labels. Defaults to a fresh prefix per document,
    * so that blank nodes from different documents never clash.
    */
-  readonly blankNodePrefix?: string | undefined;
+  readonly blankNodePrefix?: string;
 }
 
 /**
@@ -419,12 +419,12 @@ export interface FromQuadsOptions {
    * When `false` (the default), data that needs them is rejected with an
    * `RdfSerializeError`.
    */
-  readonly extensions?: boolean | undefined;
+  readonly extensions?: boolean;
   /**
    * Whether to merge quads from named graphs into the single RDF/JSON graph.
    * When `false` (the default), quads in named graphs are rejected.
    */
-  readonly mergeGraphs?: boolean | undefined;
+  readonly mergeGraphs?: boolean;
 }
 
 class SerializeFailure {
@@ -457,13 +457,14 @@ const fromQuadsUnsafe = (quads: Iterable<Term.Quad>, options: FromQuadsOptions):
     Match.tag('NamedNode', 'BlankNode', (t) => resourceValue(t)),
     Match.tag('Literal', (t) => {
       if (t.language !== '') {
-        if (t.direction === undefined) return { type: 'literal', value: t.value, lang: t.language };
+        if (Option.isNone(t.direction))
+          return { type: 'literal', value: t.value, lang: t.language };
         if (!extensions) {
           failSerialize(
             `The literal ${t.key} has a base direction, which requires the RDF/JSON extensions`,
           );
         }
-        return { type: 'literal', value: t.value, lang: t.language, direction: t.direction };
+        return { type: 'literal', value: t.value, lang: t.language, direction: t.direction.value };
       }
       return t.datatype.value === XSD_STRING
         ? { type: 'literal', value: t.value }
@@ -539,7 +540,7 @@ export const fromQuads = (
  * @category schemas
  */
 export const makeDatasetSchema = (
-  options?: ToDatasetOptions & FromQuadsOptions & { readonly strict?: boolean | undefined },
+  options?: ToDatasetOptions & FromQuadsOptions & { readonly strict?: boolean },
 ): Schema.Codec<Dataset.Dataset, Document> =>
   (options?.strict === true ? StrictDocument : Document).pipe(
     Schema.decodeTo(
@@ -595,7 +596,7 @@ export const DatasetFromString: Schema.Codec<Dataset.Dataset, string> = Schema.f
  */
 export interface ParseOptions extends Serialization.ParseOptions {
   /** Reject the RDF 1.2 extensions. Defaults to `false`. */
-  readonly strict?: boolean | undefined;
+  readonly strict?: boolean;
 }
 
 /**
@@ -732,7 +733,7 @@ export const parse = (
     return {
       dataset: toDataset(document, options),
       prefixes: PrefixMap.empty,
-      baseIri: options?.baseIri,
+      baseIri: Option.fromUndefinedOr(options?.baseIri),
     };
   }).pipe(Serialization.withParseSpan(trace, input));
 
@@ -744,7 +745,7 @@ export const parse = (
  */
 export interface SerializeOptions extends Serialization.SerializeOptions, FromQuadsOptions {
   /** Indentation passed to `JSON.stringify`. Defaults to 2 spaces. */
-  readonly space?: number | string | undefined;
+  readonly space?: number | string;
 }
 
 /**

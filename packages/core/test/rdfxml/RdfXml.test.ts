@@ -52,7 +52,7 @@ describe('RdfXml.parseQuads', () => {
         '<http://example.org/a> <http://example.org/p> "1" <http://example.org/g> .',
         '<http://example.org/a> <http://example.org/p> "1" <http://example.org/g> .',
       ]);
-      expect(result.baseIri).toBe('http://example.org/base');
+      expect(result.baseIri).toEqual(Option.some('http://example.org/base'));
       expect(Option.getOrUndefined(PrefixMap.get(result.prefixes, 'ex'))).toBe(
         'http://example.org/',
       );
@@ -252,7 +252,7 @@ _:r <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <http://example.org
         '<http://example.org/g>',
       ]);
       expect(PrefixMap.get(result.prefixes, 'ex')).toEqual(Option.some('http://example.org/'));
-      expect(result.baseIri).toBe('http://example.org/');
+      expect(result.baseIri).toEqual(Option.some('http://example.org/'));
     }),
   );
 

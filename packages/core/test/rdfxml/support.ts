@@ -338,7 +338,7 @@ const outcome = (
         _tag: 'Parsed',
         nquads: Dataset.toNQuads(exit.value.dataset),
         prefixes: Array.from(PrefixMap.entries(exit.value.prefixes)),
-        baseIri: exit.value.baseIri ?? '',
+        baseIri: Option.getOrElse(exit.value.baseIri, () => ''),
       }
     : {
         _tag: 'Failed',

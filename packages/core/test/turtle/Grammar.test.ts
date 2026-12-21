@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Parser from '@thomasfosterau/effect-parse/Parser';
+import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import { Grammar } from '../../src/turtle/index.ts';
 
@@ -38,8 +39,11 @@ describe('Grammar', () => {
 
   it('language tags, with RDF 1.2 base directions', () => {
     expect(parse(Grammar.langTag, '@en-GB')).toBe('en-GB');
-    expect(parse(Grammar.langDir, '@ar--rtl')).toEqual({ language: 'ar', direction: 'rtl' });
-    expect(parse(Grammar.langDir, '@en')).toEqual({ language: 'en', direction: undefined });
+    expect(parse(Grammar.langDir, '@ar--rtl')).toEqual({
+      language: 'ar',
+      direction: Option.some('rtl'),
+    });
+    expect(parse(Grammar.langDir, '@en')).toEqual({ language: 'en', direction: Option.none() });
   });
 
   it('string literals decode ECHAR and UCHAR', () => {

@@ -125,7 +125,7 @@ const isPlainAbsolute = (iri: string): boolean => SCHEME_THEN_PATH.test(iri) && 
  *
  * @since 0.1.0
  */
-export const resolve = (reference: string, base: string | undefined): string => {
+export const resolve = (reference: string, base?: string): string => {
   if (base === undefined || base === '') return reference;
   if (isPlainAbsolute(reference)) return reference;
   const r = parse(reference);

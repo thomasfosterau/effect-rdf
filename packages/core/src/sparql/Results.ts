@@ -363,7 +363,7 @@ const ITS = 'http://www.w3.org/2005/11/its';
 const xmlLiteral = (l: Term.Literal): string => {
   const attrs =
     l.language !== ''
-      ? ` xml:lang="${XmlParser.escapeAttribute(l.language)}"${l.direction !== undefined ? ` its:dir="${l.direction}"` : ''}`
+      ? ` xml:lang="${XmlParser.escapeAttribute(l.language)}"${Option.isSome(l.direction) ? ` its:dir="${l.direction.value}"` : ''}`
       : l.datatype.value !== Term.XSD_STRING
         ? ` datatype="${XmlParser.escapeAttribute(l.datatype.value)}"`
         : '';
@@ -841,7 +841,7 @@ export const codecForExtension = (extension: string): Option.Option<ResultsCodec
 export const negotiate = (accept: string | undefined): Option.Option<ResultsCodec> =>
   Option.flatMap(
     Serialization.negotiate(
-      accept,
+      Option.fromUndefinedOr(accept),
       codecs.flatMap((c) => c.format.mediaTypes),
     ),
     codecFor,

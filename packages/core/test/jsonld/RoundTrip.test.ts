@@ -1,5 +1,6 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import { Dataset, Isomorphism, Term } from '@thomasfosterau/effect-rdf';
 import { JsonLd } from '../../src/jsonld/index.ts';
 
@@ -12,7 +13,7 @@ const noTripleTerms = (ds: Dataset.Dataset): Dataset.Dataset =>
 const representable = (ds: Dataset.Dataset): Dataset.Dataset =>
   Dataset.filter(
     noTripleTerms(ds),
-    (q) => !(Term.isLiteral(q.object) && q.object.direction !== undefined),
+    (q) => !(Term.isLiteral(q.object) && Option.isSome(q.object.direction)),
   );
 
 // Property: parsing what the serialiser writes gives back an isomorphic dataset, over generated

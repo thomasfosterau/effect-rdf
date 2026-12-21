@@ -370,7 +370,7 @@ const stringError = (input: string, start: number, end = input.length): Option.O
       return i + 1;
     }
     if (c === C_BACKSLASH) {
-      if (Lexical.decodeEchar(input.charCodeAt(i + 1)) !== undefined) return i + 2;
+      if (Option.isSome(Lexical.decodeEchar(input.charCodeAt(i + 1)))) return i + 2;
       const decoded = Lexical.decodeUchar(input, i);
       if (isDecodeError(decoded)) return fail(decoded.message, i);
       return i + decoded.length;
@@ -543,8 +543,8 @@ const languageTag: P<Lexical.LanguageTag> = Parser.preceded(
 ).pipe(
   Parser.map((text) => {
     const tag = Lexical.parseLanguageTag(text);
-    if (tag === undefined) throw new Stop('Invalid language tag', b.tagStart);
-    return tag;
+    if (Option.isNone(tag)) throw new Stop('Invalid language tag', b.tagStart);
+    return tag.value;
   }),
 );
 

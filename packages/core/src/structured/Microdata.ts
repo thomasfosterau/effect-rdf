@@ -6,6 +6,7 @@
  */
 import * as Html from '@thomasfosterau/effect-xml/Html';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Dataset from '../Dataset.ts';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Serialization from '../Serialization.ts';
@@ -85,7 +86,11 @@ export const parseDocument = (
 ): Effect.Effect<Serialization.ParseResult, Serialization.RdfParseError> =>
   Effect.suspend(() => {
     const root = document.children.find(Html.isHtmlElement);
-    const empty = { dataset: Dataset.empty, prefixes: PrefixMap.empty, baseIri: options?.baseIri };
+    const empty = {
+      dataset: Dataset.empty,
+      prefixes: PrefixMap.empty,
+      baseIri: Option.fromUndefinedOr(options?.baseIri),
+    };
     if (root === undefined) return Effect.succeed(empty);
     return Effect.try({
       try: () => {

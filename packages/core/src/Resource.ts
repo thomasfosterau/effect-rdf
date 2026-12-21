@@ -79,14 +79,14 @@ export interface PropertyOptions {
    * Read the subjects of `?x predicate resource` instead of the objects of
    * `resource predicate ?x` (and write such quads).
    */
-  readonly inverse?: boolean | undefined;
+  readonly inverse?: boolean;
   /**
    * Language tags in order of preference, `''` for an untagged value. A
    * single-valued field takes the first value whose tag matches, trying the
    * tags in order; a multi-valued field keeps the values whose tag is listed.
    * Tags compare case-insensitively. Overrides `DecodeOptions.languages`.
    */
-  readonly languages?: ReadonlyArray<string> | undefined;
+  readonly languages?: ReadonlyArray<string>;
 }
 
 /**
@@ -113,14 +113,14 @@ export interface Description {
    * requires `resource rdf:type type`, encoding writes it, and `decodeAll`
    * finds the resources by it.
    */
-  readonly type?: Term.NamedNode | undefined;
+  readonly type?: Term.NamedNode;
   /**
    * The name of a field that holds the resource term itself (decoded through
    * that field's codec, e.g. `TermCodec.namedNode` or `TermCodec.iri`). A
    * nested value with an id encodes under it; one without becomes a fresh
    * blank node.
    */
-  readonly id?: string | undefined;
+  readonly id?: string;
 }
 
 /**
@@ -174,11 +174,11 @@ export const list = <S extends Schema.Top>(item: S): Schema.$Array<S> =>
  */
 export interface DecodeOptions {
   /** The graph to read (every graph when omitted). */
-  readonly graph?: Term.Graph | undefined;
+  readonly graph?: Term.Graph;
   /** The default `PropertyOptions.languages` of every field. */
-  readonly languages?: ReadonlyArray<string> | undefined;
+  readonly languages?: ReadonlyArray<string>;
   /** Passed to the struct's decoder (e.g. `{ errors: 'all' }`). */
-  readonly parseOptions?: SchemaAST.ParseOptions | undefined;
+  readonly parseOptions?: SchemaAST.ParseOptions;
 }
 
 /**
@@ -189,9 +189,9 @@ export interface DecodeOptions {
  */
 export interface EncodeOptions {
   /** The graph to write the quads into (the default graph when omitted). */
-  readonly graph?: Term.Graph | undefined;
+  readonly graph?: Term.Graph;
   /** Passed to the struct's encoder. */
-  readonly parseOptions?: SchemaAST.ParseOptions | undefined;
+  readonly parseOptions?: SchemaAST.ParseOptions;
 }
 
 /**
@@ -465,12 +465,12 @@ const hasType = (
   type: Term.NamedNode,
 ): Effect.Effect<void, SchemaIssue.Issue> =>
   Arr.isReadonlyArrayNonEmpty(
-    Dataset.match(context.dataset, {
-      subject,
-      predicate: rdf.type,
-      object: type,
-      graph: context.options.graph,
-    }),
+    Dataset.match(
+      context.dataset,
+      context.options.graph === undefined
+        ? { subject, predicate: rdf.type, object: type }
+        : { subject, predicate: rdf.type, object: type, graph: context.options.graph },
+    ),
   )
     ? Effect.void
     : Effect.fail(

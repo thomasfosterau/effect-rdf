@@ -334,7 +334,7 @@ const statementOf = (quad: Term.Quad): Option.Option<OpenStatement.OpenStatement
       OpenStatement.make(quad.predicate.value, OpenStatement.reference(object.value)),
     );
   }
-  if (!Term.isLiteral(object) || object.direction !== undefined) return Option.none();
+  if (!Term.isLiteral(object) || Option.isSome(object.direction)) return Option.none();
   const options =
     object.language !== ''
       ? { language: object.language }
@@ -350,7 +350,7 @@ const statementOf = (quad: Term.Quad): Option.Option<OpenStatement.OpenStatement
 const taggedValue = (
   object: Term.Object,
 ): Result.Result<readonly [Locale.Tag, Term.Literal], void> => {
-  if (!Term.isLiteral(object) || object.language === '' || object.direction !== undefined) {
+  if (!Term.isLiteral(object) || object.language === '' || Option.isSome(object.direction)) {
     return Result.failVoid;
   }
   return Option.match(Locale.parse(object.language), {

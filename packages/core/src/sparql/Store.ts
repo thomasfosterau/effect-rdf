@@ -214,7 +214,12 @@ const toDatasetPattern = (pattern: QuadPattern): Option.Option<Dataset.Pattern> 
   if (predicate !== undefined && !Term.isNamedNode(predicate)) return Option.none();
   if (subject !== undefined && Term.isLiteral(subject)) return Option.none();
   if (graph !== undefined && !Term.isGraph(graph)) return Option.none();
-  return Option.some({ subject, predicate, object, graph });
+  const out: { -readonly [K in keyof Dataset.Pattern]: Dataset.Pattern[K] } = {};
+  if (subject !== undefined) out.subject = subject;
+  if (predicate !== undefined) out.predicate = predicate;
+  if (object !== undefined) out.object = object;
+  if (graph !== undefined) out.graph = graph;
+  return Option.some(out);
 };
 
 /**

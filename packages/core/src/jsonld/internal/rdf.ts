@@ -487,7 +487,7 @@ const rdfToObject = (object: Term.Object, options: FromRdfOptions): JsonObject =
     type = Option.none();
   } else if (object.language !== '') {
     result['@language'] = object.language;
-    if (object.direction !== undefined) result['@direction'] = object.direction;
+    if (Option.isSome(object.direction)) result['@direction'] = object.direction.value;
     type = Option.none();
   } else if (!options.useNativeTypes && datatype !== XSD_STRING && Option.isNone(type)) {
     type = Option.some(datatype);

@@ -316,9 +316,9 @@ class Writer {
     }
     const quoted = this.quote(l.value);
     if (l.language !== '') {
-      return l.direction === undefined
+      return Option.isNone(l.direction)
         ? `${quoted}@${l.language}`
-        : `${quoted}^^${this.iri(`${i18n.base}${l.language}_${l.direction}`)}`;
+        : `${quoted}^^${this.iri(`${i18n.base}${l.language}_${l.direction.value}`)}`;
     }
     if (dt === Term.XSD_STRING) return quoted;
     return `${quoted}^^${this.iri(dt)}`;

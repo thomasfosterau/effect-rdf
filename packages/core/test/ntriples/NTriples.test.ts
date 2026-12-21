@@ -2,6 +2,7 @@ import { describe, expect, it } from '@effect/vitest';
 import { Dataset, Isomorphism, Term, Vocab } from '@thomasfosterau/effect-rdf';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { Lexical, NQuads, NTriples } from '../../src/ntriples/index.ts';
@@ -140,14 +141,16 @@ describe('NQuads', () => {
 
 describe('Lexical', () => {
   it('validates language tags and labels', () => {
-    expect(Lexical.parseLanguageTag('en-US--ltr')).toEqual({ language: 'en-US', direction: 'ltr' });
-    expect(Lexical.parseLanguageTag('en--LTR')).toBeUndefined();
-    expect(Lexical.parseLanguageTag('toolongtag')).toBeUndefined();
+    expect(Lexical.parseLanguageTag('en-US--ltr')).toEqual(
+      Option.some({ language: 'en-US', direction: 'ltr' }),
+    );
+    expect(Lexical.parseLanguageTag('en--LTR')).toEqual(Option.none());
+    expect(Lexical.parseLanguageTag('toolongtag')).toEqual(Option.none());
     expect(Lexical.isBlankNodeLabel('a.b')).toBe(true);
     expect(Lexical.isBlankNodeLabel('a.')).toBe(false);
     expect(Lexical.isBlankNodeLabel(Lexical.blankNodeLabel('a b'))).toBe(true);
-    expect(Lexical.formatTerm(Term.literal('x', Vocab.xsd.integer))).toBe(
-      '"x"^^<http://www.w3.org/2001/XMLSchema#integer>',
+    expect(Lexical.formatTerm(Term.literal('x', Vocab.xsd.integer))).toEqual(
+      Option.some('"x"^^<http://www.w3.org/2001/XMLSchema#integer>'),
     );
   });
 });

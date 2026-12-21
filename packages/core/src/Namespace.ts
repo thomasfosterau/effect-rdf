@@ -35,7 +35,7 @@ export interface Namespace<Base extends string> {
   /** Whether an IRI belongs to this namespace. */
   readonly contains: (iri: string | NamedNode) => boolean;
   /** The local part of an IRI within this namespace, if it belongs to it. */
-  readonly localName: (iri: string | NamedNode) => string | undefined;
+  readonly localName: (iri: string | NamedNode) => Option.Option<string>;
 }
 
 /**
@@ -63,7 +63,7 @@ export const make = <const Base extends string>(base: Base): Namespace<Base> => 
     contains,
     localName: (iri: string | NamedNode) => {
       const value = Predicate.isString(iri) ? iri : iri.value;
-      return value.startsWith(base) ? value.slice(base.length) : undefined;
+      return value.startsWith(base) ? Option.some(value.slice(base.length)) : Option.none();
     },
   });
 };

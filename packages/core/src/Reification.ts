@@ -61,7 +61,7 @@ export const annotations = (
   graph?: Term.Graph,
 ): ReadonlyArray<readonly [Term.Predicate, Term.Object]> =>
   reifiers(self, triple, graph).flatMap((r) =>
-    Dataset.match(self, { subject: r, graph })
+    Dataset.match(self, graph === undefined ? { subject: r } : { subject: r, graph })
       .filter((q) => q.predicate.value !== rdf.reifies.value)
       .map((q) => [q.predicate, q.object] as const),
   );

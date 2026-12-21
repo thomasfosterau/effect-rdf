@@ -10,6 +10,7 @@ import * as Html from '@thomasfosterau/effect-xml/Html';
 import * as Xml from '@thomasfosterau/effect-xml/Xml';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Dataset from '../Dataset.ts';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Serialization from '../Serialization.ts';
@@ -125,7 +126,7 @@ export const parseDocument = (
 const emptyResult = (options?: ParseOptions): Serialization.ParseResult => ({
   dataset: Dataset.empty,
   prefixes: PrefixMap.empty,
-  baseIri: options?.baseIri,
+  baseIri: Option.fromUndefinedOr(options?.baseIri),
 });
 
 /** Runs the processor over the tree `prepare` gives, turning its throws into parse errors. */
@@ -157,7 +158,7 @@ const run = (
       return {
         dataset: Dataset.fromIterable(statements.map(([s, p, o]) => new Term.Quad(s, p, o, graph))),
         prefixes: PrefixMap.make(output.prefixes),
-        baseIri: options?.baseIri,
+        baseIri: Option.fromUndefinedOr(options?.baseIri),
       };
     },
     catch: (e) => {

@@ -11,6 +11,7 @@
  */
 import * as Arr from 'effect/Array';
 import * as BigDecimal from 'effect/BigDecimal';
+import * as Equal from 'effect/Equal';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
@@ -119,7 +120,7 @@ const simpleArg = (t: Slot): Term.Literal => {
 
 /** Argument compatibility (SPARQL 1.1 §17.4.3.1.2). */
 const compatible = (a: Term.Literal, b: Term.Literal): boolean =>
-  b.language === '' || (a.language === b.language && a.direction === b.direction);
+  b.language === '' || (a.language === b.language && Equal.equals(a.direction, b.direction));
 
 const codepoints = (s: string): Array<string> => Array.from(s);
 
@@ -296,7 +297,7 @@ export const builtIns: Partial<Record<Ast.BuiltInName, BuiltIn>> = {
       ? V.simple(a.value)
       : V.fail('STR of a blank node or triple term'),
   LANG: ([a]) => V.simple(literalArg(a).language),
-  LANGDIR: ([a]) => V.simple(literalArg(a).direction ?? ''),
+  LANGDIR: ([a]) => V.simple(Option.getOrElse(literalArg(a).direction, () => '')),
   LANGMATCHES: ([tag, range]) => {
     const t = simpleArg(tag).value.toLowerCase();
     const r = simpleArg(range).value.toLowerCase();
@@ -330,7 +331,9 @@ export const builtIns: Partial<Record<Ast.BuiltInName, BuiltIn>> = {
     const sameLang =
       first !== undefined &&
       first.language !== '' &&
-      lits.every((l) => l.language === first.language && l.direction === first.direction);
+      lits.every(
+        (l) => l.language === first.language && Equal.equals(l.direction, first.direction),
+      );
     const value = lits.map((l) => l.value).join('');
     return sameLang ? V.stringLike(value, first) : V.simple(value);
   },
@@ -450,7 +453,7 @@ export const builtIns: Partial<Record<Ast.BuiltInName, BuiltIn>> = {
   ISLITERAL: ([a]) => V.bool(Term.isLiteral(a)),
   ISNUMERIC: ([a]) => V.bool(V.isNumeric(arg(a))),
   HASLANG: ([a]) => V.bool(Term.isLiteral(a) && a.language !== ''),
-  HASLANGDIR: ([a]) => V.bool(Term.isLiteral(a) && a.direction !== undefined),
+  HASLANGDIR: ([a]) => V.bool(Term.isLiteral(a) && Option.isSome(a.direction)),
   REGEX: (args) => {
     const [s, pattern] = args;
     const str = stringArg(s);

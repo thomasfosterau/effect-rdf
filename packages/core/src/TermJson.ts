@@ -69,9 +69,9 @@ export interface BlankNode {
 export interface Literal {
   readonly type: 'literal' | 'typed-literal';
   readonly value: string;
-  readonly 'xml:lang'?: string | undefined;
-  readonly 'its:dir'?: string | undefined;
-  readonly datatype?: string | undefined;
+  readonly 'xml:lang'?: string;
+  readonly 'its:dir'?: string;
+  readonly datatype?: string;
 }
 
 /**
@@ -191,9 +191,9 @@ export type BlankNodeSchema = typeof BlankNodeSchema.Type;
 export const LiteralSchema: Schema.Codec<Literal> = Schema.Struct({
   type: Schema.Literals(['literal', 'typed-literal']),
   value: Schema.String,
-  'xml:lang': Schema.optional(XmlLang),
-  'its:dir': Schema.optional(ItsDir),
-  datatype: Schema.optional(Schema.String),
+  'xml:lang': Schema.optionalKey(XmlLang),
+  'its:dir': Schema.optionalKey(ItsDir),
+  datatype: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: 'JsonLiteral' });
 
 /**

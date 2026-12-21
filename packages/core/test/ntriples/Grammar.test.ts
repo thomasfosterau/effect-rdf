@@ -2,6 +2,7 @@ import { describe, expect, it } from '@effect/vitest';
 import * as Compiler from '@thomasfosterau/effect-parse/Compiler';
 import * as Parser from '@thomasfosterau/effect-parse/Parser';
 import * as Token from '@thomasfosterau/effect-parse/Token';
+import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import { Grammar, Lexical } from '../../src/ntriples/index.ts';
 
@@ -42,7 +43,10 @@ describe('Grammar', () => {
     expect(fails(Grammar.iriRef, '<a b>')).toBe(true);
     expect(parse(Grammar.blankNodeLabel, '_:b1.x')).toBe('b1.x');
     expect(fails(Grammar.blankNodeLabel, '_:b.')).toBe(true);
-    expect(parse(Grammar.langDir, '@en-GB--rtl')).toEqual({ language: 'en-GB', direction: 'rtl' });
+    expect(parse(Grammar.langDir, '@en-GB--rtl')).toEqual({
+      language: 'en-GB',
+      direction: Option.some('rtl'),
+    });
     expect(parse(Grammar.stringLiteralQuote, '"a\\tb\\u00e9"')).toBe('a\tbé');
     expect(fails(Grammar.stringLiteralQuote, '"a\nb"')).toBe(true);
     expect(parse(Grammar.uchar, '\\U0001F600')).toBe('😀');

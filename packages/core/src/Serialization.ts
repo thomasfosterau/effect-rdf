@@ -106,17 +106,17 @@ export const makeFormat = (
  */
 export interface ParseOptions {
   /** The base IRI against which relative IRIs are resolved. */
-  readonly baseIri?: string | undefined;
+  readonly baseIri?: string;
   /**
    * The graph in which triples are placed when parsing a triples-only syntax.
    * Defaults to the default graph.
    */
-  readonly graph?: Term.Graph | undefined;
+  readonly graph?: Term.Graph;
   /**
    * Prefix for generated blank node labels. Defaults to a fresh prefix per
    * document so that blank nodes from different documents never clash.
    */
-  readonly blankNodePrefix?: string | undefined;
+  readonly blankNodePrefix?: string;
 }
 
 /**
@@ -130,7 +130,7 @@ export interface ParseResult {
   /** Prefixes declared by the document, if the syntax supports them. */
   readonly prefixes: PrefixMap.PrefixMap;
   /** The final base IRI of the document, if any. */
-  readonly baseIri: string | undefined;
+  readonly baseIri: Option.Option<string>;
 }
 
 /**
@@ -185,9 +185,9 @@ export const makeParser = <Options extends ParseOptions = ParseOptions>(options:
  */
 export interface SerializeOptions {
   /** Prefixes to use for abbreviating IRIs, if the syntax supports them. */
-  readonly prefixes?: PrefixMap.PrefixMap | undefined;
+  readonly prefixes?: PrefixMap.PrefixMap;
   /** The base IRI used to relativise IRIs, if the syntax supports it. */
-  readonly baseIri?: string | undefined;
+  readonly baseIri?: string;
 }
 
 /**
@@ -491,12 +491,13 @@ const bestRange = (
  * @category negotiation
  */
 export const negotiate = (
-  accept: string | undefined,
+  accept: Option.Option<string>,
   available: ReadonlyArray<string>,
 ): Option.Option<string> => {
   if (!Arr.isReadonlyArrayNonEmpty(available)) return Option.none();
-  if (accept === undefined || accept.trim() === '') return Option.some(available[0]);
-  const entries = parseAcceptEntries(accept);
+  const header = Option.getOrElse(accept, () => '');
+  if (header.trim() === '') return Option.some(available[0]);
+  const entries = parseAcceptEntries(header);
   const candidates = Arr.getSomes(
     available.map((type, index) =>
       bestRange(entries, (type.split(';')[0] ?? '').trim().toLowerCase()).pipe(
@@ -548,7 +549,7 @@ export interface BytesOptions {
    * parameter. Defaults to UTF-8, which is validated strictly; a leading byte
    * order mark is dropped.
    */
-  readonly charset?: string | undefined;
+  readonly charset?: string;
 }
 
 const decodeFailure = (format: Format, failure: TextDecoder.DecodeFailure): RdfParseError =>
@@ -634,9 +635,9 @@ export const serializeBytes = <Options extends SerializeOptions>(
  */
 export interface ReadFileOptions extends ParseOptions, BytesOptions {
   /** The parser to use; otherwise one is chosen by `mediaType` or the file extension. */
-  readonly parser?: Parser | undefined;
+  readonly parser?: Parser;
   /** A media type to find the parser by in the `Formats` service. */
-  readonly mediaType?: string | undefined;
+  readonly mediaType?: string;
 }
 
 /**
@@ -647,9 +648,9 @@ export interface ReadFileOptions extends ParseOptions, BytesOptions {
  */
 export interface WriteFileOptions extends SerializeOptions {
   /** The serializer to use; otherwise one is chosen by `mediaType` or the file extension. */
-  readonly serializer?: Serializer | undefined;
+  readonly serializer?: Serializer;
   /** A media type to find the serializer by in the `Formats` service. */
-  readonly mediaType?: string | undefined;
+  readonly mediaType?: string;
 }
 
 const fromFormats = <A>(
@@ -695,11 +696,17 @@ export const readFile = (
     }
     const bytes = yield* fs.readFile(path);
     const baseIri =
-      options?.baseIri ??
-      Option.getOrUndefined(
-        Option.map(yield* Effect.option(paths.toFileUrl(paths.resolve(path))), (url) => url.href),
-      );
-    return yield* parseBytesDocument(parser.value, bytes, { ...options, baseIri });
+      options?.baseIri === undefined
+        ? Option.map(yield* Effect.option(paths.toFileUrl(paths.resolve(path))), (url) => url.href)
+        : Option.some(options.baseIri);
+    return yield* parseBytesDocument(
+      parser.value,
+      bytes,
+      Option.match(baseIri, {
+        onNone: () => ({ ...options }),
+        onSome: (iri) => ({ ...options, baseIri: iri }),
+      }),
+    );
   });
 
 /**
@@ -764,61 +771,53 @@ const formatAttributes = (format: Format) => ({
  * length in characters as attributes and the number of statements parsed
  * (`rdf.quads`, which counts a statement the document repeats each time) on
  * completion. The input text itself is never recorded.
- * With no target the effect is returned unchanged.
  *
  * @since 0.1.0
  * @category tracing
  */
 export const withParseSpan =
-  (target: SpanTarget | undefined, input: string, operation: string = 'parse') =>
+  (target: SpanTarget, input: string, operation: string = 'parse') =>
   <A extends ParseResult, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    target === undefined
-      ? self
-      : self.pipe(
-          // The statements parsed, counted without building a dataset that was not built yet
-          Effect.tap((result) =>
-            Effect.annotateCurrentSpan('rdf.quads', statementCount(result.dataset)),
-          ),
-          Effect.withSpan(`${target.module}.${operation}`, {
-            attributes: { ...formatAttributes(target.format), 'rdf.input.length': input.length },
-          }),
-        );
+    self.pipe(
+      // The statements parsed, counted without building a dataset that was not built yet
+      Effect.tap((result) =>
+        Effect.annotateCurrentSpan('rdf.quads', statementCount(result.dataset)),
+      ),
+      Effect.withSpan(`${target.module}.${operation}`, {
+        attributes: { ...formatAttributes(target.format), 'rdf.input.length': input.length },
+      }),
+    );
 
 /**
  * Wraps a whole-document serialisation in a span named
  * `<module>.serialize`, with the format and media type as attributes and the
- * output length in characters (`rdf.output.length`) on completion. With no
- * target the effect is returned unchanged.
+ * output length in characters (`rdf.output.length`) on completion.
  *
  * @since 0.1.0
  * @category tracing
  */
 export const withSerializeSpan =
-  (target: SpanTarget | undefined) =>
+  (target: SpanTarget) =>
   <E, R>(self: Effect.Effect<string, E, R>): Effect.Effect<string, E, R> =>
-    target === undefined
-      ? self
-      : self.pipe(
-          Effect.tap((output) => Effect.annotateCurrentSpan('rdf.output.length', output.length)),
-          Effect.withSpan(`${target.module}.serialize`, {
-            attributes: formatAttributes(target.format),
-          }),
-        );
+    self.pipe(
+      Effect.tap((output) => Effect.annotateCurrentSpan('rdf.output.length', output.length)),
+      Effect.withSpan(`${target.module}.serialize`, {
+        attributes: formatAttributes(target.format),
+      }),
+    );
 
 /**
  * Wraps a streaming parse or serialisation in a span named
  * `<module>.<operation>` (e.g. `Turtle.parseStream`) that lasts while the
  * stream runs, with the format and media type as attributes. Nothing is
- * recorded per element. With no target the stream is returned unchanged.
+ * recorded per element.
  *
  * @since 0.1.0
  * @category tracing
  */
 export const withStreamSpan =
-  (target: SpanTarget | undefined, operation: 'parseStream' | 'serializeStream') =>
+  (target: SpanTarget, operation: 'parseStream' | 'serializeStream') =>
   <A, E, R>(self: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
-    target === undefined
-      ? self
-      : Stream.withSpan(self, `${target.module}.${operation}`, {
-          attributes: formatAttributes(target.format),
-        });
+    Stream.withSpan(self, `${target.module}.${operation}`, {
+      attributes: formatAttributes(target.format),
+    });
