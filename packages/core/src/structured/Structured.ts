@@ -81,7 +81,7 @@ const blockQuads = (
   options?: ExtractOptions,
 ): Effect.Effect<ReadonlyArray<Term.Quad>, Serialization.RdfParseError> =>
   JsonLd.toQuads(json, {
-    base: base === '' ? null : base,
+    base: base === '' ? Option.none() : Option.some(base),
     ...(options?.documentLoader !== undefined && { documentLoader: options.documentLoader }),
   }).pipe(Effect.mapError((e) => parseError(`JSON-LD script: ${e.message}`)));
 

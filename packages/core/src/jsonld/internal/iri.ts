@@ -1,14 +1,15 @@
 /** @internal */
+import * as Option from 'effect/Option';
 import * as Iri from '../../Iri.ts';
 
 /**
- * Resolves `reference` against `base`; a `null` base (`"@base": null`, or no
+ * Resolves `reference` against `base`; no base (`"@base": null`, or no
  * document URL) leaves it unchanged.
  *
  * @internal
  */
-export const resolveIri = (reference: string, base: string | null): string =>
-  base === null ? reference : Iri.resolve(reference, base);
+export const resolveIri = (reference: string, base: Option.Option<string>): string =>
+  Option.isNone(base) ? reference : Iri.resolve(reference, base.value);
 
 const PARTS =
   /^(?:([A-Za-z][A-Za-z0-9+.-]*):)?(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/s;
@@ -18,8 +19,9 @@ const PARTS =
  *
  * @internal
  */
-export const removeBase = (base: string | null, iri: string): string => {
-  if (base === null) return iri;
+export const removeBase = (baseIri: Option.Option<string>, iri: string): string => {
+  if (Option.isNone(baseIri)) return iri;
+  const base = baseIri.value;
   const b = PARTS.exec(base);
   if (b === null) return iri;
   let root = '';
@@ -48,5 +50,5 @@ export const removeBase = (base: string | null, iri: string): string => {
   if (out === '') out = './';
   if (/^[^/?#]*:/.test(out)) out = `./${out}`;
   if (/^@[a-zA-Z]+$/.test(out)) out = `./${out}`;
-  return base === '' || resolveIri(out, base) === iri ? out : iri;
+  return base === '' || Iri.resolve(out, base) === iri ? out : iri;
 };

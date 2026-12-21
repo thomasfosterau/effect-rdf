@@ -89,6 +89,11 @@ export default defineConfig({
         files: ['packages/core/src/RdfJs.ts'],
         rules: { 'effect/prefer-option-over-null': 'off' },
       },
+      // JSON spells an absent value `null`; these are the JSON values JSON-LD documents are made of.
+      {
+        files: ['packages/core/src/jsonld/internal/json.ts'],
+        rules: { 'effect/prefer-option-over-null': 'off' },
+      },
       // Build/test configs are evaluated by Vite and Vitest in bare Node,
       // before any Effect runtime exists — there is no `Config` provider to
       // read from and no `FileSystem` service to call, so `process.env` and

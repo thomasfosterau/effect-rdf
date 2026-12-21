@@ -19,6 +19,7 @@ import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
+import type * as Types from 'effect/Types';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
@@ -55,27 +56,8 @@ import * as Predicate from 'effect/Predicate';
 const isEmptyContext = (context: Json): boolean =>
   isEmptyObject(context) || (Array.isArray(context) && Arr.isReadonlyArrayEmpty(context));
 
-/**
- * Any JSON value.
- *
- * @since 0.1.0
- * @category models
- */
-export type JsonValue = null | boolean | number | string | JsonArray | JsonObjectValue;
-
-/**
- * @since 0.1.0
- * @category models
- */
-export interface JsonArray extends ReadonlyArray<JsonValue> {}
-
-/**
- * @since 0.1.0
- * @category models
- */
-export interface JsonObjectValue {
-  readonly [key: string]: JsonValue;
-}
+export type { JsonArray, JsonObjectValue, JsonValue } from './internal/json.ts';
+import type { JsonObjectValue, JsonValue } from './internal/json.ts';
 
 /**
  * The input of the JSON-LD algorithms: a JSON document (object or array), the
@@ -94,25 +76,28 @@ export type Input = JsonValue | DocumentLoader.RemoteDocument | object;
  * @category options
  */
 export interface Options {
-  /** The base IRI. Defaults to the URL of the input document, if any. */
-  readonly base?: string | null | undefined;
+  /**
+   * The base IRI. Defaults to the URL of the input document, if any;
+   * `Option.none()` means no base IRI.
+   */
+  readonly base?: Option.Option<string>;
   /** `json-ld-1.1` (default) or `json-ld-1.0`. */
-  readonly processingMode?: ProcessingMode | undefined;
+  readonly processingMode?: ProcessingMode;
   /** A context to apply before expanding the input. */
   readonly expandContext?: unknown;
   /** Process map entries in lexicographical order. Defaults to `false`. */
-  readonly ordered?: boolean | undefined;
+  readonly ordered?: boolean;
   /** Replace single-element arrays by their element. Defaults to `true`. */
-  readonly compactArrays?: boolean | undefined;
+  readonly compactArrays?: boolean;
   /** Make IRIs relative to the base IRI when compacting. Defaults to `true`. */
-  readonly compactToRelative?: boolean | undefined;
+  readonly compactToRelative?: boolean;
   /** Extract all JSON-LD script elements from HTML input. */
-  readonly extractAllScripts?: boolean | undefined;
+  readonly extractAllScripts?: boolean;
   /**
    * A document loader to use instead of the `DocumentLoader` service from
    * the environment.
    */
-  readonly documentLoader?: DocumentLoader.Loader | undefined;
+  readonly documentLoader?: DocumentLoader.Loader;
 }
 
 /**
@@ -141,12 +126,12 @@ export interface ToRdfOptions extends Options {
    * `@direction` without `@language` is dropped, as RDF 1.2 has no directional
    * string without a language.
    */
-  readonly rdfDirection?: RdfDirection | null | undefined;
+  readonly rdfDirection?: RdfDirection;
   /**
    * Generalized RDF (blank node predicates) cannot be represented by the
    * core term model; such triples are always dropped.
    */
-  readonly produceGeneralizedRdf?: boolean | undefined;
+  readonly produceGeneralizedRdf?: boolean;
 }
 
 /**
@@ -156,18 +141,18 @@ export interface ToRdfOptions extends Options {
  * @category options
  */
 export interface FromRdfOptions {
-  readonly processingMode?: ProcessingMode | undefined;
-  readonly ordered?: boolean | undefined;
+  readonly processingMode?: ProcessingMode;
+  readonly ordered?: boolean;
   /** Convert `xsd:boolean`, `xsd:integer` and `xsd:double` to native JSON values. */
-  readonly useNativeTypes?: boolean | undefined;
+  readonly useNativeTypes?: boolean;
   /** Keep `rdf:type` as a regular property instead of `@type`. */
-  readonly useRdfType?: boolean | undefined;
+  readonly useRdfType?: boolean;
   /**
    * How `@direction` was represented: `i18n-datatype` literals become
    * `@direction` again. Directional language-tagged strings
    * (`rdf:dirLangString`) always do, in every mode.
    */
-  readonly rdfDirection?: RdfDirection | null | undefined;
+  readonly rdfDirection?: RdfDirection;
 }
 
 /**
@@ -178,15 +163,15 @@ export interface FromRdfOptions {
  */
 export interface FrameOptions extends Options {
   /** The default `@embed` flag: `@once` (default), `@always`, `@never` or `@link`. */
-  readonly embed?: '@once' | '@always' | '@never' | '@link' | undefined;
+  readonly embed?: '@once' | '@always' | '@never' | '@link';
   /** The default `@explicit` flag. */
-  readonly explicit?: boolean | undefined;
+  readonly explicit?: boolean;
   /** The default `@omitDefault` flag. */
-  readonly omitDefault?: boolean | undefined;
+  readonly omitDefault?: boolean;
   /** The default `@requireAll` flag. */
-  readonly requireAll?: boolean | undefined;
+  readonly requireAll?: boolean;
   /** Omit `@graph` when the result is a single node. Defaults to `false` in 1.1. */
-  readonly omitGraph?: boolean | undefined;
+  readonly omitGraph?: boolean;
 }
 
 // -----------------------------------------------------------------------------
@@ -277,8 +262,8 @@ const run = <A>(f: (env: Env) => A, options?: Options): Effect.Effect<A, JsonLdE
 
 interface ResolvedInput {
   readonly document: Json;
-  /** The URL of the document, which is the base IRI (`null`: none) unless one is given. */
-  readonly documentUrl: string | null;
+  /** The URL of the document, which is the base IRI unless one is given. */
+  readonly documentUrl: Option.Option<string>;
   /** A context referenced by an HTTP `Link` header. */
   readonly contextUrl: Option.Option<string>;
 }
@@ -295,7 +280,7 @@ const resolveInput = (
     if (isString(input)) {
       const loader = yield* getLoader(options);
       const doc = yield* loader
-        .load(input, { extractAllScripts: options?.extractAllScripts })
+        .load(input, options?.extractAllScripts === true ? { extractAllScripts: true } : {})
         .pipe(
           Effect.mapError((e) =>
             e.code === 'loading document failed' || e.code === 'multiple context link headers'
@@ -305,18 +290,18 @@ const resolveInput = (
         );
       return {
         document: doc.document,
-        documentUrl: doc.documentUrl,
+        documentUrl: Option.some(doc.documentUrl),
         contextUrl: Option.fromUndefinedOr(doc.contextUrl),
       };
     }
     if (isRemoteDocument(input)) {
       return {
         document: input.document,
-        documentUrl: input.documentUrl,
+        documentUrl: Option.some(input.documentUrl),
         contextUrl: Option.fromUndefinedOr(input.contextUrl),
       };
     }
-    return { document: input, documentUrl: null, contextUrl: Option.none() };
+    return { document: input, documentUrl: Option.none(), contextUrl: Option.none() };
   });
 
 const expandSync = (
@@ -325,7 +310,7 @@ const expandSync = (
   frameExpansion: boolean,
   options?: Options,
 ): Array<JsonObject> => {
-  const base = options?.base !== undefined ? options.base : input.documentUrl;
+  const base = options?.base ?? input.documentUrl;
   let active: ActiveContext = initialContext(base);
   if (options?.expandContext !== undefined && options.expandContext !== null) {
     // `expandContext` is a JSON value supplied by the caller.
@@ -335,14 +320,14 @@ const expandSync = (
   }
   if (Option.isSome(input.contextUrl)) {
     const contextUrl = input.contextUrl.value;
-    active = processContext(env, active, contextUrl, contextUrl);
+    active = processContext(env, active, contextUrl, Option.some(contextUrl));
   }
   let expanded = expandElement(
     env,
     active,
     Option.none(),
     input.document,
-    input.documentUrl ?? base,
+    Option.orElse(input.documentUrl, () => base),
     {
       frameExpansion,
       ordered: options?.ordered ?? false,
@@ -356,22 +341,32 @@ const expandSync = (
   return expanded;
 };
 
+/**
+ * The base IRI compaction makes IRIs relative to: the `base` option when it names one, else
+ * the document URL when `compactToRelative`.
+ */
+const compactionBase = (
+  documentUrl: Option.Option<string>,
+  compactToRelative: boolean,
+  options?: Options,
+): Option.Option<string> =>
+  Option.orElse(options?.base ?? Option.none(), () =>
+    compactToRelative ? documentUrl : Option.none(),
+  );
+
 const compactSync = (
   env: Env,
   expanded: Json,
   context: Json,
-  documentUrl: string | null,
+  documentUrl: Option.Option<string>,
   options?: Options,
 ): JsonObject => {
   if (isObject(context) && '@context' in context) context = context['@context'];
   const compactToRelative = options?.compactToRelative ?? true;
-  const base =
-    options?.base !== undefined && options.base !== null
-      ? options.base
-      : compactToRelative
-        ? documentUrl
-        : null;
-  const contextBase = isString(context) ? context : (options?.base ?? documentUrl ?? null);
+  const base = compactionBase(documentUrl, compactToRelative, options);
+  const contextBase = isString(context)
+    ? Option.some(context)
+    : compactionBase(documentUrl, true, options);
   let active = initialContext(base);
   active = processContext(env, active, context ?? null, contextBase);
   const compactOptions = {
@@ -484,12 +479,14 @@ const frameSync = (
     return fail('invalid frame', 'a frame must be a JSON object');
   }
   const context: Json = isObject(frameDocument) ? contextOf(frameDocument) : null;
-  const base = options?.base !== undefined ? options.base : resolved.documentUrl;
-  const frameBase = resolvedFrame.documentUrl ?? base;
+  const base = options?.base ?? resolved.documentUrl;
+  const frameBase = Option.orElse(resolvedFrame.documentUrl, () => base);
   const frameContext = processContext(env, initialContext(frameBase), context, frameBase);
   const merged = !(
     isObject(frameDocument) &&
-    Record.keys(frameDocument).some((k) => expandIri(env, frameContext, k, true) === '@graph')
+    Record.keys(frameDocument).some((k) =>
+      Option.contains(expandIri(env, frameContext, k, true), '@graph'),
+    )
   );
   const expanded = expandSync(env, resolved, false, { ...options, ordered: false });
   const expandedFrame = expandSync(env, resolvedFrame, true, { ...options, ordered: false });
@@ -504,9 +501,7 @@ const frameSync = (
     is11,
   });
   const compactToRelative = options?.compactToRelative ?? true;
-  let active = initialContext(
-    options?.base != null ? options.base : compactToRelative ? resolved.documentUrl : null,
-  );
+  let active = initialContext(compactionBase(resolved.documentUrl, compactToRelative, options));
   active = processContext(env, active, context, frameBase);
   const compactOptions = {
     compactArrays: options?.compactArrays ?? true,
@@ -632,11 +627,20 @@ export interface SerializeOptions extends Serialization.SerializeOptions, FromRd
   /** A context to compact the output with. */
   readonly context?: unknown;
   /** Replace single-element arrays by their element. Defaults to `true`. */
-  readonly compactArrays?: boolean | undefined;
+  readonly compactArrays?: boolean;
   /** JSON indentation. Defaults to 2; use 0 for compact output. */
-  readonly indent?: number | undefined;
-  readonly documentLoader?: DocumentLoader.Loader | undefined;
+  readonly indent?: number;
+  readonly documentLoader?: DocumentLoader.Loader;
 }
+
+/** The options `serialize` compacts with. */
+const compactOptionsOf = (options?: SerializeOptions): Options => {
+  const out: Types.Mutable<Options> = { base: Option.fromUndefinedOr(options?.baseIri) };
+  if (options?.compactArrays !== undefined) out.compactArrays = options.compactArrays;
+  if (options?.processingMode !== undefined) out.processingMode = options.processingMode;
+  if (options?.documentLoader !== undefined) out.documentLoader = options.documentLoader;
+  return out;
+};
 
 // A sticky scanner for `jsonErrorOffset`: JSON whitespace.
 const JSON_WS = /[ \t\n\r]*/y;
@@ -751,7 +755,7 @@ export const parse = (
           }),
       ),
     );
-    const base = options?.base !== undefined ? options.base : (options?.baseIri ?? null);
+    const base = options?.base ?? Option.fromUndefinedOr(options?.baseIri);
     const quads = yield* quadsOf(json, { ...options, base }).pipe(
       Effect.mapError(
         (e) => new Serialization.RdfParseError({ format: format.name, message: e.message }),
@@ -772,7 +776,7 @@ export const parse = (
     return {
       dataset,
       prefixes: prefixesOf(json),
-      baseIri: Option.fromNullishOr(base),
+      baseIri: base,
     };
   }).pipe(Serialization.withParseSpan(trace, input));
 
@@ -825,14 +829,7 @@ export const serialize = (
             : [prefixContext, context];
     }
     const output: Json =
-      context === null
-        ? expanded
-        : yield* compact(expanded, context, {
-            base: options?.baseIri ?? null,
-            compactArrays: options?.compactArrays,
-            processingMode: options?.processingMode,
-            documentLoader: options?.documentLoader,
-          });
+      context === null ? expanded : yield* compact(expanded, context, compactOptionsOf(options));
     return yield* Schema.encodeEffect(
       Schema.fromJsonString(Schema.Unknown, { space: options?.indent ?? 2 }),
     )(output);

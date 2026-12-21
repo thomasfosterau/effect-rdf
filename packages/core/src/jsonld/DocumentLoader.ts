@@ -19,6 +19,7 @@ import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import * as Stream from 'effect/Stream';
+import type * as Types from 'effect/Types';
 import * as Headers from 'effect/http/Headers';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
@@ -41,11 +42,11 @@ export interface RemoteDocument {
   /** The parsed JSON document. */
   readonly document: unknown;
   /** The media type of the response, without parameters. */
-  readonly contentType?: string | undefined;
+  readonly contentType?: string;
   /** The URL of a context referenced by an HTTP `Link` header. */
-  readonly contextUrl?: string | undefined;
+  readonly contextUrl?: string;
   /** The `profile` media type parameter, if any. */
-  readonly profile?: string | undefined;
+  readonly profile?: string;
 }
 
 /**
@@ -54,9 +55,9 @@ export interface RemoteDocument {
  */
 export interface LoadOptions {
   /** A profile to request, e.g. `http://www.w3.org/ns/json-ld#context`. */
-  readonly profile?: string | undefined;
+  readonly profile?: string;
   /** Extract all JSON-LD script elements from HTML documents. */
-  readonly extractAllScripts?: boolean | undefined;
+  readonly extractAllScripts?: boolean;
 }
 
 /**
@@ -91,11 +92,11 @@ export class DocumentLoader extends Context.Service<DocumentLoader, Loader>()(
 export interface Response {
   /** The final URL after redirects. */
   readonly url: string;
-  readonly status?: number | undefined;
+  readonly status?: number;
   /** The `Content-Type` header. */
-  readonly contentType?: string | undefined;
+  readonly contentType?: string;
   /** The `Link` header value(s). */
-  readonly link?: string | ReadonlyArray<string> | undefined;
+  readonly link?: string | ReadonlyArray<string>;
   readonly body: string;
 }
 
@@ -201,13 +202,19 @@ export const fromResponse = (
     if (contextLinks.length > 1) {
       return Effect.fail(JsonLdError.make('multiple context link headers', response.url));
     }
-    const contextUrl = Option.getOrUndefined(
-      Option.map(Arr.head(contextLinks), (l) => Iri.resolve(l.target, response.url)),
+    const contextUrl = Option.map(Arr.head(contextLinks), (l) =>
+      Iri.resolve(l.target, response.url),
     );
+    const withHeaders = (document: RemoteDocument): RemoteDocument => {
+      const out: Types.Mutable<RemoteDocument> = { ...document };
+      if (Option.isSome(mt)) out.contentType = mt.value;
+      if (Option.isSome(contextUrl)) out.contextUrl = contextUrl.value;
+      return out;
+    };
     if (isHtmlMediaType(mt)) {
       return Effect.map(extractHtml(response.body, response.url, options), (r) => ({
         _tag: 'Document' as const,
-        document: { ...r, contentType: Option.getOrUndefined(mt), contextUrl },
+        document: withHeaders(r),
       }));
     }
     if (!isJsonMediaType(mt)) {
@@ -223,13 +230,12 @@ export const fromResponse = (
       onSuccess: (document) =>
         Effect.succeed({
           _tag: 'Document' as const,
-          document: {
-            documentUrl: response.url,
-            document,
-            contentType: Option.getOrUndefined(mt),
-            contextUrl,
-            profile: Option.getOrUndefined(profileOf(contentType)),
-          },
+          document: withHeaders(
+            Option.match(profileOf(contentType), {
+              onNone: () => ({ documentUrl: response.url, document }),
+              onSome: (profile) => ({ documentUrl: response.url, document, profile }),
+            }),
+          ),
         }),
     });
   });
@@ -648,13 +654,16 @@ export const makeHttpWith = (
         const body = yield* readBody(url, response);
         const finalUrl = response.url === '' ? url : response.url;
         const hash = url.indexOf('#');
-        return {
+        const out: Types.Mutable<Response> = {
           url: hash === -1 ? finalUrl : finalUrl + url.slice(hash),
           status: response.status,
-          contentType: Option.getOrUndefined(Headers.get(response.headers, 'content-type')),
-          link: Option.getOrUndefined(Headers.get(response.headers, 'link')),
           body,
-        } satisfies Response;
+        };
+        const contentType = Headers.get(response.headers, 'content-type');
+        if (Option.isSome(contentType)) out.contentType = contentType.value;
+        const link = Headers.get(response.headers, 'link');
+        if (Option.isSome(link)) out.link = link.value;
+        return out;
       }).pipe(
         Effect.timeoutOrElse({
           duration: timeout,
