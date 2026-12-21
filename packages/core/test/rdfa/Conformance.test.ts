@@ -35,14 +35,17 @@ const HEAD_ATTRIBUTES = "effect-xml's HTML parser drops the attributes of a <hea
 const PROCESSOR_GRAPH = 'needs the processor graph (rdfagraph=processor), which is not produced';
 const VOCABULARY_EXPANSION =
   'needs vocabulary expansion (vocab_expansion=true), which fetches the vocabulary';
+const XML_LITERAL_FORM =
+  'compares an XMLLiteral by string, written with the attributes before the namespace declarations and the `@prefix` mappings as `xmlns:`; this processor writes exclusive XML canonicalisation';
 const skipList: ReadonlyArray<readonly [string, string]> = [
-  ['rdfa1.1/0066', HEAD_ATTRIBUTES],
-  ['rdfa1.1-lite/0066', HEAD_ATTRIBUTES],
-  ['rdfa1.1/0252', HEAD_ATTRIBUTES],
-  ['rdfa1.1/0264', HEAD_ATTRIBUTES],
-  ['rdfa1.1-lite/0264', HEAD_ATTRIBUTES],
-  ['rdfa1.1/0265', HEAD_ATTRIBUTES],
-  ['rdfa1.1/0271', HEAD_ATTRIBUTES],
+  ['rdfa1.1/html5/0066', HEAD_ATTRIBUTES],
+  ['rdfa1.1-lite/html5/0066', HEAD_ATTRIBUTES],
+  ['rdfa1.1/html5/0252', HEAD_ATTRIBUTES],
+  ['rdfa1.1/html5/0264', HEAD_ATTRIBUTES],
+  ['rdfa1.1-lite/html5/0264', HEAD_ATTRIBUTES],
+  ['rdfa1.1/html5/0265', HEAD_ATTRIBUTES],
+  ['rdfa1.1/html5/0271', HEAD_ATTRIBUTES],
+  ['rdfa1.1/xhtml5/0198', XML_LITERAL_FORM],
   ['rdfa1.1-lite/0238', PROCESSOR_GRAPH],
   ['rdfa1.1-lite/0239', PROCESSOR_GRAPH],
   ['rdfa1.1-lite/0313', PROCESSOR_GRAPH],
@@ -52,6 +55,13 @@ const skipList: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const versions = ['rdfa1.1', 'rdfa1.1-lite'];
+/** Host languages, with their input file extension and parser. */
+const hosts = [
+  { host: 'html5', extension: 'html', parse: Rdfa.parse },
+  { host: 'xhtml5', extension: 'xhtml', parse: Rdfa.parseXml },
+  { host: 'xml', extension: 'xml', parse: Rdfa.parseXml },
+  { host: 'svg', extension: 'svg', parse: Rdfa.parseXml },
+] as const;
 const cases = exists
   ? Schema.decodeSync(Manifest)(
       fs
@@ -59,24 +69,30 @@ const cases = exists
         .replaceAll('"expectedResults"', '"isExpected"'),
     )['@graph'].flatMap((test) =>
       versions
-        .filter((v) => test.versions.includes(v) && test.hostLanguages.includes('html5'))
-        .map((version) => ({ test, version })),
+        .filter((v) => test.versions.includes(v))
+        .flatMap((version) =>
+          hosts
+            .filter(({ host }) => test.hostLanguages.includes(host))
+            .map(({ host, extension, parse }) => ({ test, version, host, extension, parse })),
+        ),
     )
   : [];
 
-const skipped = (version: string, num: string) =>
-  skipList.find(([key]) => key === `${version}/${num}`)?.[1];
+const skipped = (version: string, host: string, num: string) =>
+  skipList.find(([key]) => key === `${version}/${num}` || key === `${version}/${host}/${num}`)?.[1];
 
-describe.skipIf(!exists)('RDFa test suite (HTML5)', () => {
+describe.skipIf(!exists)('RDFa test suite', () => {
   it.effect.each(
-    cases.filter(({ test, version }) => !Predicate.isString(skipped(version, test.num))),
-  )('$version $test.num: $test.description', ({ test, version }) =>
+    cases.filter(
+      ({ test, version, host }) => !Predicate.isString(skipped(version, host, test.num)),
+    ),
+  )('$version $host $test.num: $test.description', ({ test, version, host, extension, parse }) =>
     Effect.gen(function* () {
-      const dir = path.join(root, 'test-cases', version, 'html5');
-      const input = fs.readFileSync(path.join(dir, `${test.num}.html`), 'utf8');
+      const dir = path.join(root, 'test-cases', version, host);
+      const input = fs.readFileSync(path.join(dir, `${test.num}.${extension}`), 'utf8');
       const query = fs.readFileSync(path.join(dir, `${test.num}.sparql`), 'utf8');
-      const { dataset } = yield* Rdfa.parse(input, {
-        baseIri: `${BASE}${version}/html5/${test.num}.html`,
+      const { dataset } = yield* parse(input, {
+        baseIri: `${BASE}${version}/${host}/${test.num}.${extension}`,
       });
       const engine = Engine.make(yield* Store.makeMemory(dataset));
       const result = yield* engine.query(query);

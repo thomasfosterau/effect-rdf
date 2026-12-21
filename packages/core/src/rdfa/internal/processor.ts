@@ -183,10 +183,20 @@ class Processor {
 
   private readonly blankNodePrefix: string;
   readonly serializeChildren: (element: Html.HtmlElement) => string;
+  /** Whether the HTML host language rules (`lang`, `<head>` and `<body>`) apply. */
+  readonly isHtml: boolean;
+  readonly documentIri: string;
 
-  constructor(blankNodePrefix: string, serializeChildren: (element: Html.HtmlElement) => string) {
+  constructor(
+    blankNodePrefix: string,
+    serializeChildren: (element: Html.HtmlElement) => string,
+    isHtml: boolean,
+    documentIri: string,
+  ) {
+    this.documentIri = documentIri;
     this.blankNodePrefix = blankNodePrefix;
     this.serializeChildren = serializeChildren;
+    this.isHtml = isHtml;
   }
 
   blank(): Term.BlankNode {
@@ -215,9 +225,11 @@ class Processor {
     if (reference.startsWith('//')) return Option.none();
     if (prefix === '_') return Option.some(this.labelled(reference));
     if (prefix === '') return Option.some(Term.namedNode(XHV + reference));
-    return Option.map(lookupIgnoringCase(context.prefixes, prefix.toLowerCase()), (iri) =>
-      Term.namedNode(iri + reference),
-    );
+    // A relative prefix IRI is not resolved against `@base` / `xml:base`, only against the document's own IRI.
+    return Option.map(lookupIgnoringCase(context.prefixes, prefix.toLowerCase()), (iri) => {
+      const full = iri + reference;
+      return Term.namedNode(Iri.isAbsolute(full) ? full : Iri.resolve(full, this.documentIri));
+    });
   }
 
   /** `@about` and `@resource`: a safe CURIE, a CURIE or a relative IRI. */
@@ -284,7 +296,8 @@ class Processor {
   }
 
   /** Steps 2 to 4: the default vocabulary, prefixes and language. */
-  localContext(element: Html.HtmlElement, context: Context): Context {
+  localContext(element: Html.HtmlElement, parent: Context): Context {
+    const context = this.withXmlBase(element, parent);
     const vocab = attributeOf(element, 'vocab');
     let vocabulary = context.vocabulary;
     if (Option.isSome(vocab)) {
@@ -295,7 +308,7 @@ class Processor {
       );
     }
     const lang = Option.orElse(attributeOf(element, 'xml:lang'), () =>
-      attributeOf(element, 'lang'),
+      this.isHtml ? attributeOf(element, 'lang') : Option.none(),
     );
     return {
       ...context,
@@ -303,6 +316,15 @@ class Processor {
       prefixes: this.prefixesOf(element, context.prefixes),
       language: Option.match(lang, { onNone: () => context.language, onSome: (l) => l.trim() }),
     };
+  }
+
+  /** XML host languages: `xml:base` sets the base for the element and its content. */
+  withXmlBase(element: Html.HtmlElement, context: Context): Context {
+    if (this.isHtml) return context;
+    return Option.match(attributeOf(element, 'xml:base'), {
+      onNone: () => context,
+      onSome: (base) => ({ ...context, base: Iri.resolve(base.trim(), context.base) }),
+    });
   }
 
   step(element: Html.HtmlElement, context: Context, isRoot: boolean): Step {
@@ -323,14 +345,17 @@ class Processor {
       hasRelOrRev: Option.isSome(rel) || Option.isSome(rev),
       hasTypeof: Option.isSome(attributeOf(element, 'typeof')),
       hasProperty,
-      isHeadOrBody: element.name === 'head' || element.name === 'body',
+      isHeadOrBody:
+        this.isHtml &&
+        element.namespace === 'html' &&
+        (element.name === 'head' || element.name === 'body'),
     };
   }
 
   /** `@about`, else the document for the root element, else the parent object. */
   aboutSubject(step: Step): Option.Option<Resource> {
     if (Option.isSome(step.about)) return step.about;
-    return step.isRoot ? Option.some(Term.namedNode(step.context.base)) : step.context.parentObject;
+    return step.isRoot ? Option.some(Term.namedNode(step.local.base)) : step.context.parentObject;
   }
 
   /** Step 5.1: `@property` without `@content` or `@datatype`, and no links. */
@@ -358,7 +383,8 @@ class Processor {
   /** Step 5.2's subject when no attribute names one. */
   fallbackSubject(step: Step): Pick<Subjects, 'newSubject' | 'skip'> {
     const { context } = step;
-    if (step.isRoot) return { newSubject: Option.some(Term.namedNode(context.base)), skip: false };
+    if (step.isRoot)
+      return { newSubject: Option.some(Term.namedNode(step.local.base)), skip: false };
     if (step.hasTypeof && step.isHeadOrBody)
       return { newSubject: context.parentObject, skip: false };
     if (step.hasTypeof) return { newSubject: Option.some(this.blank()), skip: false };
@@ -518,7 +544,14 @@ class Processor {
       onSome: (subject) => this.connect(step, subject, subjects, lists),
     });
 
-    // 13. The children.
+    // 13. The children. Those describing a current object other than the new subject collect
+    // `@inlist` values into that object's lists, not the new subject's (test 0226).
+    const objectLists: Option.Option<readonly [Resource, ListMapping]> =
+      !subjects.skip &&
+      Option.isSome(linked.parentObject) &&
+      !sameResource(linked.parentObject, newSubject)
+        ? Option.some([linked.parentObject.value, new Map()])
+        : Option.none();
     const child: Context = subjects.skip
       ? { ...step.local, lists }
       : {
@@ -528,13 +561,14 @@ class Processor {
             Option.orElse(newSubject, () => Option.some(context.parentSubject)),
           ),
           incomplete: linked.incomplete,
-          lists,
+          lists: Option.match(objectLists, { onNone: () => lists, onSome: ([, own]) => own }),
         };
     for (const node of element.children) {
       if (Html.isHtmlElement(node)) this.process(node, child, false, depth + 1);
     }
 
     // 14. Lists this element started.
+    if (Option.isSome(objectLists)) this.emitLists(...objectLists.value);
     if (lists !== context.lists && Option.isSome(newSubject))
       this.emitLists(newSubject.value, lists);
   }
@@ -716,9 +750,16 @@ export const process = (
     readonly baseIri: string;
     readonly blankNodePrefix: string;
     readonly serializeChildren: (element: Html.HtmlElement) => string;
+    /** `xml` for XML host languages (SVG, generic XML): no HTML rule applies. */
+    readonly hostLanguage: 'html' | 'xml';
   },
 ): Output => {
-  const processor = new Processor(options.blankNodePrefix, options.serializeChildren);
+  const processor = new Processor(
+    options.blankNodePrefix,
+    options.serializeChildren,
+    options.hostLanguage === 'html',
+    options.baseIri,
+  );
   const base = documentBase(root, options.baseIri);
   processor.process(
     root,
