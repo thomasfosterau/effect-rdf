@@ -21,6 +21,7 @@ import * as Parser from '@thomasfosterau/effect-parse/Parser';
 import * as Serialization from '../Serialization.ts';
 import { isLangTag } from '../LanguageTag.ts';
 import * as Term from '../Term.ts';
+import { blankNodeLabel } from '../ntriples/Lexical.ts';
 import * as TermJson from '../TermJson.ts';
 import * as XmlParser from '../rdfxml/Xml.ts';
 import * as B from './Bindings.ts';
@@ -562,6 +563,8 @@ export const termToTsv = (t: Term.GroundTerm): string => {
   if (Term.isTriple(t)) {
     return `<<( ${termToTsv(t.subject)} ${termToTsv(t.predicate)} ${termToTsv(t.object)} )>>`;
   }
+  // A label that is not a valid BLANK_NODE_LABEL is encoded, one to one.
+  if (Term.isBlankNode(t)) return `_:${blankNodeLabel(t.value)}`;
   return t.key.replace(/\t/g, '\\t');
 };
 

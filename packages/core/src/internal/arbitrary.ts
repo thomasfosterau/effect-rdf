@@ -7,6 +7,12 @@
  * RDF 1.2: triple terms appear only in the object position (of a quad or of
  * another triple term), never as subjects, as RDF 1.2 Concepts requires.
  *
+ * Each pool also holds a few hostile values, so round-trip properties reach
+ * the writers' escaping: local names a prefixed name must escape, blank-node
+ * labels that are not valid in any syntax, rare language-tag shapes, lexical
+ * forms full of quotes, backslashes, controls and astral characters, and
+ * `xsd:float`.
+ *
  * Plain data only (no `Term` import), so `Term` can link to it without a
  * cycle; `Term` decodes these with `fromJson` and checks the result.
  */
@@ -23,8 +29,28 @@ const NAMESPACES = [
 ];
 const LOCAL_NAMES = ['a', 'b', 'c', 'knows', 'name', 'Thing', 'x-1', 'é'];
 
+/** Valid IRI path text that a prefixed name must escape, or cannot hold at all. */
+const HOSTILE_LOCAL_NAMES = [
+  "~'()!$&*+,;=",
+  'a.',
+  '.a',
+  '-a',
+  '1',
+  '%41b',
+  'a:b',
+  'a/b',
+  '\u{1d11e}',
+  '',
+];
+
 /** The IRI pool: every namespace × local name. */
-const IRIS = NAMESPACES.flatMap((ns) => LOCAL_NAMES.map((local) => `${ns}${local}`));
+const IRIS = [
+  ...NAMESPACES.flatMap((ns) => LOCAL_NAMES.map((local) => `${ns}${local}`)),
+  ...HOSTILE_LOCAL_NAMES.map((local) => `http://example.org/${local}`),
+  'http://example.org/a?q=1#f',
+  'http://example.org/#',
+  'urn:example:a:b',
+];
 
 const pattern = (re: RegExp): Schema.String => Schema.String.check(Schema.isPattern(re));
 
@@ -35,7 +61,22 @@ const NamedNode: Schema.Codec<TermJson.NamedNode> = Schema.Struct({
 
 const BlankNode: Schema.Codec<TermJson.BlankNode> = Schema.Struct({
   type: Schema.Literal('bnode'),
-  value: Schema.Literals(['b0', 'b1', 'b2', 'b3', 'node']),
+  value: Schema.Literals([
+    'b0',
+    'b1',
+    'b2',
+    'b3',
+    'node',
+    // Not valid in any syntax: each writer must still keep them apart.
+    'b.0',
+    'b_0',
+    'b-0',
+    '0',
+    'a b',
+    '_:b0',
+    '\u{1d11e}',
+    'é',
+  ]),
 });
 
 const LANGUAGES = Schema.Literals([
@@ -46,7 +87,30 @@ const LANGUAGES = Schema.Literals([
   'ar',
   'zh-hant-tw',
   'x-private',
+  'EN-GB',
+  'i-klingon',
+  'sgn-be-fr',
+  'en-a-bbb-x-a-ccc',
+  'qaa-qaaa-qm-x-southern',
 ]);
+
+/** Lexical forms every syntax must escape or quote with care. */
+const HOSTILE_VALUES = [
+  '"',
+  "'",
+  '\\',
+  '\\u0041',
+  '\n\r\t',
+  "'''",
+  '"""',
+  '\u0000\u0007\u007f',
+  '\u2028\u2029',
+  '\u{1d11e}\u{1f600}',
+  ']]><a>&amp;',
+  '@prefix : <x> .',
+  '_:b0 .',
+  ' leading and trailing ',
+];
 
 const typedLiteral = (local: string, value: Schema.Codec<string>) =>
   Schema.Struct({
@@ -64,7 +128,11 @@ const Literal: Schema.Codec<TermJson.Literal> = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal('literal'),
-    value: Schema.Literals(['', 'a', 'Alice', 'hello world', 'ünïcödé']),
+    value: Schema.Literals(HOSTILE_VALUES),
+  }),
+  Schema.Struct({
+    type: Schema.Literal('literal'),
+    value: Schema.Literals(['', 'a', 'Alice', 'hello world', 'ünïcödé', ...HOSTILE_VALUES]),
     'xml:lang': LANGUAGES,
   }),
   Schema.Struct({
@@ -76,6 +144,8 @@ const Literal: Schema.Codec<TermJson.Literal> = Schema.Union([
   typedLiteral('integer', pattern(/^-?(0|[1-9][0-9]{0,5})$/)),
   typedLiteral('decimal', pattern(/^-?(0|[1-9][0-9]{0,3})\.[0-9]{1,3}$/)),
   typedLiteral('double', pattern(/^-?[1-9]\.[0-9]{1,3}E-?[0-9]$/)),
+  typedLiteral('float', pattern(/^-?[1-9]\.[0-9]{1,6}E-?[0-9]{1,2}$/)),
+  typedLiteral('string', Schema.Literals(HOSTILE_VALUES)),
   typedLiteral('boolean', Schema.Literals(['true', 'false'])),
   typedLiteral('date', pattern(new RegExp(`^${DATE}$`))),
   typedLiteral(
