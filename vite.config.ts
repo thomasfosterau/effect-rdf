@@ -359,6 +359,27 @@ export default defineConfig({
           'effect/casting-awareness': 'off',
         },
       },
+      // These patterns name the C0 controls because the grammars they
+      // implement do: N-Triples / Turtle string escaping, the IRIREF
+      // exclusion set (SPARQL, Turtle, N3) and BCP 47's ASCII-only language
+      // ranges. The control characters are the point, not an accident.
+      {
+        files: [
+          'packages/core/src/Term.ts',
+          'packages/core/src/n3/internal/parser.ts',
+          'packages/core/src/n3/internal/writer.ts',
+          'packages/core/src/sparql/internal/lexer.ts',
+          'packages/core/src/sparql/sql/Translation.ts',
+        ],
+        rules: { 'eslint/no-control-regex': 'off' },
+      },
+      // `xsd:double` and `xsd:float` have `NaN`, `INF` and `-INF` in their
+      // value spaces, so their codecs (and the tests that pin them) need the
+      // non-finite `Schema.Number`.
+      {
+        files: ['packages/core/src/TermCodec.ts', 'packages/core/test/Xsd.test.ts'],
+        rules: { 'effecttsgo/schema-number': 'off' },
+      },
       {
         files: ['**/*.test.ts'],
         plugins: ['vitest'],
@@ -366,6 +387,8 @@ export default defineConfig({
           // Conformance suites name a `describe` after a manifest path held
           // in a variable; the rule cannot see that it is a string.
           'vitest/valid-title': ['error', { ignoreTypeOfDescribeName: true }],
+          // Vitest's `expect(value, message)` takes a failure message.
+          'vitest/valid-expect': ['error', { maxArgs: 2 }],
           'vitest/no-standalone-expect': [
             'error',
             {
@@ -382,6 +405,23 @@ export default defineConfig({
             },
           ],
         },
+      },
+      // The conformance suites name each case after its manifest entry, a
+      // string the rule (which reads no types) cannot see is one.
+      {
+        files: [
+          'packages/core/test/shex/*.conformance.test.ts',
+          'packages/core/test/shex/Printer.test.ts',
+        ],
+        plugins: ['vitest'],
+        rules: { 'vitest/valid-title': 'off' },
+      },
+      // A skipped conformance case stays listed, with its reason in its
+      // title (AGENTS.md), and a suite's pass counts are its report.
+      {
+        files: ['packages/core/test/**/conformance.test.ts'],
+        plugins: ['vitest'],
+        rules: { 'vitest/no-disabled-tests': 'off', 'no-console': 'off' },
       },
     ],
     // Type-aware linting through tsrs (bundled with Vite+, patched by

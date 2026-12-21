@@ -1,5 +1,4 @@
-/* eslint-disable vitest/valid-title, vitest/valid-expect, vitest/no-conditional-expect, vitest/expect-expect -- conformance tests are generated from manifests */
-import { assert, describe, expect, it } from '@effect/vitest';
+import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as ShExC from '../../src/shex/ShExC.ts';
@@ -61,7 +60,7 @@ describe.skipIf(!hasShexTest)('shexTest schemas are structurally valid', () => {
           ),
         ),
       );
-      if (Exit.isFailure(exit)) assert.fail(String(exit.cause));
+      expect(Exit.isFailure(exit) ? String(exit.cause) : 'valid').toBe('valid');
     });
   });
 });

@@ -1529,7 +1529,6 @@ class Compiler {
           if (!Term.isLiteral(range) || Enc.classify(range).cls !== Enc.Cls.String) {
             return bool('NULL');
           }
-          // eslint-disable-next-line no-control-regex
           if (!/^[\x00-\x7f]*$/.test(range.value)) return unsupported('Non-ASCII language range');
           const r = range.value.toLowerCase();
           const tag = `lower(${this.f(a.value)})`;

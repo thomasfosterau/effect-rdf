@@ -104,7 +104,6 @@ const decodeUchar = (hex: string): Option.Option<string> => {
     : Option.some(String.fromCodePoint(code));
 };
 
-// eslint-disable-next-line no-control-regex
 const forbiddenInIri = /[<>"{}|^`\\\u0000- ]/;
 
 /** `IRIREF`, decoding its `UCHAR`s (an escape may not produce a disallowed character). */
