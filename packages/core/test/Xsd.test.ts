@@ -1,5 +1,7 @@
 import { describe, expect, it } from '@effect/vitest';
+import * as Equal from 'effect/Equal';
 import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 import { Term, Vocab, Xsd } from '../src/index.ts';
 
 const { xsd } = Vocab;
@@ -58,3 +60,57 @@ describe('Xsd', () => {
     expect(Xsd.fromJs(3).key).toBe('"3"^^<http://www.w3.org/2001/XMLSchema#integer>');
   });
 });
+
+const sameValue = (a: Xsd.Value, b: Xsd.Value): boolean =>
+  Equal.equals(a, b) ||
+  (Predicate.isTagged(b, a._tag) &&
+    'value' in a &&
+    'value' in b &&
+    Predicate.isNumber(a.value) &&
+    Object.is(a.value, b.value));
+
+// Properties over generated literals (core's literal arbitrary, which includes `xsd:float`) and
+// over arbitrary doubles.
+describe('canonical forms (property)', () => {
+  it.prop(
+    'canonicalize is idempotent and keeps the value',
+    { literal: Term.LiteralSchema },
+    ({ literal }) => {
+      const canonical = Xsd.canonicalize(literal);
+      return (
+        Equal.equals(Xsd.canonicalize(canonical), canonical) &&
+        sameValue(Xsd.toValue(canonical), Xsd.toValue(literal))
+      );
+    },
+    { arbitrary: { runs: 500 } },
+  );
+
+  it.prop(
+    'a double keeps its value through its canonical form',
+    { n: Schema.Number },
+    ({ n }) => Object.is(parseCanonical(Xsd.double(n).value), n) || Number.isNaN(n),
+    { arbitrary: { runs: 500 } },
+  );
+
+  it.prop(
+    'a float is the single-precision rounding of the number, and keeps it',
+    { n: Schema.Number },
+    ({ n }) => {
+      const value = Xsd.toValue(Xsd.float(n));
+      return (
+        Predicate.isTagged(value, 'Float') &&
+        (Object.is(value.value, Math.fround(n)) || Number.isNaN(n)) &&
+        Equal.equals(Xsd.canonicalize(Xsd.float(n)), Xsd.float(n))
+      );
+    },
+    { arbitrary: { runs: 500 } },
+  );
+
+  it('keeps every digit of a double when canonicalizing', () => {
+    const literal = Xsd.typed('1.23456789012E0', Vocab.xsd.double);
+    expect(Xsd.canonicalize(literal).value).toBe('1.23456789012E0');
+  });
+});
+
+const parseCanonical = (lexical: string): number =>
+  lexical === 'INF' ? Infinity : lexical === '-INF' ? -Infinity : Number(lexical);

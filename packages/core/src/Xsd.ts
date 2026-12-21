@@ -439,9 +439,9 @@ const canonicalOf = Match.fn((value: Value, _self: Literal) => value).pipe(
   ),
   Match.tag(
     'Double',
-    'Float',
-    (value, _v, self) => new Literal(canonicalFloat(value.value), self.datatype),
+    (value, _v, self) => new Literal(canonicalDouble(value.value), self.datatype),
   ),
+  Match.tag('Float', (value, _v, self) => new Literal(canonicalFloat(value.value), self.datatype)),
   Match.orElse((_value, _v, self) => self),
 );
 
