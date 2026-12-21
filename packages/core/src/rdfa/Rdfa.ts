@@ -42,7 +42,55 @@ const trace: Serialization.SpanTarget = { module: 'Rdfa', format };
  * @since 0.7.0
  * @category models
  */
-export interface ParseOptions extends Serialization.ParseOptions {}
+export interface ParseOptions extends Serialization.ParseOptions {
+  /**
+   * Which graphs to return, as RDFa's `rdfagraph` parameter names them:
+   * the `output` graph (the document's statements, the default), the
+   * `processor` graph (warnings and errors, each typed `rdfa:Warning` or
+   * `rdfa:Error` and its subclass, with a `dcterms:description`), or both.
+   * With the processor graph, a document that fails to parse yields an
+   * `rdfa:DocumentError` instead of failing.
+   */
+  readonly rdfaGraph?: 'output' | 'processor' | 'both';
+}
+
+const RDF_TYPE = Term.namedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#type');
+const RDFA = 'http://www.w3.org/ns/rdfa#';
+const DESCRIPTION = Term.namedNode('http://purl.org/dc/terms/description');
+
+type MessageKind = Processor.Message['kind'] | 'DocumentError';
+
+/** The processor graph's statements for a list of messages. */
+const processorGraph = (
+  messages: ReadonlyArray<{ readonly kind: MessageKind; readonly description: string }>,
+  blankNodePrefix: string,
+): ReadonlyArray<readonly [Term.BlankNode, Term.NamedNode, Term.Object]> =>
+  messages.flatMap(({ kind, description }, index) => {
+    const node = Term.blankNode(`${blankNodePrefix}p${index}`);
+    const level = kind === 'DocumentError' ? 'Error' : 'Warning';
+    return [
+      [node, RDF_TYPE, Term.namedNode(`${RDFA}${level}`)],
+      [node, RDF_TYPE, Term.namedNode(`${RDFA}${kind}`)],
+      [node, DESCRIPTION, Term.literal(description)],
+    ] as const;
+  });
+
+const wantsProcessor = (options?: ParseOptions) =>
+  options?.rdfaGraph === 'processor' || options?.rdfaGraph === 'both';
+
+/** With the processor graph, a document that fails to parse is an `rdfa:DocumentError`. */
+const recoverDocumentError = (options?: ParseOptions) => (error: Serialization.RdfParseError) =>
+  wantsProcessor(options)
+    ? Effect.succeed({
+        ...emptyResult(options),
+        dataset: Dataset.fromIterable(
+          processorGraph(
+            [{ kind: 'DocumentError', description: error.message }],
+            options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix(),
+          ).map(([s, p, o]) => new Term.Quad(s, p, o, options?.graph ?? Term.defaultGraph)),
+        ),
+      })
+    : Effect.fail(error);
 
 const parseError = (message: string) =>
   new Serialization.RdfParseError({ format: FORMAT_NAME, message });
@@ -90,17 +138,22 @@ const run = (
   Effect.try({
     try: () => {
       const { root, serializeChildren, hostLanguage } = prepare();
+      const blankNodePrefix = options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix();
       const output = Processor.process(root, {
         baseIri: options?.baseIri ?? '',
-        blankNodePrefix: options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix(),
+        blankNodePrefix,
         serializeChildren,
         hostLanguage,
       });
       const graph = options?.graph ?? Term.defaultGraph;
+      const statements = [
+        ...(options?.rdfaGraph === 'processor'
+          ? []
+          : output.triples.map((t) => [t.subject, t.predicate, t.object] as const)),
+        ...(wantsProcessor(options) ? processorGraph(output.messages, blankNodePrefix) : []),
+      ];
       return {
-        dataset: Dataset.fromIterable(
-          output.triples.map((t) => new Term.Quad(t.subject, t.predicate, t.object, graph)),
-        ),
+        dataset: Dataset.fromIterable(statements.map(([s, p, o]) => new Term.Quad(s, p, o, graph))),
         prefixes: PrefixMap.make(output.prefixes),
         baseIri: options?.baseIri,
       };
@@ -160,7 +213,10 @@ export const parseXml = (
 ): Effect.Effect<Serialization.ParseResult, Serialization.RdfParseError> =>
   Xml.parse(input).pipe(
     Effect.mapError((error) => parseError(error.message)),
-    Effect.flatMap((document) => parseXmlDocument(document, options)),
+    Effect.matchEffect({
+      onFailure: recoverDocumentError(options),
+      onSuccess: (document) => parseXmlDocument(document, options),
+    }),
     Serialization.withParseSpan(trace, input),
   );
 
@@ -189,7 +245,10 @@ export const parse = (
 ): Effect.Effect<Serialization.ParseResult, Serialization.RdfParseError> =>
   Html.parseDocument(input).pipe(
     Effect.mapError((error) => parseError(error.message)),
-    Effect.flatMap((document) => parseDocument(document, options)),
+    Effect.matchEffect({
+      onFailure: recoverDocumentError(options),
+      onSuccess: (document) => parseDocument(document, options),
+    }),
     Serialization.withParseSpan(trace, input),
   );
 
