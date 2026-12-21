@@ -9,7 +9,6 @@ import * as Arr from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import { Term } from '@thomasfosterau/effect-rdf';
-import { loop } from '../../../src/sparql/internal/loop.ts';
 import { parseRdf } from './rdf.ts';
 
 const MF = 'http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#';
@@ -87,16 +86,16 @@ class Graph {
   }
   /** The members of an RDF list. */
   list(head: Option.Option<Term.Term>): Array<Node> {
-    const out: Array<Node> = [];
-    let node = Option.filter(head, (n) => !isNil(n));
-    loop(() => {
-      if (Option.isNone(node)) return false;
-      const cell = node.value;
-      Option.map(this.object(cell, `${RDF}first`), (first) => out.push(first));
-      node = Option.filter(this.object(cell, `${RDF}rest`), (n) => !isNil(n));
-      return true;
-    });
-    return out;
+    const cells = Arr.unfold(
+      Option.filter(head, (n) => !isNil(n)),
+      (node) =>
+        Option.map(
+          node,
+          (cell) =>
+            [cell, Option.filter(this.object(cell, `${RDF}rest`), (n) => !isNil(n))] as const,
+        ),
+    );
+    return Arr.flatMap(cells, (cell) => Option.toArray(this.object(cell, `${RDF}first`)));
   }
 }
 

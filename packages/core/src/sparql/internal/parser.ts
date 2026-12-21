@@ -27,7 +27,6 @@ import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Ast from '../Ast.ts';
 import { resolve, type Tok, tokenize } from './lexer.ts';
-import { loop } from './loop.ts';
 import * as StringMap from './stringMap.ts';
 
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
@@ -77,8 +76,8 @@ const END: Tok = {
 const tokenAt = (tokens: ReadonlyArray<Tok>, pos: number): Tok => tokens[pos] ?? END;
 
 /**
- * A set of token kinds, read through its backing `Map` by the token
- * predicates (one lookup per token, without an `Option` per lookup).
+ * A set of token kinds, a native `Map` read by the token predicates (one
+ * lookup per token, without an `Option` per lookup).
  */
 const kindSet = (kinds: Iterable<string>): ReadonlyMap<string, true> => StringMap.setOf(kinds);
 
@@ -153,11 +152,9 @@ class Context {
   freshBlankNode(): Term.BlankNode {
     let label = `g${this.bnodeCounter++}`;
     // Skips the labels the input uses.
-    loop(() => {
-      if (!this.usedLabels.has(label)) return false;
+    while (this.usedLabels.has(label)) {
       label = `g${this.bnodeCounter++}`;
-      return true;
-    });
+    }
     return Term.blankNode(label);
   }
 }

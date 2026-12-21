@@ -37,7 +37,6 @@ import { KeyedValue } from '../internal/keyed.ts';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Term from '../Term.ts';
 import * as Guards from './internal/guards.ts';
-import { loop } from './internal/loop.ts';
 
 /**
  * @since 0.1.0
@@ -156,13 +155,6 @@ const sameFormula = (a: Formula, b: Formula): boolean => {
   return as.every((s) => bs.some((t) => sameStatement(s, t)));
 };
 
-/** A placeholder for the probe's statement before the first is placed. */
-const emptyStatement: Statement = new Statement(
-  Term.namedNode(''),
-  Term.namedNode(''),
-  Term.namedNode(''),
-);
-
 /**
  * The statements without duplicates, keeping the first of each: by their
  * structural hashes, comparing keys only when two hashes are equal, so that
@@ -177,27 +169,19 @@ const deduplicate = (all: ReadonlyArray<Statement>): ReadonlyArray<Statement> =>
   const hashes = new Int32Array(mask + 1);
   const slots = new Int32Array(mask + 1);
   const unique: Array<Statement> = [];
-  // The probe of the statement being placed: one closure for the whole table
-  let current: Statement = emptyStatement;
-  let hash = 0;
-  let i = 0;
-  let duplicate = false;
-  const probe = (): boolean => {
-    const slot = slots[i] ?? 0;
-    if (slot === 0) return false;
-    if (hashes[i] === hash && sameStatement(current, all[slot - 1] ?? current)) {
-      duplicate = true;
-      return false;
-    }
-    i = (i + 1) & mask;
-    return true;
-  };
   all.forEach((s, k) => {
-    current = s;
-    hash = s[Hash.symbol]() | 0;
-    i = hash & mask;
-    duplicate = false;
-    loop(probe);
+    const hash = s[Hash.symbol]() | 0;
+    let i = hash & mask;
+    let duplicate = false;
+    for (;;) {
+      const slot = slots[i] ?? 0;
+      if (slot === 0) break;
+      if (hashes[i] === hash && sameStatement(s, all[slot - 1] ?? s)) {
+        duplicate = true;
+        break;
+      }
+      i = (i + 1) & mask;
+    }
     if (duplicate) return;
     hashes[i] = hash;
     slots[i] = k + 1;

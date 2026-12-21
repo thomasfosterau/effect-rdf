@@ -16,14 +16,12 @@
 import * as Arr from 'effect/Array';
 import { dual } from 'effect/Function';
 import * as Iterable from 'effect/Iterable';
-import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import { rdf } from '../Vocab.ts';
 import * as Guards from './internal/guards.ts';
 import * as Lists from './internal/lists.ts';
-import { loop } from './internal/loop.ts';
 import * as Model from './Model.ts';
 
 // A flattened formula: 4-tuples (subject, predicate, object, graph) of atoms.
@@ -53,10 +51,7 @@ const hasNodes = (t: Model.N3Term | Model.Statement): boolean =>
         : Guards.isBlankNode(t) || Guards.isVariable(t);
 
 /** Counts the occurrences of each blank node label (plain refinements: it visits every term). */
-const countBlanks = (
-  self: Model.N3Term | Model.Statement,
-  out: MutableHashMap.MutableHashMap<string, number>,
-): void => {
+const countBlanks = (self: Model.N3Term | Model.Statement, out: Map<string, number>): void => {
   if (self instanceof Model.Statement) {
     countBlanks(self.subject, out);
     countBlanks(self.predicate, out);
@@ -75,12 +70,12 @@ const countBlanks = (
  * collections, so that explicit RDF lists compare equal to `( … )`.
  */
 const normalizeLists = (root: Model.Formula): Model.Formula => {
-  const occ = MutableHashMap.empty<string, number>();
+  const occ = new Map<string, number>();
   countBlanks(root, occ);
   const normalizeFormula = (f: Model.Formula): Model.Formula => {
-    const first = MutableHashMap.empty<string, Array<Model.Statement>>();
-    const rest = MutableHashMap.empty<string, Array<Model.Statement>>();
-    const other = MutableHashMap.empty<string, number>();
+    const first = new Map<string, Array<Model.Statement>>();
+    const rest = new Map<string, Array<Model.Statement>>();
+    const other = new Map<string, number>();
     const restTargets = MutableHashSet.empty<string>();
     f.statements.forEach((st) => {
       if (!Guards.isBlankNode(st.subject)) return;
@@ -98,9 +93,9 @@ const normalizeLists = (root: Model.Formula): Model.Formula => {
       !isHead && (Lists.count(other, label) > 0 || Lists.count(occ, label) !== 3)
         ? Option.none()
         : Option.zipWith(Lists.single(first, label), Lists.single(rest, label), (a, b) => [a, b]);
-    const heads = MutableHashMap.empty<string, Array<Model.N3Term>>();
+    const heads = new Map<string, Array<Model.N3Term>>();
     const consumed = new WeakSet<Model.Statement>();
-    MutableHashMap.forEach(first, (_, h) => {
+    first.forEach((_, h) => {
       if (MutableHashSet.has(restTargets, h) || Option.isNone(cellOf(h, true))) return;
       const o = Lists.count(other, h);
       const total = Lists.count(occ, h);
@@ -118,10 +113,10 @@ const normalizeLists = (root: Model.Formula): Model.Formula => {
   // Plain refinements rather than `Match`: it runs for every term.
   const normalizeTerm = (
     t: Model.N3Term,
-    heads: MutableHashMap.MutableHashMap<string, Array<Model.N3Term>>,
+    heads: Map<string, Array<Model.N3Term>>,
   ): Model.N3Term => {
     if (Guards.isBlankNode(t)) {
-      const items = heads.backing.get(t.value);
+      const items = heads.get(t.value);
       return items === undefined
         ? t
         : Arr.isReadonlyArrayEmpty(items)
@@ -139,10 +134,10 @@ const normalizeLists = (root: Model.Formula): Model.Formula => {
 };
 
 const flatten = (self: Model.Formula): Array<Tuple> => {
-  const out = MutableHashMap.empty<string, Tuple>();
+  const out = new Map<string, Tuple>();
   let counter = 0;
-  const formulaNodes = MutableHashMap.empty<string, string>();
-  const add = (t: Tuple) => MutableHashMap.set(out, t.join(SEP), t);
+  const formulaNodes = new Map<string, string>();
+  const add = (t: Tuple) => out.set(t.join(SEP), t);
   // Plain refinements rather than `Match`: it runs for every term.
   const atom = (t: Model.N3Term): string => {
     if (Guards.isBlankNode(t)) return `b:${t.value}`;
@@ -158,10 +153,10 @@ const flatten = (self: Model.Formula): Array<Tuple> => {
     if (t instanceof Model.Formula) {
       if (!hasNodes(t)) return `=${t.key}`;
       // Formulas are values: equal formulas share one node.
-      const known = formulaNodes.backing.get(t.key);
+      const known = formulaNodes.get(t.key);
       if (known !== undefined) return known;
       const g = `f:${counter++}`;
-      MutableHashMap.set(formulaNodes, t.key, g);
+      formulaNodes.set(t.key, g);
       statements(t, g);
       return g;
     }
@@ -173,16 +168,14 @@ const flatten = (self: Model.Formula): Array<Tuple> => {
     });
   };
   statements(normalizeLists(self), '=');
-  return Arr.fromIterable(MutableHashMap.values(out));
+  return Arr.fromIterable(out.values());
 };
 
 const hashString = (s: string): number => {
   let h = 0x811c9dc5;
-  loop((i) => {
-    if (i >= s.length) return false;
+  for (let i = 0; i < s.length; i++) {
     h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
-    return true;
-  });
+  }
   return h >>> 0;
 };
 
@@ -215,10 +208,10 @@ const countClasses = (c: Uint32Array): number => {
  * partition is stable.
  */
 const refine = (tuples: ReadonlyArray<Tuple>): Partition => {
-  const index = MutableHashMap.empty<string, number>();
+  const index = new Map<string, number>();
   const nodes: Array<string> = [];
   const byNode: Array<Array<number>> = [];
-  const fixed = MutableHashMap.empty<string, number>();
+  const fixed = new Map<string, number>();
   const nT = tuples.length;
   // Per tuple position: node index (>= 0) or -1, and the fixed hash.
   const nodeAt = new Int32Array(nT * 4);
@@ -231,19 +224,19 @@ const refine = (tuples: ReadonlyArray<Tuple>): Partition => {
     const masks: Array<number> = [];
     t.forEach((a, k) => {
       if (!isNode(a)) {
-        let h = fixed.backing.get(a);
+        let h = fixed.get(a);
         if (h === undefined) {
           h = hashString(a);
-          MutableHashMap.set(fixed, a, h);
+          fixed.set(a, h);
         }
         nodeAt[ti * 4 + k] = -1;
         fixedAt[ti * 4 + k] = h;
         return;
       }
-      let n = index.backing.get(a);
+      let n = index.get(a);
       if (n === undefined) {
         n = nodes.length;
-        MutableHashMap.set(index, a, n);
+        index.set(a, n);
         nodes.push(a);
         byNode.push([]);
         occurrences.push([]);
@@ -268,8 +261,7 @@ const refine = (tuples: ReadonlyArray<Tuple>): Partition => {
     const n = nodeAt[p] ?? -1;
     return n >= 0 ? (colour[n] ?? 0) : (fixedAt[p] ?? 0);
   };
-  loop((round) => {
-    if (round > nN || classes >= nN) return false;
+  for (let round = 0; round <= nN && classes < nN; round++) {
     tupleHash.forEach((_, ti) => {
       const at = ti * 4;
       tupleHash[ti] = mix(
@@ -285,21 +277,20 @@ const refine = (tuples: ReadonlyArray<Tuple>): Partition => {
     );
     const nextClasses = countClasses(next);
     colour = next;
-    if (nextClasses === classes) return false;
+    if (nextClasses === classes) break;
     classes = nextClasses;
-    return true;
-  });
+  }
   return { tuples, nodes, colour, byNode, nodeAt };
 };
 
 const tupleKey = (t: Tuple): string => t.join(SEP);
 
 /** Groups a partition's nodes (by index, in order) by their colour. */
-const groupByColour = (p: Partition): MutableHashMap.MutableHashMap<number, Array<number>> => {
-  const groups = MutableHashMap.empty<number, Array<number>>();
+const groupByColour = (p: Partition): Map<number, Array<number>> => {
+  const groups = new Map<number, Array<number>>();
   p.colour.forEach((c, n) => {
-    const g = groups.backing.get(c);
-    if (g === undefined) MutableHashMap.set(groups, c, [n]);
+    const g = groups.get(c);
+    if (g === undefined) groups.set(c, [n]);
     else g.push(n);
   });
   return groups;
@@ -317,9 +308,9 @@ const bijectionTuples = (
   b: ReadonlyArray<Tuple>,
 ): Option.Option<ReadonlyArray<readonly [string, string]>> => {
   if (a.length !== b.length) return Option.none();
-  const target = MutableHashMap.empty<string, boolean>();
-  b.forEach((t) => MutableHashMap.set(target, tupleKey(t), true));
-  const targets = target.backing;
+  const target = new Map<string, boolean>();
+  b.forEach((t) => target.set(tupleKey(t), true));
+  const targets = target;
   const aNodes: Array<Tuple> = [];
   const fixedFound = a.every((t) => {
     if (!t.some(isNode)) return targets.has(tupleKey(t));
@@ -337,8 +328,8 @@ const bijectionTuples = (
   const groupsA = groupByColour(pa);
   const groupsB = groupByColour(pb);
   const candidatesOf = (n: number): ReadonlyArray<number> =>
-    groupsB.backing.get(pa.colour[n] ?? 0) ?? noNodes;
-  if (Iterable.some(groupsA, ([c, g]) => groupsB.backing.get(c)?.length !== g.length)) {
+    groupsB.get(pa.colour[n] ?? 0) ?? noNodes;
+  if (Iterable.some(groupsA, ([c, g]) => groupsB.get(c)?.length !== g.length)) {
     return Option.none();
   }
 
@@ -381,51 +372,40 @@ const bijectionTuples = (
   // Iterative backtracking over the ambiguous nodes, smallest classes first.
   const order = Arr.sort(
     ambiguous,
-    Order.mapInput(
-      Order.Number,
-      (n: number) => groupsA.backing.get(pa.colour[n] ?? 0)?.length ?? 0,
-    ),
+    Order.mapInput(Order.Number, (n: number) => groupsA.get(pa.colour[n] ?? 0)?.length ?? 0),
   );
   const next = new Int32Array(order.length);
   let i = 0;
-  // The node being placed, its candidates, and whether one was found
-  let node = 0;
-  let candidates = noNodes;
-  let found = false;
-  const tryNext = (): boolean => {
-    const k = next[i] ?? 0;
-    if (k >= candidates.length) return false;
-    next[i] = k + 1;
-    const candidate = candidates[k] ?? 0;
-    if (used[candidate] === 1) return true;
-    mapping[node] = candidate;
-    used[candidate] = 1;
-    if (consistent(node)) {
-      found = true;
-      return false;
-    }
-    mapping[node] = -1;
-    used[candidate] = 0;
-    return true;
-  };
-  loop(() => {
-    if (i < 0 || i >= order.length) return false;
-    node = order[i] ?? 0;
+  while (i >= 0 && i < order.length) {
+    const node = order[i] ?? 0;
     const previous = mapping[node] ?? -1;
     if (previous >= 0) {
       mapping[node] = -1;
       used[previous] = 0;
     }
-    candidates = candidatesOf(node);
-    found = false;
-    loop(tryNext);
+    const candidates = candidatesOf(node);
+    let found = false;
+    for (;;) {
+      const k = next[i] ?? 0;
+      if (k >= candidates.length) break;
+      next[i] = k + 1;
+      const candidate = candidates[k] ?? 0;
+      if (used[candidate] === 1) continue;
+      mapping[node] = candidate;
+      used[candidate] = 1;
+      if (consistent(node)) {
+        found = true;
+        break;
+      }
+      mapping[node] = -1;
+      used[candidate] = 0;
+    }
     if (found) i++;
     else {
       next[i] = 0;
       i--;
     }
-    return true;
-  });
+  }
   if (i !== order.length) return Option.none();
   const pair = (n: number): readonly [string, string] => [
     pa.nodes[n] ?? '',
@@ -453,12 +433,11 @@ export const bijection = (
   that: Model.Formula,
 ): Option.Option<ReadonlyMap<string, string>> =>
   Option.map(bijectionTuples(flatten(self), flatten(that)), (pairs) => {
-    const out = MutableHashMap.empty<string, string>();
+    const out = new Map<string, string>();
     pairs.forEach(([k, v]) => {
-      if (!k.startsWith('l:') && !k.startsWith('f:'))
-        MutableHashMap.set(out, renderNode(k), renderNode(v));
+      if (!k.startsWith('l:') && !k.startsWith('f:')) out.set(renderNode(k), renderNode(v));
     });
-    return out.backing;
+    return out;
   });
 
 /**

@@ -28,13 +28,11 @@ import * as Term from '../../Term.ts';
 import { rdf, xsd } from '../../Vocab.ts';
 import * as Arr from 'effect/Array';
 import * as Iterable from 'effect/Iterable';
-import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Model from '../Model.ts';
 import { i18n, log, sameAs } from '../Vocab.ts';
-import { loop } from './loop.ts';
 
 /** @internal */
 export class SyntaxFailure {
@@ -357,29 +355,14 @@ const isAsciiLetter = (c: number): boolean => (c >= 0x61 && c <= 0x7a) || (c >= 
 const isAsciiNameChar = (c: number): boolean =>
   isAsciiLetter(c) || (c >= 0x30 && c <= 0x39) || c === 0x5f || c === 0x2d;
 
-/** The scan in progress: its input and position (one pair of step functions serves every scan). */
-let scanInput = '';
-let scanPos = 0;
+/** ASCII local-name characters: name characters, `.` and `:`. */
+const isAsciiLocalChar = (c: number): boolean => isAsciiNameChar(c) || c === 0x2e || c === 0x3a;
 
-const prefixStep = (): boolean => {
-  if (!isAsciiNameChar(scanInput.charCodeAt(scanPos))) return false;
-  scanPos++;
-  return true;
-};
-
-const localStep = (): boolean => {
-  const c = scanInput.charCodeAt(scanPos);
-  if (!isAsciiNameChar(c) && c !== 0x2e && c !== 0x3a) return false;
-  scanPos++;
-  return true;
-};
-
-/** Where the run of characters that `step` accepts, from `pos`, ends. */
-const scanTo = (step: () => boolean, input: string, pos: number): number => {
-  scanInput = input;
-  scanPos = pos;
-  loop(step);
-  return scanPos;
+/** Where the run of characters that `accept` accepts, from `pos`, ends. */
+const scanTo = (accept: (c: number) => boolean, input: string, pos: number): number => {
+  let end = pos;
+  while (accept(input.charCodeAt(end))) end++;
+  return end;
 };
 
 /**
@@ -393,7 +376,7 @@ const asciiPName: P<Model.N3Term> = Parser.make((state) => {
   const input = state.input;
   const start = state.pos;
   const colon = isAsciiLetter(input.charCodeAt(start))
-    ? scanTo(prefixStep, input, start + 1)
+    ? scanTo(isAsciiNameChar, input, start + 1)
     : start;
   if (input.charCodeAt(colon) !== 0x3a) return state.backtrack('Token');
   // A local name does not start with `-` or `.`
@@ -401,7 +384,7 @@ const asciiPName: P<Model.N3Term> = Parser.make((state) => {
   const i =
     first === 0x2d || first === 0x2e || !(isAsciiNameChar(first) || first === 0x3a)
       ? colon + 1
-      : scanTo(localStep, input, colon + 2);
+      : scanTo(isAsciiLocalChar, input, colon + 2);
   const c = input.charCodeAt(i);
   if (c === 0x25 || c === 0x5c || c >= 0x80) return state.backtrack('Token');
   // A dot cannot end a name (it ends the statement)
@@ -675,12 +658,12 @@ class Frame {
  * syntax error anywhere comes first.
  */
 class Builder {
-  readonly prefixes = MutableHashMap.empty<string, string>();
+  readonly prefixes = new Map<string, string>();
   base: Option.Option<string>;
   private readonly bnodePrefix: string;
-  private readonly bnodes = MutableHashMap.empty<string, Term.BlankNode>();
+  private readonly bnodes = new Map<string, Term.BlankNode>();
   /** The blank node labels written in the document (as keys). */
-  private readonly reserved = MutableHashMap.empty<string, boolean>();
+  private readonly reserved = new Map<string, boolean>();
   private anonCounter = 0;
   /** Statement collectors, one per open formula (innermost last). */
   private readonly out: Array<Array<Model.Statement>> = [];
@@ -690,9 +673,7 @@ class Builder {
    * that quantify something have one, so a document without quantifiers
    * looks nothing up.
    */
-  private readonly scopes: Array<
-    readonly [depth: number, scope: MutableHashMap.MutableHashMap<string, Model.N3Term>]
-  > = [];
+  private readonly scopes: Array<readonly [depth: number, scope: Map<string, Model.N3Term>]> = [];
   /** How many formulas are open. */
   private depth = 0;
   /**
@@ -701,7 +682,7 @@ class Builder {
    * duplicate statements) and those made for `@forAll`, whose names avoid
    * these.
    */
-  private readonly variables = MutableHashMap.empty<string, Term.Variable>();
+  private readonly variables = new Map<string, Term.Variable>();
   /** The subjects being described, innermost last (`depthOfFrames` of them are in use). */
   private readonly frames: Array<Frame> = [];
   private openFrames = 0;
@@ -721,7 +702,7 @@ class Builder {
     this.bnodePrefix = options.blankNodePrefix;
     // Labels written in the document; generated labels avoid them.
     Iterable.forEach(input.matchAll(/_:([^\s<>"{}()[\],;^!]+)/g), ([, label]) => {
-      MutableHashMap.set(this.reserved, `${this.bnodePrefix}${label ?? ''}`, true);
+      this.reserved.set(`${this.bnodePrefix}${label ?? ''}`, true);
     });
   }
 
@@ -786,26 +767,22 @@ class Builder {
   }
 
   prefix(prefix: string, ref: IriNode): void {
-    MutableHashMap.set(this.prefixes, prefix, this.iri(ref));
+    this.prefixes.set(prefix, this.iri(ref));
   }
 
   quantify(universal: boolean, iris: ReadonlyArray<IriNode>): void {
     const scope = this.scope();
     iris.forEach((node) => {
       const quantified = this.iri(node);
-      MutableHashMap.set(
-        scope,
-        quantified,
-        universal ? this.variableFor(quantified) : this.freshBlank(),
-      );
+      scope.set(quantified, universal ? this.variableFor(quantified) : this.freshBlank());
     });
   }
 
   variable(name: string): Term.Variable {
-    const known = this.variables.backing.get(name);
+    const known = this.variables.get(name);
     if (known !== undefined) return known;
     const node = new Term.Variable(name);
-    MutableHashMap.set(this.variables, name, node);
+    this.variables.set(name, node);
     return node;
   }
 
@@ -835,7 +812,7 @@ class Builder {
       }
       return this.resolveIri(node.value);
     }
-    const ns = this.prefixes.backing.get(node.prefix);
+    const ns = this.prefixes.get(node.prefix);
     if (ns !== undefined) return ns + node.local;
     // The empty prefix defaults to `<#>` (the current document), as in cwm.
     if (node.prefix === '') return this.resolveIri('#') + node.local;
@@ -848,10 +825,10 @@ class Builder {
   }
 
   /** The quantifier scope of the innermost formula, made on first use. */
-  private scope(): MutableHashMap.MutableHashMap<string, Model.N3Term> {
+  private scope(): Map<string, Model.N3Term> {
     const top = this.scopes.at(-1);
     if (top !== undefined && top[0] === this.depth) return top[1];
-    const scope = MutableHashMap.empty<string, Model.N3Term>();
+    const scope = new Map<string, Model.N3Term>();
     this.scopes.push([this.depth, scope]);
     return scope;
   }
@@ -862,11 +839,8 @@ class Builder {
    * hashed anew, and each IRI's key (which formulas deduplicate by) is
    * computed once.
    */
-  private readonly iriNodes = MutableHashMap.empty<string, Term.NamedNode>();
-  private readonly localNodes = MutableHashMap.empty<
-    string,
-    Array<readonly [string, Term.NamedNode]>
-  >();
+  private readonly iriNodes = new Map<string, Term.NamedNode>();
+  private readonly localNodes = new Map<string, Array<readonly [string, Term.NamedNode]>>();
 
   /** The term an IRI reference read at `at`…`end` stands for. */
   namedRef(value: string): Model.N3Term {
@@ -889,7 +863,7 @@ class Builder {
 
   /** The term of a prefixed name read at `at`, given its prefix and decoded local name. */
   namedPNameParts(prefix: string, local: string): Model.N3Term {
-    const ns = this.prefixes.backing.get(prefix);
+    const ns = this.prefixes.get(prefix);
     if (ns !== undefined) return this.scoped(this.localNode(ns, local));
     return this.named({ _tag: 'PName', prefix, local, at: this.at });
   }
@@ -903,34 +877,32 @@ class Builder {
   private scoped(named: Term.NamedNode): Model.N3Term {
     // Usually no formula quantifies anything, and there is nothing to look up
     if (Arr.isReadonlyArrayEmpty(this.scopes)) return named;
-    const scope = this.scopes.findLast(([, quantified]) =>
-      MutableHashMap.has(quantified, named.value),
-    );
-    return scope?.[1].backing.get(named.value) ?? named;
+    const scope = this.scopes.findLast(([, quantified]) => quantified.has(named.value));
+    return scope?.[1].get(named.value) ?? named;
   }
 
   private iriNode(node: IriNode): Term.NamedNode {
     if (Predicate.isTagged(node, 'PName')) {
-      const ns = this.prefixes.backing.get(node.prefix);
+      const ns = this.prefixes.get(node.prefix);
       if (ns !== undefined) return this.localNode(ns, node.local);
     }
     return this.iriNodeOf(this.iri(node));
   }
 
   private iriNodeOf(value: string): Term.NamedNode {
-    const known = this.iriNodes.backing.get(value);
+    const known = this.iriNodes.get(value);
     if (known !== undefined) return known;
     const named = new Term.NamedNode(value);
-    MutableHashMap.set(this.iriNodes, value, named);
+    this.iriNodes.set(value, named);
     return named;
   }
 
   /** The node of `ns` + `local`, by local name and then namespace (a local name rarely has two). */
   private localNode(ns: string, local: string): Term.NamedNode {
-    let byNamespace = this.localNodes.backing.get(local);
+    let byNamespace = this.localNodes.get(local);
     if (byNamespace === undefined) {
       byNamespace = [];
-      MutableHashMap.set(this.localNodes, local, byNamespace);
+      this.localNodes.set(local, byNamespace);
     }
     const known = byNamespace.find(([namespace]) => namespace === ns);
     if (known !== undefined) return known[1];
@@ -946,7 +918,7 @@ class Builder {
   freshBlank(): Term.BlankNode {
     const label = this.freshLabel();
     // Usually the first label is free
-    return new Term.BlankNode(this.reserved.backing.has(label) ? this.freeLabel() : label);
+    return new Term.BlankNode(this.reserved.has(label) ? this.freeLabel() : label);
   }
 
   private freshLabel(): string {
@@ -956,19 +928,17 @@ class Builder {
   /** The next generated label that the document does not use. */
   private freeLabel(): string {
     let label = this.freshLabel();
-    loop(() => {
-      if (!this.reserved.backing.has(label)) return false;
+    while (this.reserved.has(label)) {
       label = this.freshLabel();
-      return true;
-    });
+    }
     return label;
   }
 
   labelledBlank(label: string): Term.BlankNode {
-    const known = this.bnodes.backing.get(label);
+    const known = this.bnodes.get(label);
     if (known !== undefined) return known;
     const node = new Term.BlankNode(`${this.bnodePrefix}${label}`);
-    MutableHashMap.set(this.bnodes, label, node);
+    this.bnodes.set(label, node);
     return node;
   }
 
@@ -976,14 +946,14 @@ class Builder {
     const local = /[^#/:]*$/.exec(quantified)?.[0] ?? '';
     const base = /^[A-Za-z_][A-Za-z0-9_]*$/.test(local) ? local : 'v';
     let name = base;
-    if (MutableHashMap.has(this.variables, base)) {
-      loop((i) => {
+    if (this.variables.has(base)) {
+      for (let i = 0; ; i++) {
         name = `${base}_${i + 1}`;
-        return MutableHashMap.has(this.variables, name);
-      });
+        if (!this.variables.has(name)) break;
+      }
     }
     const node = new Term.Variable(name);
-    MutableHashMap.set(this.variables, name, node);
+    this.variables.set(name, node);
     return node;
   }
 }

@@ -211,7 +211,7 @@ const makeEnv = (
   options?: Options,
 ): Env => ({
   processingMode: options?.processingMode ?? 'json-ld-1.1',
-  contextCache: MutableHashMap.empty(),
+  contextCache: new Map(),
   load: (url) => {
     const hit = MutableHashMap.get(docs, url);
     if (Option.isNone(hit)) throw new NeedDocument(url);

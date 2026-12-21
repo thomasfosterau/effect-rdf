@@ -1,18 +1,15 @@
 /**
  * String-keyed maps for the engine's hot paths (solution mappings, hash
- * joins, indexes). Each is the backing `Map` of a `MutableHashMap`: string
- * keys need no hashing, so `MutableHashMap` stores them there unchanged, and
- * the engine reads and writes it directly, without a `dual` call or an
- * `Option` per lookup. Insertion order is kept, as solution order depends on
- * it.
+ * joins, indexes): native `Map`s, since string keys need no hashing and
+ * the engine reads and writes them without a `dual` call or an `Option` per
+ * lookup. Insertion order is kept, as solution order depends on it.
  *
  * @internal
  */
 import * as Iterable from 'effect/Iterable';
-import * as MutableHashMap from 'effect/MutableHashMap';
 
 /** A new, empty string-keyed map. */
-export const empty = <V>(): Map<string, V> => MutableHashMap.empty<string, V>().backing;
+export const empty = <V>(): Map<string, V> => new Map<string, V>();
 
 /** A copy of a string-keyed map. */
 export const copy = <V>(map: ReadonlyMap<string, V>): Map<string, V> => {

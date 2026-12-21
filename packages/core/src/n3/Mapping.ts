@@ -29,7 +29,6 @@
  */
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
-import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
@@ -39,7 +38,6 @@ import * as Term from '../Term.ts';
 import { rdf } from '../Vocab.ts';
 import * as Guards from './internal/guards.ts';
 import * as Lists from './internal/lists.ts';
-import { loop } from './internal/loop.ts';
 import * as Model from './Model.ts';
 
 /**
@@ -130,12 +128,10 @@ export const toQuadsUnsafe = (
   const reserved = MutableHashSet.fromIterable(Model.blankNodes(self).map((b) => b.value));
   let counter = 0;
   let label = '';
-  const nextLabel = (): boolean => {
-    label = `${prefix}g${(counter++).toString(36)}`;
-    return MutableHashSet.has(reserved, label);
-  };
   const fresh = (): Term.BlankNode => {
-    loop(nextLabel);
+    do {
+      label = `${prefix}g${(counter++).toString(36)}`;
+    } while (MutableHashSet.has(reserved, label));
     return new Term.BlankNode(label);
   };
   const out: Array<Term.Quad> = [];
@@ -201,33 +197,33 @@ interface Graph {
 /** @internal */
 export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
   const all = Arr.sort(quads, Term.compareQuads);
-  const graphs = MutableHashMap.empty<string, Graph>();
+  const graphs = new Map<string, Graph>();
   // Occurrences of blank nodes as subject/object, per graph and in total.
-  const occurrences = MutableHashMap.empty<string, MutableHashMap.MutableHashMap<string, number>>();
+  const occurrences = new Map<string, Map<string, number>>();
   const note = (t: Term.Term, graph: string) => {
     if (Guards.isTriple(t)) {
       throw new Failure(`Triple term ${t.key} cannot be represented in N3`);
     }
     if (!Guards.isBlankNode(t)) return;
-    let m = occurrences.backing.get(t.value);
+    let m = occurrences.get(t.value);
     if (m === undefined) {
-      m = MutableHashMap.empty();
-      MutableHashMap.set(occurrences, t.value, m);
+      m = new Map();
+      occurrences.set(t.value, m);
     }
     Lists.increment(m, graph);
   };
   all.forEach((q) => {
     const g = q.graph.key;
-    const graph = graphs.backing.get(g);
-    if (graph === undefined) MutableHashMap.set(graphs, g, { name: q.graph, quads: [q] });
+    const graph = graphs.get(g);
+    if (graph === undefined) graphs.set(g, { name: q.graph, quads: [q] });
     else graph.quads.push(q);
     note(q.subject, g);
     note(q.object, g);
   });
   const formulaGraphs = MutableHashSet.empty<string>();
-  MutableHashMap.forEach(graphs, ({ name }, key) => {
+  graphs.forEach(({ name }, key) => {
     if (key === '') return;
-    if (!Guards.isBlankNode(name) || !MutableHashMap.has(occurrences, name.value)) {
+    if (!Guards.isBlankNode(name) || !occurrences.has(name.value)) {
       throw new Failure(
         `Named graph ${name.key} cannot be represented in N3: only graphs named by blank nodes that are used as terms map to formulas`,
       );
@@ -235,17 +231,17 @@ export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
     MutableHashSet.add(formulaGraphs, name.value);
   });
 
-  const formulas = MutableHashMap.empty<string, Model.Formula>();
+  const formulas = new Map<string, Model.Formula>();
   const building = MutableHashSet.empty<string>();
 
   const buildGraph = (key: string): Model.Formula => {
-    const graphQuads = graphs.backing.get(key)?.quads ?? [];
+    const graphQuads = graphs.get(key)?.quads ?? [];
     const lists = foldLists(graphQuads, key);
     const term = (t: Term.Subject | Term.Object): Model.N3Term => {
       // `note` has rejected triple terms
       if (Guards.isTriple(t)) throw new Failure(`Triple term ${t.key} cannot be represented in N3`);
       if (!Guards.isBlankNode(t)) return t;
-      const list = lists.heads.backing.get(t.value);
+      const list = lists.heads.get(t.value);
       if (list !== undefined) return new Model.Collection(list.map(term));
       if (MutableHashSet.has(formulaGraphs, t.value)) return formulaOf(t.value);
       return t;
@@ -258,7 +254,7 @@ export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
   };
 
   const formulaOf = (label: string): Model.Formula => {
-    const cached = formulas.backing.get(label);
+    const cached = formulas.get(label);
     if (cached !== undefined) return cached;
     if (MutableHashSet.has(building, label)) {
       throw new Failure(`Graph _:${label} contains a reference to itself`);
@@ -266,15 +262,15 @@ export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
     MutableHashSet.add(building, label);
     const f = buildGraph(`_:${label}`);
     MutableHashSet.remove(building, label);
-    MutableHashMap.set(formulas, label, f);
+    formulas.set(label, f);
     return f;
   };
 
   const foldLists = (graphQuads: ReadonlyArray<Term.Quad>, graphKey: string) => {
-    const first = MutableHashMap.empty<string, Array<Term.Quad>>();
-    const rest = MutableHashMap.empty<string, Array<Term.Quad>>();
-    const other = MutableHashMap.empty<string, number>();
-    const asObject = MutableHashMap.empty<string, number>();
+    const first = new Map<string, Array<Term.Quad>>();
+    const rest = new Map<string, Array<Term.Quad>>();
+    const other = new Map<string, number>();
+    const asObject = new Map<string, number>();
     const restTargets = MutableHashSet.empty<string>();
     graphQuads.forEach((q) => {
       if (Guards.isBlankNode(q.subject)) {
@@ -289,11 +285,11 @@ export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
       }
     });
     const local = (label: string) => {
-      const occ = occurrences.backing.get(label);
+      const occ = occurrences.get(label);
       return (
         occ !== undefined &&
-        MutableHashMap.size(occ) === 1 &&
-        MutableHashMap.has(occ, graphKey) &&
+        occ.size === 1 &&
+        occ.has(graphKey) &&
         !MutableHashSet.has(formulaGraphs, label)
       );
     };
@@ -304,9 +300,9 @@ export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
       (!isHead && (Lists.count(other, label) > 0 || Lists.count(asObject, label) !== 1))
         ? Option.none()
         : Option.zipWith(Lists.single(first, label), Lists.single(rest, label), (f, r) => [f, r]);
-    const heads = MutableHashMap.empty<string, Array<Term.Object>>();
+    const heads = new Map<string, Array<Term.Object>>();
     const consumed = new WeakSet<Term.Quad>();
-    MutableHashMap.forEach(first, (_, label) => {
+    first.forEach((_, label) => {
       if (MutableHashSet.has(restTargets, label) || Option.isNone(cellOf(label, true))) return;
       const otherCount = Lists.count(other, label);
       const refs = Lists.count(asObject, label);

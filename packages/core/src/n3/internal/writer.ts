@@ -4,7 +4,6 @@
  * @internal
  */
 import * as Arr from 'effect/Array';
-import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import * as Iri from '../../Iri.ts';
@@ -13,7 +12,6 @@ import * as Term from '../../Term.ts';
 import { rdf, xsd } from '../../Vocab.ts';
 import * as Model from '../Model.ts';
 import * as Guards from './guards.ts';
-import { loop } from './loop.ts';
 import { isPnChars, isPnCharsBase, isPnCharsU } from './parser.ts';
 import { i18n, log, sameAs } from '../Vocab.ts';
 
@@ -72,12 +70,12 @@ class Writer {
   private readonly base: Option.Option<string>;
   private readonly unit: string;
   private readonly usedPrefixes = MutableHashSet.empty<string>();
-  private readonly blanks = MutableHashMap.empty<string, BlankInfo>();
-  private readonly blankLabels = MutableHashMap.empty<string, string>();
+  private readonly blanks = new Map<string, BlankInfo>();
+  private readonly blankLabels = new Map<string, string>();
   private readonly usedLabels = MutableHashSet.empty<string>();
-  private readonly varNames = MutableHashMap.empty<string, string>();
+  private readonly varNames = new Map<string, string>();
   /** Subject groups of inlinable blank nodes, per formula. */
-  private readonly inlineGroups = MutableHashMap.empty<string, Array<Model.Statement>>();
+  private readonly inlineGroups = new Map<string, Array<Model.Statement>>();
   private readonly inlinable = MutableHashSet.empty<string>();
   private readonly emitted = MutableHashSet.empty<string>();
 
@@ -91,7 +89,7 @@ class Writer {
 
   run(): string {
     this.analyse(this.root);
-    MutableHashMap.forEach(this.blanks, (info, label) => {
+    this.blanks.forEach((info, label) => {
       if (!info.predicate && info.refs <= 1 && !info.shared) {
         MutableHashSet.add(this.inlinable, label);
       }
@@ -115,13 +113,13 @@ class Writer {
 
   /** The blank node's information, made (in `f`) on first sight. */
   private info(label: string, f: Model.Formula): BlankInfo {
-    const known = this.blanks.backing.get(label);
+    const known = this.blanks.get(label);
     if (known !== undefined) {
       if (known.formula !== f) known.shared = true;
       return known;
     }
     const info: BlankInfo = { refs: 0, predicate: false, formula: f, shared: false };
-    MutableHashMap.set(this.blanks, label, info);
+    this.blanks.set(label, info);
     return info;
   }
 
@@ -156,16 +154,16 @@ class Writer {
   // ---------------------------------------------------------------------------
 
   private formulaBody(f: Model.Formula, depth: number): string {
-    const groups = MutableHashMap.empty<string, Group>();
+    const groups = new Map<string, Group>();
     f.statements.forEach((s) => {
       const k = s.subject.key;
-      let g = groups.backing.get(k);
+      let g = groups.get(k);
       if (g === undefined) {
         g = { first: s, statements: [s] };
-        MutableHashMap.set(groups, k, g);
+        groups.set(k, g);
       } else g.statements.push(s);
       if (this.isInlinable(s.subject)) {
-        MutableHashMap.set(this.inlineGroups, s.subject.value, g.statements);
+        this.inlineGroups.set(s.subject.value, g.statements);
       }
     });
     const pad = this.unit.repeat(depth);
@@ -185,9 +183,9 @@ class Writer {
       );
     };
     const deferred: Array<Group> = [];
-    MutableHashMap.forEach(groups, (g) => {
+    groups.forEach((g) => {
       const subject = g.first.subject;
-      if (this.isInlinable(subject) && this.blanks.backing.get(subject.value)?.refs === 1) {
+      if (this.isInlinable(subject) && this.blanks.get(subject.value)?.refs === 1) {
         deferred.push(g);
         return;
       }
@@ -209,19 +207,19 @@ class Writer {
     depth: number,
     separator: string,
   ): string {
-    const byPredicate = MutableHashMap.empty<
+    const byPredicate = new Map<
       string,
       { predicate: Model.N3Term; objects: Array<Model.N3Term> }
     >();
     statements.forEach((s) => {
       const k = s.predicate.key;
-      const e = byPredicate.backing.get(k);
+      const e = byPredicate.get(k);
       if (e === undefined) {
-        MutableHashMap.set(byPredicate, k, { predicate: s.predicate, objects: [s.object] });
+        byPredicate.set(k, { predicate: s.predicate, objects: [s.object] });
       } else e.objects.push(s.object);
     });
     return Arr.map(
-      Arr.fromIterable(MutableHashMap.values(byPredicate)),
+      Arr.fromIterable(byPredicate.values()),
       ({ predicate, objects }) =>
         `${this.verb(predicate, depth)} ${objects.map((o) => this.term(o, depth)).join(', ')}`,
     ).join(separator);
@@ -268,29 +266,27 @@ class Writer {
   private blank(b: Term.BlankNode, depth: number): string {
     if (MutableHashSet.has(this.inlinable, b.value) && !MutableHashSet.has(this.emitted, b.value)) {
       MutableHashSet.add(this.emitted, b.value);
-      const g = this.inlineGroups.backing.get(b.value);
+      const g = this.inlineGroups.get(b.value);
       if (g === undefined || Arr.isReadonlyArrayEmpty(g)) return '[]';
       const pad = this.unit.repeat(depth + 1);
       return `[ ${this.predicateObjects(g, depth + 1, ` ;\n${pad}`)} ]`;
     }
-    const known = this.blankLabels.backing.get(b.value);
+    const known = this.blankLabels.get(b.value);
     if (known !== undefined) return `_:${known}`;
-    let label = BLANK_LABEL.test(b.value) ? b.value : `b${MutableHashMap.size(this.blankLabels)}`;
-    loop(() => {
-      if (!MutableHashSet.has(this.usedLabels, label)) return false;
+    let label = BLANK_LABEL.test(b.value) ? b.value : `b${this.blankLabels.size}`;
+    while (MutableHashSet.has(this.usedLabels, label)) {
       label = `${label}_`;
-      return true;
-    });
+    }
     MutableHashSet.add(this.usedLabels, label);
-    MutableHashMap.set(this.blankLabels, b.value, label);
+    this.blankLabels.set(b.value, label);
     return `_:${label}`;
   }
 
   private variable(v: Term.Variable): string {
-    const known = this.varNames.backing.get(v.value);
+    const known = this.varNames.get(v.value);
     if (known !== undefined) return `?${known}`;
-    const name = isVarName(v.value) ? v.value : `v${MutableHashMap.size(this.varNames)}`;
-    MutableHashMap.set(this.varNames, v.value, name);
+    const name = isVarName(v.value) ? v.value : `v${this.varNames.size}`;
+    this.varNames.set(v.value, name);
     return `?${name}`;
   }
 

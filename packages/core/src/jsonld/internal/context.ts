@@ -21,7 +21,6 @@ import {
 } from './util.ts';
 import * as Arr from 'effect/Array';
 import * as Iterable from 'effect/Iterable';
-import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
@@ -56,7 +55,7 @@ export interface Env {
   readonly processingMode: ProcessingMode;
   readonly load: (url: string, profile?: string) => LoadedDocument;
   /** Cache of remote contexts (keyed by URL). */
-  readonly contextCache: MutableHashMap.MutableHashMap<string, LoadedContext>;
+  readonly contextCache: Map<string, LoadedContext>;
 }
 
 /** @internal */
@@ -69,7 +68,7 @@ export class NeedDocument {
 
 /** @internal */
 export interface DefineState {
-  readonly defined: MutableHashMap.MutableHashMap<string, boolean>;
+  readonly defined: Map<string, boolean>;
   readonly baseUrl: string | null;
   readonly protected: boolean;
   readonly overrideProtected: boolean;
@@ -104,16 +103,13 @@ export interface ActiveContext {
   vocab?: string;
   language?: string;
   direction?: 'ltr' | 'rtl';
-  terms: MutableHashMap.MutableHashMap<string, TermDefinition>;
+  terms: Map<string, TermDefinition>;
   previous?: ActiveContext;
   inverse?: InverseContext;
 }
 
 /** @internal */
-export type InverseContext = MutableHashMap.MutableHashMap<
-  string,
-  globalThis.Record<string, ContainerEntry>
->;
+export type InverseContext = Map<string, globalThis.Record<string, ContainerEntry>>;
 
 /** @internal */
 export interface ContainerEntry {
@@ -126,7 +122,7 @@ export interface ContainerEntry {
 export const initialContext = (base: string | null): ActiveContext => ({
   base,
   originalBase: base,
-  terms: MutableHashMap.empty(),
+  terms: new Map(),
 });
 
 /**
@@ -135,9 +131,7 @@ export const initialContext = (base: string | null): ActiveContext => ({
  * @internal
  */
 export const termOf = (active: ActiveContext, term: string): Option.Option<TermDefinition> =>
-  // Terms are strings, which a `MutableHashMap` keeps in its `backing` map: one lookup there
-  // is the whole of `MutableHashMap.get` for them (this runs for every key expanded).
-  Option.fromUndefinedOr(active.terms.backing.get(term));
+  Option.fromUndefinedOr(active.terms.get(term));
 
 /**
  * The definition of `term`, when it carries a scoped context.
@@ -151,7 +145,7 @@ const cloneContext = (ctx: ActiveContext): ActiveContext => {
   const out: ActiveContext = {
     base: ctx.base,
     originalBase: ctx.originalBase,
-    terms: MutableHashMap.fromIterable(ctx.terms),
+    terms: new Map(ctx.terms),
   };
   if (ctx.vocab !== undefined) out.vocab = ctx.vocab;
   if (ctx.language !== undefined) out.language = ctx.language;
@@ -193,7 +187,7 @@ export const applyTypeScopedContexts = (
 
 /** Loads a remote context (once per run), failing with `invalid remote context`. */
 const remoteContext = (env: Env, url: string): LoadedContext =>
-  Option.getOrElse(MutableHashMap.get(env.contextCache, url), () => {
+  Option.getOrElse(Option.fromUndefinedOr(env.contextCache.get(url)), () => {
     const doc = loadContextDocument(env, url);
     if (!isObject(doc.document) || !('@context' in doc.document)) {
       fail('invalid remote context', url);
@@ -202,7 +196,7 @@ const remoteContext = (env: Env, url: string): LoadedContext =>
       context: doc.document['@context'],
       documentUrl: doc.documentUrl,
     };
-    MutableHashMap.set(env.contextCache, url, loaded);
+    env.contextCache.set(url, loaded);
     return loaded;
   });
 
@@ -278,10 +272,7 @@ const nullified = (
   overrideProtected: boolean,
   propagate: boolean,
 ): ActiveContext => {
-  if (
-    !overrideProtected &&
-    Iterable.some(MutableHashMap.values(result.terms), (def) => def.protected)
-  ) {
+  if (!overrideProtected && Iterable.some(result.terms.values(), (def) => def.protected)) {
     fail('invalid context nullification');
   }
   const reset = initialContext(active.originalBase);
@@ -317,7 +308,7 @@ const processLocalContext = (
   checkFlags(env, context);
   // 5.12, 5.13
   const state: DefineState = {
-    defined: MutableHashMap.empty(),
+    defined: new Map(),
     baseUrl,
     protected: context['@protected'] === true,
     overrideProtected,
@@ -472,14 +463,14 @@ export const createTermDefinition = (
 ): void => {
   const { defined, baseUrl, overrideProtected, remoteContexts } = state;
   // 1
-  const status = MutableHashMap.get(defined, term);
+  const status = Option.fromUndefinedOr(defined.get(term));
   if (Option.isSome(status)) {
     if (status.value) return;
     fail('cyclic IRI mapping', term);
   }
   // 2
   if (term === '') fail('invalid term definition', 'empty term');
-  MutableHashMap.set(defined, term, false);
+  defined.set(term, false);
   // 3
   let value = local[term];
   // 4, 5
@@ -495,12 +486,12 @@ export const createTermDefinition = (
   } else if (isKeyword(term)) {
     fail('keyword redefinition', term);
   } else if (hasKeywordForm(term)) {
-    MutableHashMap.set(defined, term, true);
+    defined.set(term, true);
     return;
   }
   // 6
   const previous = termOf(active, term);
-  MutableHashMap.remove(active.terms, term);
+  active.terms.delete(term);
   // 7, 8, 9
   let simpleTerm = false;
   if (value === null) value = { '@id': null };
@@ -548,7 +539,7 @@ export const createTermDefinition = (
     const rev = value['@reverse'];
     if (!isString(rev)) fail('invalid IRI mapping');
     if (hasKeywordForm(rev)) {
-      MutableHashMap.set(defined, term, true);
+      defined.set(term, true);
       return;
     }
     const iri = expandIri(env, active, rev, true, false, local, state);
@@ -568,7 +559,7 @@ export const createTermDefinition = (
     } else {
       if (!isString(id)) fail('invalid IRI mapping');
       if (!isKeyword(id) && hasKeywordForm(id)) {
-        MutableHashMap.set(defined, term, true);
+        defined.set(term, true);
         return;
       }
       const iri = expandIri(env, active, id, true, false, local, state);
@@ -578,7 +569,7 @@ export const createTermDefinition = (
       if (iri === '@context') fail('invalid keyword alias');
       def.iri = iri;
       if (term.slice(1, -1).includes(':') || term.includes('/')) {
-        MutableHashMap.set(defined, term, true);
+        defined.set(term, true);
         const termIri = expandIri(env, active, term, true, false, local, state);
         if (termIri !== iri) fail('invalid IRI mapping', term);
       }
@@ -692,7 +683,7 @@ const finishDefinition = (
   def: TermDefinition,
   previous: Option.Option<TermDefinition>,
   overrideProtected: boolean,
-  defined: MutableHashMap.MutableHashMap<string, boolean>,
+  defined: Map<string, boolean>,
 ): void => {
   // 28
   const kept = Option.filter(previous, (p) => !overrideProtected && p.protected);
@@ -700,17 +691,17 @@ const finishDefinition = (
     fail('protected term redefinition', term);
   }
   // 29
-  MutableHashMap.set(
-    active.terms,
+  active.terms.set(
     term,
     Option.getOrElse(kept, () => def),
   );
-  MutableHashMap.set(defined, term, true);
+  defined.set(term, true);
 };
 
 /** Whether the definition of `term` is still to be created from `local` (§4.2, step 3). */
 const isPending = (local: JsonObject, state: DefineState, term: string): boolean =>
-  hasOwn(local, term) && !Option.getOrElse(MutableHashMap.get(state.defined, term), () => false);
+  hasOwn(local, term) &&
+  !Option.getOrElse(Option.fromUndefinedOr(state.defined.get(term)), () => false);
 
 const sameDefinition = (a: TermDefinition, b: TermDefinition): boolean =>
   a.iri === b.iri &&
