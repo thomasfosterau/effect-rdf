@@ -13,6 +13,7 @@
     "rdf",
     "rdf-json",
     "rdf-star",
+    "rdfa",
     "rdfxml",
     "shacl",
     "shex",
@@ -54,6 +55,8 @@
     "./ntriples/*": "./src/ntriples/*.ts",
     "./rdfjson": "./src/rdfjson/index.ts",
     "./rdfjson/*": "./src/rdfjson/*.ts",
+    "./rdfa": "./src/rdfa/index.ts",
+    "./rdfa/*": "./src/rdfa/*.ts",
     "./rdfxml": "./src/rdfxml/index.ts",
     "./rdfxml/*": "./src/rdfxml/*.ts",
     "./shacl": "./src/shacl/index.ts",
@@ -119,6 +122,14 @@
       "./rdfjson/*": {
         "types": "./dist/rdfjson/*.d.mts",
         "default": "./dist/rdfjson/*.mjs"
+      },
+      "./rdfa": {
+        "types": "./dist/rdfa/index.d.mts",
+        "default": "./dist/rdfa/index.mjs"
+      },
+      "./rdfa/*": {
+        "types": "./dist/rdfa/*.d.mts",
+        "default": "./dist/rdfa/*.mjs"
       },
       "./rdfxml": {
         "types": "./dist/rdfxml/index.d.mts",

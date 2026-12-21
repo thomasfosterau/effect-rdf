@@ -285,6 +285,7 @@ export default defineConfig({
           'packages/core/src/n3/internal/parser.ts',
           'packages/core/src/n3/internal/writer.ts',
           'packages/core/src/ntriples/internal/lineParser.ts',
+          'packages/core/src/rdfa/internal/processor.ts',
           'packages/core/src/rdfxml/internal/builder.ts',
           'packages/core/src/sparql/Optimizer.ts',
           'packages/core/src/sparql/internal/evaluator.ts',
@@ -298,7 +299,7 @@ export default defineConfig({
       },
       // String- and number-keyed maps on hot paths (SPARQL solution mappings,
       // hash joins and indexes; the N3 parser, writer, reasoner and
-      // isomorphism; the JSON-LD active context) are native `Map`s: these keys
+      // isomorphism; the JSON-LD active context; the RDFa list and label maps) are native `Map`s: these keys
       // need no hashing, and a `MutableHashMap` lookup costs a `dual` call and
       // an `Option` each.
       {
@@ -312,6 +313,7 @@ export default defineConfig({
           'packages/core/src/n3/internal/lists.ts',
           'packages/core/src/n3/internal/parser.ts',
           'packages/core/src/n3/internal/writer.ts',
+          'packages/core/src/rdfa/internal/processor.ts',
           'packages/core/src/sparql/internal/stringMap.ts',
         ],
         rules: { 'effect/avoid-native-object-helpers': 'off' },

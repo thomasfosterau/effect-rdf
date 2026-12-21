@@ -110,7 +110,8 @@ program.pipe(Effect.provide(Observability));
 ```
 effect-rdf ── Term · Dataset · Serialization · Formats · PrefixMap · Rdfs · Isomorphism (root entry)
  ├─ syntaxes: /ntriples · /turtle · /n3 · /jsonld · /rdfxml · /rdfjson
- │   └─ /xmp (on /rdfxml)
+ │   ├─ /xmp (on /rdfxml)
+ │   └─ /rdfa (HTML, through effect-xml)
  ├─ /csvw (CSV on the Web)
  ├─ /shacl ── SparqlConstraintEvaluator ←─ /sparql/shacl
  ├─ /sparql ── engine · protocol handler and client · QuadStore / QueryCapability ←─ /sparql/sql

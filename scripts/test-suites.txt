@@ -11,3 +11,4 @@ shexTest          shexSpec/shexTest       c22838910367ca382cb7fee730efcfe9cb2b98
 N3                w3c/N3                  1d29dea774d3e5a97883ebbc8ab033a176ac11b5
 csvw              w3c/csvw                b3f461db0e86a68c019bc1f912e86f3555907e34
 veraPDF-corpus    veraPDF/veraPDF-corpus  bb75f4f0073d9350dfd058c0162a367e6fadf25e
+rdfa              rdfa/rdfa.github.io     b388107da8900b6f2a0c42d95ab468e6cf554a4a

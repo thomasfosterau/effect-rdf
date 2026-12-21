@@ -51,4 +51,7 @@ fetch csvw '/tests/'
 # veraPDF's PDF/A and PDF/UA corpus, for XMP (effect-rdf/xmp): only its metadata
 # sections (the whole corpus is several hundred MB).
 fetch veraPDF-corpus '/*/*Metadata/' '/Isartor test files/*/*Metadata/'
+# The RDFa test suite (effect-rdf/rdfa): only its test-suite/ directory (the
+# repository is the rdfa.info site).
+fetch rdfa '/test-suite/'
 echo "Test suites available in $DIR"

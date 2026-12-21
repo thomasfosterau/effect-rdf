@@ -10,7 +10,7 @@ An [RDF 1.2](https://www.w3.org/TR/rdf12-concepts/) / RDF-star toolkit for [Effe
 ```sh
 pnpm add effect @thomasfosterau/effect-rdf
 pnpm add @thomasfosterau/effect-parse # the syntax and SPARQL subpaths
-pnpm add @thomasfosterau/effect-xml   # /rdfxml, /xmp and /sparql
+pnpm add @thomasfosterau/effect-xml   # /rdfa, /rdfxml, /xmp and /sparql
 pnpm add @thomasfosterau/effect-ext   # /csvw
 ```
 
@@ -42,6 +42,7 @@ The root entry is the data model; each module is also its own subpath (`@thomasf
 | `/turtle`                                | Turtle and TriG; the W3C manifest reader                                                                          | [turtle](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/turtle.md)         |
 | `/n3`                                    | Notation3 and a forward-chaining reasoner                                                                         | [n3](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/n3.md)                 |
 | `/jsonld`                                | JSON-LD 1.1                                                                                                       | [jsonld](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/jsonld.md)         |
+| `/rdfa`                                  | RDFa 1.1 in HTML                                                                                                  | [rdfa](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/rdfa.md)             |
 | `/rdfxml`                                | RDF/XML and Exclusive XML Canonicalization                                                                        | [rdfxml](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/rdfxml.md)         |
 | `/rdfjson`                               | RDF/JSON                                                                                                          | [rdfjson](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/rdfjson.md)       |
 | `/xmp`                                   | XMP packets; JPEG and PNG extraction                                                                              | [xmp](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/xmp.md)               |

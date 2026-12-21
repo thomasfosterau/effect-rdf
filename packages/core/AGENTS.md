@@ -4,7 +4,7 @@ The data model at the root, one nested subpath per syntax and engine (listed in 
 
 ## Boundary
 
-- Peers: `effect`; optional `@thomasfosterau/effect-parse` (the syntax and SPARQL-parser subpaths), `@thomasfosterau/effect-xml` (`/rdfxml`, `/xmp`, `/sparql` and the subpaths on it) and `@thomasfosterau/effect-ext` (`/csvw` only, through its `./UriTemplate` entry). The root entry, the flat modules, `/rdfjson`, `/csvw`, `/shacl` and `/sparql/sql` import neither effect-parse nor effect-xml, not even for a type. `test/ModuleGraph.test.ts` pins which entry reaches which peer.
+- Peers: `effect`; optional `@thomasfosterau/effect-parse` (the syntax and SPARQL-parser subpaths), `@thomasfosterau/effect-xml` (`/rdfa` through its `./Html` entry, `/rdfxml`, `/xmp`, `/sparql` and the subpaths on it) and `@thomasfosterau/effect-ext` (`/csvw` only, through its `./UriTemplate` entry). The root entry, the flat modules, `/rdfjson`, `/csvw`, `/shacl` and `/sparql/sql` import neither effect-parse nor effect-xml, not even for a type. `test/ModuleGraph.test.ts` pins which entry reaches which peer.
 - No runtime dependency, no Node platform package and no SQL driver in `src/`. The SQL drivers and PGlite are devDependencies for `/sparql/sql`'s suites.
 - A subpath imports the data model and other subpaths by relative path, never by the package name (examples and tests use the name). The data model never imports a subpath, and the module graph is acyclic.
 - A new subpath: `exports` / `publishConfig.exports`, `subpaths` in `vite.config.ts`, an `entry` glob in `.fallowrc.json`, its place in `test/ModuleGraph.test.ts`, and a page in `docs/`.
