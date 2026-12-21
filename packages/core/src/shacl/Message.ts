@@ -63,11 +63,13 @@ export const variables = (template: string): ReadonlyArray<string> =>
  * @since 0.1.0
  * @category substitution
  */
-export const format = (template: string, lookup: (name: string) => Term.Term | undefined): string =>
-  template.replace(placeholder, (match, name: string) => {
-    const value = lookup(name);
-    return value === undefined ? match : display(value);
-  });
+export const format = (
+  template: string,
+  lookup: (name: string) => Option.Option<Term.Term>,
+): string =>
+  template.replace(placeholder, (match, name: string) =>
+    Option.match(lookup(name), { onNone: () => match, onSome: display }),
+  );
 
 /**
  * Substitutes the placeholders of a message literal, keeping its language
@@ -78,7 +80,7 @@ export const format = (template: string, lookup: (name: string) => Term.Term | u
  */
 export const substitute = (
   message: Term.Literal,
-  lookup: (name: string) => Term.Term | undefined,
+  lookup: (name: string) => Option.Option<Term.Term>,
 ): Term.Literal => {
   const value = format(message.value, lookup);
   return value === message.value

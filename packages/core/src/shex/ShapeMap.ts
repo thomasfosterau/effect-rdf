@@ -115,10 +115,10 @@ export type FixedShapeMap = ReadonlyArray<Association>;
  * @category models
  */
 export interface ParseOptions {
-  readonly baseIri?: string | undefined;
-  readonly prefixes?: Readonly<Record<string, string>> | undefined;
+  readonly baseIri?: string;
+  readonly prefixes?: Readonly<Record<string, string>>;
   /** Prefixes used only for shape labels (e.g. those of the schema). */
-  readonly shapePrefixes?: Readonly<Record<string, string>> | undefined;
+  readonly shapePrefixes?: Readonly<Record<string, string>>;
 }
 
 /** The options of the current parse, for resolving IRIs. */

@@ -102,14 +102,14 @@ export interface Options {
    * Definitions for shapes declared `EXTERNAL`, given as a schema whose
    * declarations share the external labels.
    */
-  readonly externalShapes?: ShExJ.Schema | undefined;
+  readonly externalShapes?: ShExJ.Schema;
   /**
    * Code for semantic actions written without code (`%<name>%`), matched by
    * action name.
    */
-  readonly externalSemActs?: ReadonlyArray<ShExJ.SemAct> | undefined;
+  readonly externalSemActs?: ReadonlyArray<ShExJ.SemAct>;
   /** The IRI of the schema itself, so that circular imports of it are ignored. */
-  readonly schemaIri?: string | undefined;
+  readonly schemaIri?: string;
 }
 
 /**
@@ -250,7 +250,7 @@ export const make = Effect.fnUntraced(function* (schema: ShExJ.Schema, options: 
       const engine = new Engine(index, dataset, handler, externs);
       const startFailure = engine.runSemActs(resolved.startActs, {
         site: 'start',
-        node: undefined,
+        node: Option.none(),
       });
       const results: Array<ShapeResult> = fixed.map((a) => {
         const reason = Option.orElse(startFailure, () =>

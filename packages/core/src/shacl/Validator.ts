@@ -136,26 +136,26 @@ export interface ValidateOptions {
    * the data graph declares `sh:shapesGraph`, or the shapes and data live in
    * the same document). Default `false`.
    */
-  readonly includeShapesGraph?: boolean | undefined;
+  readonly includeShapesGraph?: boolean;
   /**
    * What to do with SHACL-SPARQL constraints and targets when no
    * `Sparql.SparqlConstraintEvaluator` is provided: `"fail"` (default) fails
    * with an `UnsupportedFeatureError`, `"ignore"` skips them.
    */
-  readonly sparql?: 'fail' | 'ignore' | undefined;
+  readonly sparql?: 'fail' | 'ignore';
   /**
    * What to do when a shape is (directly or indirectly) validated against a
    * focus node while it is already being validated against the same node:
    * `"fail"` (default) fails with a `RecursiveShapeError`, `"ignore"` treats
    * the recursive reference as conforming.
    */
-  readonly recursion?: 'fail' | 'ignore' | undefined;
+  readonly recursion?: 'fail' | 'ignore';
   /**
    * Attach the nested results that caused `sh:node`, `sh:not`, `sh:and`,
    * `sh:or`, `sh:xone` and qualified value shape results as `sh:detail`.
    * Default `false`.
    */
-  readonly details?: boolean | undefined;
+  readonly details?: boolean;
 }
 
 // -----------------------------------------------------------------------------
@@ -349,8 +349,7 @@ const pathTerm = (path: Path.Path): Term.Term =>
 const substituteMessages = (
   messages: ReadonlyArray<Term.Literal>,
   lookup: (name: string) => Option.Option<Term.Term>,
-): ReadonlyArray<Term.Literal> =>
-  messages.map((m) => Message.substitute(m, (name) => Option.getOrUndefined(lookup(name))));
+): ReadonlyArray<Term.Literal> => messages.map((m) => Message.substitute(m, lookup));
 
 /** The value of the last parameter of that name. */
 const parameterNamed = (
@@ -1078,7 +1077,7 @@ export interface SchemaOptions extends ValidateOptions {
    * report's own `conforms`, which is false whenever there is any result).
    * Results with a custom severity count as violations.
    */
-  readonly failOn?: 'violation' | 'warning' | 'info' | undefined;
+  readonly failOn?: 'violation' | 'warning' | 'info';
 }
 
 const severityRank = (severity: Term.NamedNode): number =>

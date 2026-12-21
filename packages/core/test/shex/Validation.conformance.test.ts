@@ -101,8 +101,8 @@ const runEntry = (entry: Entry) =>
     const prints: Array<string> = [];
     const report = yield* Validator.validate(dataset, schema, map, {
       schemaIri,
-      externalSemActs,
-      externalShapes,
+      ...(externalSemActs !== undefined && { externalSemActs }),
+      ...(externalShapes !== undefined && { externalShapes }),
     }).pipe(
       Effect.provideService(Validator.SchemaLoader, loader),
       Effect.provideService(

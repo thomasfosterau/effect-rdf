@@ -564,8 +564,12 @@ describe('SHACL-SPARQL extension point', () => {
   );
 });
 
-const messageLookup = (name: string) =>
-  name === 'value' ? ex('a') : name === 'n' ? Term.literal('3', xsd.integer) : undefined;
+const messageLookup = (name: string): Option.Option<Term.Term> =>
+  name === 'value'
+    ? Option.some(ex('a'))
+    : name === 'n'
+      ? Option.some(Term.literal('3', xsd.integer))
+      : Option.none();
 
 describe('Message templates', () => {
   it('substitutes {?var} and {$var} placeholders', () => {

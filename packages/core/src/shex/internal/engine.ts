@@ -150,7 +150,7 @@ const satisfiesExpr: (
   Match.when({ type: 'NodeConstraint' }, (e, _e, engine, n) => {
     const r = checkNodeConstraint(n, e);
     if (Option.isSome(r)) return r;
-    return engine.runSemActs(e.semActs, { site: 'nodeConstraint', node: n });
+    return engine.runSemActs(e.semActs, { site: 'nodeConstraint', node: Option.some(n) });
   }),
   Match.when({ type: 'ShapeExternal' }, (_e, _input, engine, n, ctx, deps, declLabel) =>
     Option.match(
@@ -546,7 +546,11 @@ export class Engine {
       const matched = Arr.map(assignment, ({ arc }) => arc.triple);
       const tcFailure = Arr.findFirst(assignment, ({ arc, tc }) =>
         localIndex.has(tc)
-          ? this.runSemActs(tc.semActs, { site: 'tripleConstraint', node: n, triple: arc.triple })
+          ? this.runSemActs(tc.semActs, {
+              site: 'tripleConstraint',
+              node: Option.some(n),
+              triple: arc.triple,
+            })
           : success,
       );
       if (Option.isSome(tcFailure)) return tcFailure;
@@ -554,7 +558,11 @@ export class Engine {
         const r = this.groupSemActs(shape.expression, counts, localIndex, n, matched);
         if (Option.isSome(r)) return r;
       }
-      return this.runSemActs(shape.semActs, { site: 'shape', node: n, triples: matched });
+      return this.runSemActs(shape.semActs, {
+        site: 'shape',
+        node: Option.some(n),
+        triples: matched,
+      });
     };
 
     const search = (i: number): boolean => {
@@ -673,7 +681,11 @@ export class Engine {
       });
       if (Option.isSome(failed)) return failed.value;
       if (used || cardinality(te).min > 0) {
-        const r = this.runSemActs(te.semActs, { site: 'tripleExpression', node: n, triples });
+        const r = this.runSemActs(te.semActs, {
+          site: 'tripleExpression',
+          node: Option.some(n),
+          triples,
+        });
         if (Option.isSome(r)) return { used, r };
       }
       return { used, r: success };
