@@ -76,21 +76,21 @@ export interface ConstraintInput {
  * @category models
  */
 export interface Violation {
-  readonly focusNode?: Term.GroundTerm | undefined;
-  readonly value?: Term.GroundTerm | undefined;
-  readonly path?: Path.Path | undefined;
+  readonly focusNode?: Term.GroundTerm;
+  readonly value?: Term.GroundTerm;
+  readonly path?: Path.Path;
   /**
    * The result messages, possibly containing `{?var}` / `{$var}`
    * placeholders, which the validator substitutes from `bindings`.
    */
-  readonly messages?: ReadonlyArray<Term.Literal> | undefined;
-  readonly severity?: Term.NamedNode | undefined;
+  readonly messages?: ReadonlyArray<Term.Literal>;
+  readonly severity?: Term.NamedNode;
   /**
    * The variables available to message templates: the solution of the
    * query and, for SPARQL-based constraint components, the parameter values
    * by parameter name.
    */
-  readonly bindings?: HashMap.HashMap<string, Term.GroundTerm> | undefined;
+  readonly bindings?: HashMap.HashMap<string, Term.GroundTerm>;
 }
 
 /**

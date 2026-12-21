@@ -38,11 +38,11 @@ export type SemActSite =
 export interface SemActContext {
   readonly site: SemActSite;
   /** The node being validated (the focus node, or the value node for node constraints). */
-  readonly node: Term.Term | undefined;
+  readonly node: Option.Option<Term.Term>;
   /** For triple constraint actions: the matched triple (as written in the data). */
-  readonly triple?: Term.Triple | undefined;
+  readonly triple?: Term.Triple;
   /** For shape and triple expression actions: the triples matched. */
-  readonly triples?: ReadonlyArray<Term.Triple> | undefined;
+  readonly triples?: ReadonlyArray<Term.Triple>;
 }
 
 /**
@@ -77,7 +77,7 @@ export const SemActHandler: Context.Reference<Handler> = Context.Reference<Handl
 export const make = (
   handlers: Record.ReadonlyRecord<
     string,
-    (code: string | undefined, context: SemActContext) => boolean
+    (code: Option.Option<string>, context: SemActContext) => boolean
   >,
 ): Handler => {
   const prefixes = Arr.filter(
@@ -86,10 +86,12 @@ export const make = (
   );
   return (action, context) => {
     const exact = handlers[action.name];
-    if (exact !== undefined) return Option.some(exact(action.code, context));
+    if (exact !== undefined) {
+      return Option.some(exact(Option.fromUndefinedOr(action.code), context));
+    }
     return Option.map(
       Arr.findFirst(prefixes, ([name]) => action.name.startsWith(name)),
-      ([, h]) => h(action.code, context),
+      ([, h]) => h(Option.fromUndefinedOr(action.code), context),
     );
   };
 };
@@ -178,16 +180,16 @@ export const testExtension = (
     let line: string;
     if (v !== undefined) {
       const t = context.triple;
+      const orNode = (pick: Option.Option<Term.Term>): Option.Option<Term.Term> =>
+        Option.orElse(pick, () => context.node);
       line = Option.match(
-        Option.fromUndefinedOr(
-          v === 's'
-            ? (t?.subject ?? context.node)
-            : v === 'p'
-              ? t?.predicate
-              : v === 'o'
-                ? (t?.object ?? context.node)
-                : context.node,
-        ),
+        v === 's'
+          ? orNode(Option.fromUndefinedOr(t?.subject))
+          : v === 'p'
+            ? Option.fromUndefinedOr(t?.predicate)
+            : v === 'o'
+              ? orNode(Option.fromUndefinedOr(t?.object))
+              : context.node,
         { onNone: () => '', onSome: termText },
       );
     } else line = unescapeBackslashes(dq ?? sq ?? '');

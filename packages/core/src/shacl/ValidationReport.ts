@@ -67,12 +67,12 @@ export const makeResult = (fields: {
   readonly focusNode: Term.GroundTerm;
   readonly sourceShape: Term.NamedNode | Term.BlankNode;
   readonly sourceConstraintComponent: Term.NamedNode | Term.BlankNode;
-  readonly severity?: Term.NamedNode | undefined;
-  readonly resultPath?: Option.Option<Path.Path> | undefined;
-  readonly value?: Option.Option<Term.GroundTerm> | undefined;
-  readonly sourceConstraint?: Option.Option<Term.NamedNode | Term.BlankNode> | undefined;
-  readonly messages?: ReadonlyArray<Term.Literal> | undefined;
-  readonly details?: ReadonlyArray<ValidationResult> | undefined;
+  readonly severity?: Term.NamedNode;
+  readonly resultPath?: Option.Option<Path.Path>;
+  readonly value?: Option.Option<Term.GroundTerm>;
+  readonly sourceConstraint?: Option.Option<Term.NamedNode | Term.BlankNode>;
+  readonly messages?: ReadonlyArray<Term.Literal>;
+  readonly details?: ReadonlyArray<ValidationResult>;
 }): ValidationResult => ({
   _tag: 'ValidationResult',
   focusNode: fields.focusNode,
@@ -264,11 +264,11 @@ export const formatResult = (r: ValidationResult): string => {
  */
 export interface ToDatasetOptions {
   /** The graph to write the report into (default graph by default). */
-  readonly graph?: Term.Graph | undefined;
+  readonly graph?: Term.Graph;
   /** Include `sh:detail` results (default `true`). */
-  readonly details?: boolean | undefined;
+  readonly details?: boolean;
   /** Include `sh:resultMessage` values (default `true`). */
-  readonly messages?: boolean | undefined;
+  readonly messages?: boolean;
 }
 
 /**

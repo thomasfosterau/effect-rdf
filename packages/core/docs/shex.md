@@ -137,7 +137,8 @@ import { SemAct } from '@thomasfosterau/effect-rdf/shex';
 
 // Dispatch on action names (a name ending in / or # covers its namespace).
 const handler = SemAct.make({
-  'http://example.org/ext/check': (code, ctx) => ctx.triple !== undefined && code !== 'reject',
+  'http://example.org/ext/check': (code, ctx) =>
+    ctx.triple !== undefined && !Option.contains(code, 'reject'),
 });
 
 Validator.validate(data, schema, map).pipe(

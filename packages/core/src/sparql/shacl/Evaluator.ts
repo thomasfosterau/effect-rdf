@@ -42,6 +42,7 @@ import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
+import type * as Types from 'effect/Types';
 import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Stream from 'effect/Stream';
@@ -61,9 +62,9 @@ export interface EvaluatorOptions {
    * The IRI under which the shapes graph is visible as a named graph
    * (`$shapesGraph`). Defaults to `urn:x-shacl:shapesGraph`.
    */
-  readonly shapesGraphIri?: string | undefined;
+  readonly shapesGraphIri?: string;
   /** Options of the SPARQL engine (e.g. extension `functions`). */
-  readonly engine?: Omit<Engine.EngineOptions, 'unionDefaultGraph'> | undefined;
+  readonly engine?: Omit<Engine.EngineOptions, 'unionDefaultGraph'>;
 }
 
 /**
@@ -178,13 +179,16 @@ const toViolation = (
   const message = solution.get('message');
   // Solution bindings take precedence over parameter values of the same name.
   const bindings = HashMap.fromIterable(Bindings.fromEntries([...parameters, ...solution]).map);
-  return Effect.succeed({
-    focusNode: solution.get('this'),
-    path: Term.isNamedNode(path) ? Path.predicate(path) : undefined,
-    value: value ?? (Predicate.isTagged(shape, 'NodeShape') ? solution.get('this') : undefined),
+  const focusNode = solution.get('this');
+  const violationValue = value ?? (Predicate.isTagged(shape, 'NodeShape') ? focusNode : undefined);
+  const violation: Types.Mutable<Sparql.Violation> = {
     messages: Term.isLiteral(message) ? [message] : messages,
     bindings,
-  });
+  };
+  if (focusNode !== undefined) violation.focusNode = focusNode;
+  if (Term.isNamedNode(path)) violation.path = Path.predicate(path);
+  if (violationValue !== undefined) violation.value = violationValue;
+  return Effect.succeed(violation);
 };
 
 interface ValidatorQuery {
@@ -317,7 +321,7 @@ export const make = (
       form: 'select',
       prebound: constraintVariables,
       project: ['this'],
-      path: Predicate.isTagged(input.shape, 'PropertyShape') ? input.shape.path : undefined,
+      ...(Predicate.isTagged(input.shape, 'PropertyShape') && { path: input.shape.path }),
     });
     const solutions = yield* select(context, query, [
       ['this', input.focusNode],
@@ -354,10 +358,8 @@ export const make = (
       form: validator.form,
       prebound: potentiallyBound,
       project: validator.form === 'select' ? ['this'] : [],
-      path:
-        validator.form === 'select' && Predicate.isTagged(input.shape, 'PropertyShape')
-          ? input.shape.path
-          : undefined,
+      ...(validator.form === 'select' &&
+        Predicate.isTagged(input.shape, 'PropertyShape') && { path: input.shape.path }),
     });
     const validatorMessages = literals(shapes, validator.node, sh.message);
     const messages = Arr.isReadonlyArrayNonEmpty(validatorMessages)

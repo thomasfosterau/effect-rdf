@@ -515,9 +515,9 @@ export interface CompileOptions {
   /** The potentially pre-bound variables (checked against the pre-binding restrictions). */
   readonly prebound: ReadonlyArray<string>;
   /** The property path substituted for `$PATH`, for property shapes. */
-  readonly path?: Path.Path | undefined;
+  readonly path?: Path.Path;
   /** Variables a `SELECT` query must project (e.g. `this`). */
-  readonly project?: ReadonlyArray<string> | undefined;
+  readonly project?: ReadonlyArray<string>;
 }
 
 /**

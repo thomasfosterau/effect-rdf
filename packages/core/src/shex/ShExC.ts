@@ -25,9 +25,9 @@ import * as Predicate from 'effect/Predicate';
  */
 export interface ParseOptions {
   /** The base IRI against which relative IRIs are resolved. */
-  readonly baseIri?: string | undefined;
+  readonly baseIri?: string;
   /** Prefixes available before any `PREFIX` declaration. */
-  readonly prefixes?: Readonly<Record<string, string>> | PrefixMap.PrefixMap | undefined;
+  readonly prefixes?: Readonly<Record<string, string>> | PrefixMap.PrefixMap;
 }
 
 /**
@@ -41,7 +41,7 @@ export interface ParseResult {
   /** The prefixes in scope at the end of the document. */
   readonly prefixes: PrefixMap.PrefixMap;
   /** The base IRI in effect at the end of the document. */
-  readonly baseIri: string | undefined;
+  readonly baseIri: Option.Option<string>;
 }
 
 const isPrefixMap = (
@@ -81,7 +81,7 @@ export const parseWithMetadata = (
     return Effect.succeed({
       schema: result.success.schema,
       prefixes: result.success.prefixes,
-      baseIri: Option.getOrUndefined(result.success.baseIri),
+      baseIri: result.success.baseIri,
     });
   });
 
@@ -107,11 +107,11 @@ export const parse = (
  */
 export interface PrintOptions {
   /** Prefixes used to abbreviate IRIs (and declared at the top). */
-  readonly prefixes?: PrefixMap.PrefixMap | undefined;
+  readonly prefixes?: PrefixMap.PrefixMap;
   /** A base IRI used to relativise IRIs (and declared at the top). */
-  readonly baseIri?: string | undefined;
+  readonly baseIri?: string;
   /** Indentation unit. Defaults to two spaces. */
-  readonly indent?: string | undefined;
+  readonly indent?: string;
 }
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';

@@ -312,7 +312,7 @@ describe('Validator', () => {
             SemAct.SemActHandler,
             SemAct.make({
               'http://a/check': (code, ctx) =>
-                verdict && code === ' ok ' && ctx.triple !== undefined,
+                verdict && Option.contains(code, ' ok ') && ctx.triple !== undefined,
             }),
           ),
         );
@@ -320,7 +320,7 @@ describe('Validator', () => {
       expect((yield* run(false)).status).toBe('nonconformant');
       expect(
         Option.isNone(
-          SemAct.make({})({ type: 'SemAct', name: 'x' }, { site: 'start', node: undefined }),
+          SemAct.make({})({ type: 'SemAct', name: 'x' }, { site: 'start', node: Option.none() }),
         ),
       ).toBe(true);
     }),
