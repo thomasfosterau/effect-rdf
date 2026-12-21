@@ -217,7 +217,7 @@ describe('Validator', () => {
       const summary = sorted(
         report.results.map(
           (r) =>
-            `${iri(r.focusNode)} ${sh.localName(iri(r.sourceConstraintComponent))} ${sh.localName(r.severity)}`,
+            `${iri(r.focusNode)} ${Option.getOrElse(sh.localName(iri(r.sourceConstraintComponent)), () => '?')} ${Option.getOrElse(sh.localName(r.severity), () => '?')}`,
         ),
       );
       expect(summary).toEqual([
@@ -314,10 +314,10 @@ describe('Validator', () => {
           ex:same "AB" ; ex:other "q" .
       `);
       const report = yield* Validator.validate(data, shapes);
-      const names = report.results.map(
-        (r) =>
-          sh.localName(iri(r.sourceConstraintComponent)) ??
+      const names = report.results.map((r) =>
+        Option.getOrElse(sh.localName(iri(r.sourceConstraintComponent)), () =>
           assert.fail('expected a SHACL constraint component'),
+        ),
       );
       expect(Record.map(Arr.groupBy(names, identity), (group) => group.length)).toEqual({
         PatternConstraintComponent: 1, // "a1"
@@ -345,7 +345,8 @@ describe('Validator', () => {
       const report = yield* Validator.validate(data, shapes, { details: true });
       const tags = sorted(
         report.results.map(
-          (r) => `${iri(r.focusNode)} ${sh.localName(iri(r.sourceConstraintComponent))}`,
+          (r) =>
+            `${iri(r.focusNode)} ${Option.getOrElse(sh.localName(iri(r.sourceConstraintComponent)), () => '?')}`,
         ),
       );
       expect(tags).toEqual([

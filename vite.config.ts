@@ -83,6 +83,12 @@ export default defineConfig({
       'vite-plus/prefer-vite-plus-imports': 'error',
     },
     overrides: [
+      // The RDF/JS data model spells an absent direction `''` or `null`, and
+      // these interfaces mirror it for interop with RDF/JS libraries.
+      {
+        files: ['packages/core/src/RdfJs.ts'],
+        rules: { 'effect/prefer-option-over-null': 'off' },
+      },
       // Build/test configs are evaluated by Vite and Vitest in bare Node,
       // before any Effect runtime exists — there is no `Config` provider to
       // read from and no `FileSystem` service to call, so `process.env` and

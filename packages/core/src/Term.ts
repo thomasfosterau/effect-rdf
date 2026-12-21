@@ -17,6 +17,7 @@ import * as equivalence from 'effect/Equivalence';
 import * as Hash from 'effect/Hash';
 import { NodeInspectSymbol } from 'effect/Inspectable';
 import * as Match from 'effect/Match';
+import * as Option from 'effect/Option';
 import * as order from 'effect/Order';
 import { pipeArguments, type Pipeable } from 'effect/Pipeable';
 import { hasProperty, isString, isTagged } from 'effect/Predicate';
@@ -140,26 +141,27 @@ export class Literal extends TermBase {
   readonly value: string;
   readonly datatype: NamedNode;
   readonly language: string;
-  readonly direction: Direction | undefined;
+  /** The base direction of a directional language-tagged string. */
+  readonly direction: Option.Option<Direction>;
   constructor(value: string, datatype: NamedNode, language: string = '', direction?: Direction) {
     super();
     this.value = value;
     if (language === '') {
       this.datatype = isLanguageStringDatatype(datatype.value) ? xsdString : datatype;
       this.language = '';
-      this.direction = undefined;
+      this.direction = Option.none();
     } else {
       this.datatype = direction === undefined ? rdfLangString : rdfDirLangString;
       this.language = language;
-      this.direction = direction;
+      this.direction = direction === undefined ? Option.none() : Option.some(direction);
     }
   }
   protected computeKey(): string {
     const lexical = `"${escapeString(this.value)}"`;
     if (this.language !== '') {
-      return this.direction === undefined
+      return Option.isNone(this.direction)
         ? `${lexical}@${this.language}`
-        : `${lexical}@${this.language}--${this.direction}`;
+        : `${lexical}@${this.language}--${this.direction.value}`;
     }
     if (this.datatype.value === XSD_STRING) return lexical;
     return `${lexical}^^${this.datatype.key}`;
@@ -169,9 +171,9 @@ export class Literal extends TermBase {
     const h = Hash.string(this.value);
     if (this.language === '') return Hash.combine(h, this.datatype[Hash.symbol]());
     const tagged = Hash.combine(h, Hash.string(this.language));
-    return this.direction === undefined
+    return Option.isNone(this.direction)
       ? tagged
-      : Hash.combine(tagged, Hash.string(this.direction));
+      : Hash.combine(tagged, Hash.string(this.direction.value));
   }
 }
 
@@ -449,7 +451,7 @@ export const literal = (
   languageOrDatatype?:
     | string
     | NamedNode
-    | { readonly language: string; readonly direction?: Direction | undefined },
+    | { readonly language: string; readonly direction?: Direction },
 ): Literal => {
   if (languageOrDatatype === undefined) return new Literal(value, xsdString);
   if (isString(languageOrDatatype)) {
@@ -863,9 +865,15 @@ const resourceToJson: (r: Resource) => TermJson.NamedNode | TermJson.BlankNode =
 
 const literalToJson = (l: Literal): TermJson.Literal => {
   if (l.language !== '') {
-    return l.direction === undefined
-      ? { type: 'literal', value: l.value, 'xml:lang': l.language }
-      : { type: 'literal', value: l.value, 'xml:lang': l.language, 'its:dir': l.direction };
+    return Option.match(l.direction, {
+      onNone: () => ({ type: 'literal', value: l.value, 'xml:lang': l.language }),
+      onSome: (dir) => ({
+        type: 'literal',
+        value: l.value,
+        'xml:lang': l.language,
+        'its:dir': dir,
+      }),
+    });
   }
   return l.datatype.value === XSD_STRING
     ? { type: 'literal', value: l.value }

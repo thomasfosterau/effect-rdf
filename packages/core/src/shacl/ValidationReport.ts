@@ -237,9 +237,12 @@ export const format = (self: ValidationReport): string => {
  * @category formatting
  */
 export const formatResult = (r: ValidationResult): string => {
-  const severity = sh.localName(r.severity) ?? r.severity.key;
+  const severity = Option.getOrElse(sh.localName(r.severity), () => r.severity.key);
   const component = Term.isNamedNode(r.sourceConstraintComponent)
-    ? (sh.localName(r.sourceConstraintComponent) ?? r.sourceConstraintComponent.key)
+    ? Option.getOrElse(
+        sh.localName(r.sourceConstraintComponent),
+        () => r.sourceConstraintComponent.key,
+      )
     : r.sourceConstraintComponent.key;
   const parts = [`[${severity}] ${component} on ${r.focusNode.key}`];
   if (Option.isSome(r.resultPath)) parts.push(`path ${Path.toSparql(r.resultPath.value)}`);

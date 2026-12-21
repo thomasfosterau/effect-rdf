@@ -145,7 +145,7 @@ export const parseDataset = (
         Effect.map((dataset): Serialization.ParseResult => ({
           dataset,
           prefixes: doc.prefixes,
-          baseIri: doc.baseIri,
+          baseIri: Option.fromUndefinedOr(doc.baseIri),
         })),
       );
     }),

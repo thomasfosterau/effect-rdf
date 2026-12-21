@@ -63,10 +63,10 @@ export interface Dataset extends Iterable<Term.Quad>, Equal.Equal, Pipeable, Ins
  * @category models
  */
 export interface Pattern {
-  readonly subject?: Term.Subject | Term.Variable | undefined;
-  readonly predicate?: Term.Predicate | Term.Variable | undefined;
-  readonly object?: Term.Object | Term.Variable | undefined;
-  readonly graph?: Term.Graph | Term.Variable | undefined;
+  readonly subject?: Term.Subject | Term.Variable;
+  readonly predicate?: Term.Predicate | Term.Variable;
+  readonly object?: Term.Object | Term.Variable;
+  readonly graph?: Term.Graph | Term.Variable;
 }
 
 /** `isDataset` for a value already known to be an object. */
@@ -673,7 +673,11 @@ export const objectsOf = (
   predicate: Term.Predicate,
   graph?: Term.Graph,
 ): ReadonlyArray<Term.Object> =>
-  uniqueTerms(match(self, { subject, predicate, graph }).map((q) => q.object));
+  uniqueTerms(
+    match(self, graph === undefined ? { subject, predicate } : { subject, predicate, graph }).map(
+      (q) => q.object,
+    ),
+  );
 
 /**
  * The first object of a subject/predicate pair, if any.
@@ -687,7 +691,10 @@ export const objectOf = (
   predicate: Term.Predicate,
   graph?: Term.Graph,
 ): Option.Option<Term.Object> =>
-  Option.fromNullishOr(match(self, { subject, predicate, graph })[0]?.object);
+  Option.fromNullishOr(
+    match(self, graph === undefined ? { subject, predicate } : { subject, predicate, graph })[0]
+      ?.object,
+  );
 
 /**
  * The subjects of all quads with the given predicate and object.
@@ -701,7 +708,11 @@ export const subjectsOf = (
   object: Term.Object,
   graph?: Term.Graph,
 ): ReadonlyArray<Term.Subject> =>
-  uniqueTerms(match(self, { predicate, object, graph }).map((q) => q.subject));
+  uniqueTerms(
+    match(self, graph === undefined ? { predicate, object } : { predicate, object, graph }).map(
+      (q) => q.subject,
+    ),
+  );
 
 const uniqueTerms = <T extends Term.Term>(terms: ReadonlyArray<T>): ReadonlyArray<T> => {
   if (terms.length < 2) return terms;
@@ -1047,11 +1058,11 @@ export type DatasetSchema = typeof DatasetSchema.Type;
  */
 export interface ToGraphOptions {
   /** Only these predicates become edges (e.g. `[rdfs.subClassOf]`); all of them when omitted. */
-  readonly predicates?: ReadonlyArray<Term.NamedNode> | undefined;
+  readonly predicates?: ReadonlyArray<Term.NamedNode>;
   /** Only quads in this graph; every graph when omitted. */
-  readonly graph?: Term.Graph | undefined;
+  readonly graph?: Term.Graph;
   /** Whether literal objects become nodes (default `false`: their quads are left out). */
-  readonly literals?: boolean | undefined;
+  readonly literals?: boolean;
 }
 
 /**

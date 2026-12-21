@@ -28,7 +28,7 @@ const parser = Serialization.makeParser({
         Term.quad(Term.namedNode(options?.baseIri ?? 'urn:base'), text, Term.literal(input)),
       ),
       prefixes: PrefixMap.empty,
-      baseIri: options?.baseIri,
+      baseIri: Option.fromUndefinedOr(options?.baseIri),
     }),
 });
 const serializer = Serialization.makeSerializer({
@@ -149,7 +149,7 @@ layer(Layer.mergeAll(fileSystem, Path.layer))('Serialization files', (withFiles)
       expect(Option.map(firstQuad(result), (q) => q.subject.key)).toStrictEqual(
         Option.some('<file:///data/a.txt>'),
       );
-      expect(result.baseIri).toBe('file:///data/a.txt');
+      expect(result.baseIri).toEqual(Option.some('file:///data/a.txt'));
     }).pipe(withFormats),
   );
 

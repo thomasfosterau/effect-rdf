@@ -26,6 +26,7 @@
  */
 import { Term } from '../index.ts';
 import * as Match from 'effect/Match';
+import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 
 const placeholder = /\{[?$]([\p{L}\p{N}_\p{M}]+)\}/gu;
@@ -82,7 +83,12 @@ export const substitute = (
   const value = format(message.value, lookup);
   return value === message.value
     ? message
-    : new Term.Literal(value, message.datatype, message.language, message.direction);
+    : new Term.Literal(
+        value,
+        message.datatype,
+        message.language,
+        Option.getOrUndefined(message.direction),
+      );
 };
 
 /**

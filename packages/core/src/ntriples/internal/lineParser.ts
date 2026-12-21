@@ -264,8 +264,8 @@ export class LineParser {
         value += this.input.slice(chunk, this.pos);
         const e = this.input.charCodeAt(this.pos + 1);
         const echar = Lexical.decodeEchar(e);
-        if (echar !== undefined) {
-          value += echar;
+        if (Option.isSome(echar)) {
+          value += echar.value;
           this.pos += 2;
         } else {
           const decoded = Lexical.decodeUchar(this.input, this.pos);
@@ -293,8 +293,8 @@ export class LineParser {
       const tagStart = ++this.pos;
       this.skip(LANGUAGE_CHARS);
       const tag = Lexical.parseLanguageTag(this.input.slice(tagStart, this.pos));
-      if (tag === undefined) return this.fail('Invalid language tag', tagStart);
-      return this.made(Lexical.makeLiteral(value, tag), start);
+      if (Option.isNone(tag)) return this.fail('Invalid language tag', tagStart);
+      return this.made(Lexical.makeLiteral(value, tag.value), start);
     }
     if (c === 0x5e) {
       if (this.input.charCodeAt(this.pos + 1) !== 0x5e) this.fail("Expected '^^'");

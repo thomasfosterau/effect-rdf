@@ -29,7 +29,7 @@ describe('Turtle parser', () => {
       const result = yield* Turtle.parse(
         '@base <http://example.org/a/> .\nPREFIX p: <q/>\nBASE <b/>\n<x> p:y <z> .',
       );
-      expect(result.baseIri).toBe('http://example.org/a/b/');
+      expect(result.baseIri).toEqual(Option.some('http://example.org/a/b/'));
       expect(PrefixMap.get(result.prefixes, 'p')).toEqual(Option.some('http://example.org/a/q/'));
       expect(
         Dataset.has(

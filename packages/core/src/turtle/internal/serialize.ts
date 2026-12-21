@@ -21,11 +21,11 @@ export interface SerializeOptions extends Serialization.SerializeOptions {
    * used at least twice. Prefixes in `prefixes` take precedence. Defaults to
    * `false`. Ignored by `serializeStream`.
    */
-  readonly autoPrefixes?: boolean | undefined;
+  readonly autoPrefixes?: boolean;
   /** Use SPARQL-style `PREFIX` / `BASE` directives. Defaults to `false`. */
-  readonly sparqlDirectives?: boolean | undefined;
+  readonly sparqlDirectives?: boolean;
   /** The indentation unit. Defaults to four spaces. */
-  readonly indent?: string | undefined;
+  readonly indent?: string;
 }
 
 const writerOptions = (syntax: Syntax, options?: SerializeOptions): WriterOptions => ({
@@ -53,7 +53,7 @@ export const serialize = (
   Effect.try({
     try: () => new Writer(writerOptions(syntax, options), prepare(quads)).write(),
     catch: (error) => toSerializeError(syntax, Predicate.isError(error) ? error : String(error)),
-  }).pipe(Serialization.withSerializeSpan(Option.getOrUndefined(syntax.trace)));
+  }).pipe(Serialization.withSerializeSpan(syntax.trace));
 
 /** @internal */
 export const serializeStream =
@@ -76,4 +76,4 @@ export const serializeStream =
         Stream.concat(Stream.fromEffect(write(() => writer.end()))),
         Stream.filter((s) => s !== ''),
       );
-    }).pipe(Serialization.withStreamSpan(Option.getOrUndefined(syntax.trace), 'serializeStream'));
+    }).pipe(Serialization.withStreamSpan(syntax.trace, 'serializeStream'));

@@ -13,8 +13,8 @@ import { SyntaxFailure, TurtleParser } from './parser.ts';
 export interface Syntax {
   readonly name: string;
   readonly trig: boolean;
-  /** The span prefix and format for tracing (`<module>.parse`, …); untraced when `None`. */
-  readonly trace: Option.Option<Serialization.SpanTarget>;
+  /** The span prefix and format for tracing (`<module>.parse`, …). */
+  readonly trace: Serialization.SpanTarget;
 }
 
 /**
@@ -25,7 +25,7 @@ export interface Syntax {
 export interface QuadsResult {
   readonly quads: ReadonlyArray<Term.Quad>;
   readonly prefixes: PrefixMap.PrefixMap;
-  readonly baseIri: string | undefined;
+  readonly baseIri: Option.Option<string>;
 }
 
 const makeParser = (syntax: Syntax, options?: Serialization.ParseOptions): TurtleParser =>
@@ -66,7 +66,7 @@ export const parseQuads = (
       return {
         quads,
         prefixes: PrefixMap.make(parser.prefixes),
-        baseIri: Option.getOrUndefined(parser.base),
+        baseIri: parser.base,
       };
     },
     catch: (error) => toParseError(syntax, Predicate.isError(error) ? error : String(error)),
@@ -82,7 +82,7 @@ export const parse = (
     dataset: Dataset.fromIterable(result.quads),
     prefixes: result.prefixes,
     baseIri: result.baseIri,
-  })).pipe(Serialization.withParseSpan(Option.getOrUndefined(syntax.trace), input));
+  })).pipe(Serialization.withParseSpan(syntax.trace, input));
 
 const END: unique symbol = Symbol('end');
 
@@ -109,4 +109,4 @@ export const parseStream =
             }),
         ),
       );
-    }).pipe(Serialization.withStreamSpan(Option.getOrUndefined(syntax.trace), 'parseStream'));
+    }).pipe(Serialization.withStreamSpan(syntax.trace, 'parseStream'));

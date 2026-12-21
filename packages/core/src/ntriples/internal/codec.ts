@@ -16,8 +16,8 @@ import { LineParser, splitLines, SyntaxFailure } from './lineParser.ts';
 export interface Syntax {
   readonly name: string;
   readonly quads: boolean;
-  /** The span prefix and format for tracing (`<module>.parse`, …); untraced when absent. */
-  readonly trace?: Serialization.SpanTarget;
+  /** The span prefix and format for tracing (`<module>.parse`, …). */
+  readonly trace: Serialization.SpanTarget;
 }
 
 const makeLineParser = (syntax: Syntax, options?: Serialization.ParseOptions): LineParser =>
@@ -77,7 +77,7 @@ export const parse = (
   Effect.map(parseQuads(syntax, input, options), (quads) => ({
     dataset: Dataset.fromIterable(quads),
     prefixes: PrefixMap.empty,
-    baseIri: undefined,
+    baseIri: Option.none(),
   })).pipe(Serialization.withParseSpan(syntax.trace, input));
 
 /** @internal */
@@ -123,7 +123,7 @@ export interface SerializeOptions extends Serialization.SerializeOptions {
    * deterministic document. Defaults to `false`, which keeps input order.
    * Ignored by `serializeStream`.
    */
-  readonly sort?: boolean | undefined;
+  readonly sort?: boolean;
 }
 
 class SerializeFailure extends Error {}
@@ -170,7 +170,7 @@ const formatGraph = Match.fn(
       );
     }
     // An IRI or blank node always has an N-Triples form
-    return `${triple} ${Lexical.formatTerm(graph) ?? ''} .\n`;
+    return `${triple} ${Option.getOrElse(Lexical.formatTerm(graph), () => '')} .\n`;
   }),
   Match.orElse((_graph, quad) => {
     throw new SerializeFailure(`Invalid graph term in ${quad.key}`);
@@ -189,10 +189,10 @@ const formatQuad = (syntax: Syntax, quad: Term.Quad): string => {
   }
   const s = Lexical.formatTerm(quad.subject);
   const o = Lexical.formatTerm(quad.object);
-  if (s === undefined || o === undefined || !Predicate.isTagged(quad.predicate, 'NamedNode')) {
+  if (Option.isNone(s) || Option.isNone(o) || !Predicate.isTagged(quad.predicate, 'NamedNode')) {
     throw new SerializeFailure(`Cannot serialise non-ground quad ${quad.key}`);
   }
-  const triple = `${s} ${quad.predicate.key} ${o}`;
+  const triple = `${s.value} ${quad.predicate.key} ${o.value}`;
   return formatGraph(quad, syntax, triple);
 };
 

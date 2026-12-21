@@ -218,7 +218,7 @@ const encodeRow = Match.fn(
     value: term.value,
     datatype: term.datatype.value,
     lang: term.language,
-    dir: term.direction ?? '',
+    dir: Option.getOrElse(term.direction, () => ''),
     sub: Option.none(),
     pre: Option.none(),
     obj: Option.none(),

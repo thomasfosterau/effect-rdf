@@ -1217,7 +1217,7 @@ class Compiler {
         value: S(term.value),
         datatype: S(term.datatype.value),
         lang: S(term.language),
-        dir: S(term.direction ?? ''),
+        dir: S(Option.getOrElse(term.direction, () => '')),
       })),
       Match.tag('Triple', () => ({
         ...base,

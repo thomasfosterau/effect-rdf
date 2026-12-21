@@ -120,7 +120,7 @@ const objectAttributes = (
     return Effect.fail(new Unrepresentable('RDFa cannot write a triple term'));
   if (!Term.isLiteral(object))
     return attempt(() => [[attribute('resource', names.resource(object))], []] as const);
-  if (object.direction !== undefined)
+  if (Option.isSome(object.direction))
     return Effect.fail(
       new Unrepresentable(`RDFa cannot write a literal's base direction ("${object.value}")`),
     );

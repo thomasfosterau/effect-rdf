@@ -354,11 +354,12 @@ export const resolve = (map: QueryShapeMap, dataset: Dataset.Dataset): FixedShap
   };
   map.forEach(({ node, shape }) => {
     if (!Predicate.isTagged(node, 'TriplePattern')) return push(node, shape);
-    const pattern: Dataset.Pattern = {
-      predicate: node.predicate,
-      subject: node.subject !== 'FOCUS' && node.subject !== '_' ? node.subject : undefined,
-      object: node.object !== 'FOCUS' && node.object !== '_' ? node.object : undefined,
-    };
+    const pattern: Dataset.Pattern =
+      node.subject !== 'FOCUS' && node.subject !== '_'
+        ? { predicate: node.predicate, subject: node.subject }
+        : node.object !== 'FOCUS' && node.object !== '_'
+          ? { predicate: node.predicate, object: node.object }
+          : { predicate: node.predicate };
     Iterable.forEach(Dataset.match(dataset, pattern), (q) =>
       push(node.subject === 'FOCUS' ? q.subject : q.object, shape),
     );

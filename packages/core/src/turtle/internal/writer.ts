@@ -766,9 +766,9 @@ export class Writer {
     }
     if (l.language !== '') {
       const language = l.language.toLowerCase();
-      return l.direction === undefined
+      return Option.isNone(l.direction)
         ? `${lexical}@${language}`
-        : `${lexical}@${language}--${l.direction}`;
+        : `${lexical}@${language}--${l.direction.value}`;
     }
     if (dt === Term.XSD_STRING) return lexical;
     return `${lexical}^^${this.iri(dt)}`;

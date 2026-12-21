@@ -68,7 +68,10 @@ export const negotiateSerializer = (
   formats: Serialization.Formats['Service'],
   accept: string | undefined,
 ): Serialization.Serializer | undefined => {
-  const mediaType = Serialization.negotiate(accept, serializerMediaTypes(formats));
+  const mediaType = Serialization.negotiate(
+    Option.fromUndefinedOr(accept),
+    serializerMediaTypes(formats),
+  );
   if (Option.isNone(mediaType)) return undefined;
   const serializer = Serialization.serializerFor(formats, mediaType.value);
   return Option.getOrUndefined(serializer);

@@ -772,7 +772,7 @@ export const parse = (
     return {
       dataset,
       prefixes: prefixesOf(json),
-      baseIri: base ?? undefined,
+      baseIri: Option.fromNullishOr(base),
     };
   }).pipe(Serialization.withParseSpan(trace, input));
 

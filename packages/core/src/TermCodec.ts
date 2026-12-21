@@ -54,7 +54,7 @@ export const make = <A>(
   target: Schema.Codec<A>,
   options: {
     readonly expected: string;
-    readonly decode: (term: Term.GroundTerm) => A | undefined;
+    readonly decode: (term: Term.GroundTerm) => Option.Option<A>;
     readonly encode: (value: A) => Term.GroundTerm;
   },
 ): TermCodec<A> =>
@@ -62,17 +62,15 @@ export const make = <A>(
     Schema.decodeTo(
       target,
       SchemaTransformation.transformEffect({
-        decode: (term: Term.GroundTerm) => {
-          const value = options.decode(term);
-          return value === undefined
-            ? Effect.fail(
-                new SchemaIssue.InvalidValue(
-                  { message: `Expected ${options.expected}, got ${term.toString()}` },
-                  term,
-                ),
-              )
-            : Effect.succeed(value);
-        },
+        decode: (term: Term.GroundTerm) =>
+          Effect.fromOption(
+            options.decode(term),
+            () =>
+              new SchemaIssue.InvalidValue(
+                { message: `Expected ${options.expected}, got ${term.toString()}` },
+                term,
+              ),
+          ),
         encode: (value: A) => Effect.succeed(options.encode(value)),
       }),
     ),
@@ -106,7 +104,7 @@ export const term: TermCodec<Term.GroundTerm> = Term.GroundTermSchema;
  */
 export const namedNode: TermCodec<Term.NamedNode> = make(Term.NamedNodeSchema, {
   expected: 'an IRI',
-  decode: (t) => (Term.isNamedNode(t) ? t : undefined),
+  decode: (t) => (Term.isNamedNode(t) ? Option.some(t) : Option.none()),
   encode: (n) => n,
 });
 
@@ -118,7 +116,7 @@ export const namedNode: TermCodec<Term.NamedNode> = make(Term.NamedNodeSchema, {
  */
 export const iri: TermCodec<string> = make(Schema.String, {
   expected: 'an IRI',
-  decode: (t) => (Term.isNamedNode(t) ? t.value : undefined),
+  decode: (t) => (Term.isNamedNode(t) ? Option.some(t.value) : Option.none()),
   encode: (s) => Term.namedNode(s),
 });
 
@@ -132,7 +130,7 @@ export const resource: TermCodec<Term.Resource> = make(
   Schema.declare((u): u is Term.Resource => Term.isResource(u)),
   {
     expected: 'an IRI or blank node',
-    decode: (t) => (Term.isResource(t) ? t : undefined),
+    decode: (t) => (Term.isResource(t) ? Option.some(t) : Option.none()),
     encode: (r) => r,
   },
 );
@@ -145,7 +143,7 @@ export const resource: TermCodec<Term.Resource> = make(
  */
 export const literal: TermCodec<Term.Literal> = make(Term.LiteralSchema, {
   expected: 'a literal',
-  decode: (t) => (Term.isLiteral(t) ? t : undefined),
+  decode: (t) => (Term.isLiteral(t) ? Option.some(t) : Option.none()),
   encode: (l) => l,
 });
 
@@ -160,8 +158,8 @@ export const string: TermCodec<string> = make(Schema.String, {
   expected: 'a string literal',
   decode: (t) =>
     Term.isLiteral(t) && (t.language !== '' || t.datatype.value === Term.XSD_STRING)
-      ? t.value
-      : undefined,
+      ? Option.some(t.value)
+      : Option.none(),
   encode: (s) => Term.literal(s),
 });
 
@@ -173,7 +171,7 @@ export const string: TermCodec<string> = make(Schema.String, {
  */
 export const lexical: TermCodec<string> = make(Schema.String, {
   expected: 'a literal or IRI',
-  decode: (t) => (Term.isLiteral(t) || Term.isNamedNode(t) ? t.value : undefined),
+  decode: (t) => (Term.isLiteral(t) || Term.isNamedNode(t) ? Option.some(t.value) : Option.none()),
   encode: (s) => Term.literal(s),
 });
 
@@ -186,22 +184,30 @@ export const lexical: TermCodec<string> = make(Schema.String, {
 export const langString: TermCodec<{
   readonly value: string;
   readonly language: string;
-  readonly direction?: Term.Direction | undefined;
+  readonly direction?: Term.Direction;
 }> = make(
   Schema.Struct({
     value: Schema.String,
     language: Schema.String,
-    direction: Schema.optional(Schema.Literals(['ltr', 'rtl'])),
+    direction: Schema.optionalKey(Schema.Literals(['ltr', 'rtl'])),
   }),
   {
     expected: 'a language-tagged string',
     decode: (t) =>
       Term.isLiteral(t) && t.language !== ''
-        ? t.direction !== undefined
-          ? { value: t.value, language: t.language, direction: t.direction }
-          : { value: t.value, language: t.language }
-        : undefined,
-    encode: (v) => Term.literal(v.value, { language: v.language, direction: v.direction }),
+        ? Option.some(
+            Option.isSome(t.direction)
+              ? { value: t.value, language: t.language, direction: t.direction.value }
+              : { value: t.value, language: t.language },
+          )
+        : Option.none(),
+    encode: (v) =>
+      Term.literal(
+        v.value,
+        v.direction === undefined
+          ? { language: v.language }
+          : { language: v.language, direction: v.direction },
+      ),
   },
 );
 
@@ -214,7 +220,7 @@ export const langString: TermCodec<{
  */
 export const number: TermCodec<number> = make(Schema.Number, {
   expected: 'a numeric literal',
-  decode: (t) => Option.getOrUndefined(numericValue(t)),
+  decode: (t) => numericValue(t),
   encode: (n) => (Number.isInteger(n) ? Xsd.integer(n) : Xsd.double(n)),
 });
 
@@ -228,9 +234,7 @@ export const number: TermCodec<number> = make(Schema.Number, {
 export const integer: TermCodec<number> = make(Schema.Finite, {
   expected: 'an integer literal',
   decode: (t) =>
-    Term.isLiteral(t) && Xsd.isIntegerDatatype(t.datatype.value)
-      ? Option.getOrUndefined(numericValue(t))
-      : undefined,
+    Term.isLiteral(t) && Xsd.isIntegerDatatype(t.datatype.value) ? numericValue(t) : Option.none(),
   encode: (n) => Xsd.integer(n),
 });
 
@@ -246,8 +250,8 @@ export const bigint: TermCodec<bigint> = make(Schema.BigInt, {
     Term.isLiteral(t) &&
     Xsd.isIntegerDatatype(t.datatype.value) &&
     Xsd.isValidLexical(t.datatype.value, t.value)
-      ? BigInt(t.value)
-      : undefined,
+      ? Option.some(BigInt(t.value))
+      : Option.none(),
   encode: (n) => Xsd.integer(n),
 });
 
@@ -262,13 +266,13 @@ export const decimal: TermCodec<BigDecimal.BigDecimal> = make(
   {
     expected: 'a decimal literal',
     decode: (t) => {
-      if (!Term.isLiteral(t)) return undefined;
+      if (!Term.isLiteral(t)) return Option.none();
       const v = Xsd.toValue(t);
       return Predicate.isTagged(v, 'Decimal')
-        ? v.value
+        ? Option.some(v.value)
         : Predicate.isTagged(v, 'Integer')
-          ? BigDecimal.fromBigInt(v.value)
-          : undefined;
+          ? Option.some(BigDecimal.fromBigInt(v.value))
+          : Option.none();
     },
     encode: (d) => Xsd.decimal(d),
   },
@@ -283,9 +287,9 @@ export const decimal: TermCodec<BigDecimal.BigDecimal> = make(
 export const boolean: TermCodec<boolean> = make(Schema.Boolean, {
   expected: 'a boolean literal',
   decode: (t) => {
-    if (!Term.isLiteral(t) || t.datatype.value !== `${XSD}boolean`) return undefined;
+    if (!Term.isLiteral(t) || t.datatype.value !== `${XSD}boolean`) return Option.none();
     const v = Xsd.toValue(t);
-    return Predicate.isTagged(v, 'Boolean') ? v.value : undefined;
+    return Predicate.isTagged(v, 'Boolean') ? Option.some(v.value) : Option.none();
   },
   encode: (b) => Xsd.boolean(b),
 });
@@ -299,12 +303,12 @@ export const boolean: TermCodec<boolean> = make(Schema.Boolean, {
 export const date: TermCodec<Date> = make(Schema.Date, {
   expected: 'an xsd:dateTime or xsd:date literal',
   decode: (t) => {
-    if (!Term.isLiteral(t)) return undefined;
+    if (!Term.isLiteral(t)) return Option.none();
     const v = Xsd.toValue(t);
     // An instant outside the range of `Date` does not decode.
     return Predicate.isTagged(v, 'DateTime') && (v.kind === 'dateTime' || v.kind === 'date')
-      ? Option.getOrUndefined(Option.map(DateTime.make(v.epochMillis), DateTime.toDateUtc))
-      : undefined;
+      ? Option.map(DateTime.make(v.epochMillis), DateTime.toDateUtc)
+      : Option.none();
   },
   encode: (d) => Xsd.dateTime(d),
 });
@@ -321,8 +325,8 @@ export const value: TermCodec<string | number | bigint | boolean | Date> = make(
   {
     expected: 'a literal with a known datatype',
     decode: (t) => {
-      if (!Term.isLiteral(t)) return undefined;
-      return Option.getOrUndefined(Xsd.toJs(t));
+      if (!Term.isLiteral(t)) return Option.none();
+      return Xsd.toJs(t);
     },
     encode: (v) => Xsd.fromJs(v),
   },
@@ -338,7 +342,8 @@ export const typed = (datatype: string | Term.NamedNode): TermCodec<string> => {
   const datatypeIri = Predicate.isString(datatype) ? datatype : datatype.value;
   return make(Schema.String, {
     expected: `a literal of type <${datatypeIri}>`,
-    decode: (t) => (Term.isLiteral(t) && t.datatype.value === datatypeIri ? t.value : undefined),
+    decode: (t) =>
+      Term.isLiteral(t) && t.datatype.value === datatypeIri ? Option.some(t.value) : Option.none(),
     encode: (s) => Term.literal(s, Term.namedNode(datatypeIri)),
   });
 };
@@ -370,26 +375,24 @@ export const dateTime: TermCodec<DateTime.DateTime> = make(
   {
     expected: 'an xsd:dateTime literal',
     decode: (t) =>
-      Option.getOrUndefined(
-        Option.flatMap(withDatatype(t, [`${XSD}dateTime`, `${XSD}dateTimeStamp`]), (l) => {
-          if (!Xsd.isValidLexical(l.datatype.value, l.value)) return Option.none();
-          return Match.value(Xsd.toValue(l)).pipe(
-            Match.tag('DateTime', (v) => {
-              // An instant outside the range of `DateTime` does not decode.
-              const utc = DateTime.make(v.epochMillis);
-              const offset = v.timezone;
-              return offset !== undefined && /[+-]\d\d:\d\d$/.test(l.value)
-                ? Option.flatMap(utc, (instant) =>
-                    DateTime.makeZoned(instant, {
-                      timeZone: DateTime.zoneMakeOffset(offset * 60_000),
-                    }),
-                  )
-                : utc;
-            }),
-            Match.orElse(() => Option.none()),
-          );
-        }),
-      ),
+      Option.flatMap(withDatatype(t, [`${XSD}dateTime`, `${XSD}dateTimeStamp`]), (l) => {
+        if (!Xsd.isValidLexical(l.datatype.value, l.value)) return Option.none();
+        return Match.value(Xsd.toValue(l)).pipe(
+          Match.tag('DateTime', (v) => {
+            // An instant outside the range of `DateTime` does not decode.
+            const utc = DateTime.make(v.epochMillis);
+            const offset = v.timezone;
+            return Option.isSome(offset) && /[+-]\d\d:\d\d$/.test(l.value)
+              ? Option.flatMap(utc, (instant) =>
+                  DateTime.makeZoned(instant, {
+                    timeZone: DateTime.zoneMakeOffset(offset.value * 60_000),
+                  }),
+                )
+              : utc;
+          }),
+          Match.orElse(() => Option.none()),
+        );
+      }),
     encode: (d) =>
       Term.literal(
         DateTime.isZoned(d) ? DateTime.formatIsoOffset(d) : DateTime.formatIso(d),
@@ -402,10 +405,8 @@ const floatingCodec = (local: 'double' | 'float') =>
   make(Schema.Number, {
     expected: `an xsd:${local} literal`,
     decode: (t) =>
-      Option.getOrUndefined(
-        Option.flatMap(withDatatype(t, [`${XSD}${local}`]), (l) =>
-          Xsd.isValidLexical(l.datatype.value, l.value) ? numericValue(l) : Option.none(),
-        ),
+      Option.flatMap(withDatatype(t, [`${XSD}${local}`]), (l) =>
+        Xsd.isValidLexical(l.datatype.value, l.value) ? numericValue(l) : Option.none(),
       ),
     encode: (n) => (local === 'double' ? Xsd.double(n) : Xsd.float(n)),
   });
@@ -438,8 +439,8 @@ export const float: TermCodec<number> = floatingCodec('float');
  */
 export interface LocalizedString {
   readonly value: string;
-  readonly language?: string | undefined;
-  readonly direction?: Term.Direction | undefined;
+  readonly language?: string;
+  readonly direction?: Term.Direction;
 }
 
 /**
@@ -454,30 +455,33 @@ export interface LocalizedString {
 export const localized: TermCodec<LocalizedString> = make<LocalizedString>(
   Schema.Struct({
     value: Schema.String,
-    language: Schema.optional(Schema.String),
-    direction: Schema.optional(Schema.Literals(['ltr', 'rtl'])),
+    language: Schema.optionalKey(Schema.String),
+    direction: Schema.optionalKey(Schema.Literals(['ltr', 'rtl'])),
   }),
   {
     expected: 'a string or language-tagged string literal',
     decode: (t) =>
-      Option.getOrUndefined(
-        Option.flatMap(literalOf(t), (l) => {
-          if (l.language === '') {
-            return l.datatype.value === Term.XSD_STRING
-              ? Option.some({ value: l.value })
-              : Option.none();
-          }
-          return Option.some(
-            l.direction === undefined
-              ? { value: l.value, language: l.language }
-              : { value: l.value, language: l.language, direction: l.direction },
-          );
-        }),
-      ),
+      Option.flatMap(literalOf(t), (l) => {
+        if (l.language === '') {
+          return l.datatype.value === Term.XSD_STRING
+            ? Option.some({ value: l.value })
+            : Option.none();
+        }
+        return Option.some(
+          Option.isSome(l.direction)
+            ? { value: l.value, language: l.language, direction: l.direction.value }
+            : { value: l.value, language: l.language },
+        );
+      }),
     encode: (v) =>
       v.language === undefined || v.language === ''
         ? Term.literal(v.value)
-        : Term.literal(v.value, { language: v.language, direction: v.direction }),
+        : Term.literal(
+            v.value,
+            v.direction === undefined
+              ? { language: v.language }
+              : { language: v.language, direction: v.direction },
+          ),
   },
 );
 
@@ -497,9 +501,7 @@ export const typedOneOf = (
   return make(Schema.Struct({ value: Schema.String, datatype: Schema.Literals(iris) }), {
     expected: `a literal of type ${iris.map((dt) => `<${dt}>`).join(' or ')}`,
     decode: (t) =>
-      Option.getOrUndefined(
-        Option.map(withDatatype(t, iris), (l) => ({ value: l.value, datatype: l.datatype.value })),
-      ),
+      Option.map(withDatatype(t, iris), (l) => ({ value: l.value, datatype: l.datatype.value })),
     encode: (v) => Term.literal(v.value, Term.namedNode(v.datatype)),
   });
 };

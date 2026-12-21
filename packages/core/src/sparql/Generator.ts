@@ -89,9 +89,9 @@ class Printer {
       throw new GenerateError(`Invalid language tag or direction in ${lit.key}`);
     }
     if (lit.language !== '') {
-      return lit.direction === undefined
+      return Option.isNone(lit.direction)
         ? `${lexical}@${lit.language}`
-        : `${lexical}@${lit.language}--${lit.direction}`;
+        : `${lexical}@${lit.language}--${lit.direction.value}`;
     }
     if (dt === Term.XSD_STRING) return lexical;
     return `${lexical}^^${this.iri(lit.datatype)}`;

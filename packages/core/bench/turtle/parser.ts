@@ -9,10 +9,11 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Stream from 'effect/Stream';
 import { parseQuads, parseStream, type Syntax } from '../../src/turtle/internal/parse.ts';
+import { format as trigFormat } from '../../src/turtle/TriG.ts';
+import { format as turtleFormat } from '../../src/turtle/Turtle.ts';
 
 const suites =
   process.env.RDF_TEST_SUITES ?? path.resolve(import.meta.dirname, '../../../../.test-suites');
@@ -25,8 +26,12 @@ const walk = (dir: string): Array<string> =>
       })
     : [];
 
-const turtle: Syntax = { name: 'Turtle', trig: false, trace: Option.none() };
-const trig: Syntax = { name: 'TriG', trig: true, trace: Option.none() };
+const turtle: Syntax = {
+  name: 'Turtle',
+  trig: false,
+  trace: { module: 'Turtle', format: turtleFormat },
+};
+const trig: Syntax = { name: 'TriG', trig: true, trace: { module: 'TriG', format: trigFormat } };
 
 interface Doc {
   readonly syntax: Syntax;

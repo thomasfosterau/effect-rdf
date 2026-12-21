@@ -24,7 +24,8 @@ describe('Namespace', () => {
     const foaf = Namespace.vocabulary('http://xmlns.com/foaf/0.1/', ['name', 'knows']);
     const name: Term.NamedNode<'http://xmlns.com/foaf/0.1/name'> = foaf.name;
     expect(name.value).toBe('http://xmlns.com/foaf/0.1/name');
-    expect(foaf.localName(foaf.knows)).toBe('knows');
+    expect(foaf.localName(foaf.knows)).toEqual(Option.some('knows'));
+    expect(foaf.localName('urn:x')).toEqual(Option.none());
     expect(ex('x')).toBe(ex('x'));
   });
 });
@@ -86,38 +87,43 @@ describe('RdfJs', () => {
 describe('Serialization', () => {
   it('negotiates media types', () => {
     const available = ['text/turtle', 'application/n-triples', 'application/ld+json'];
-    expect(Serialization.negotiate('application/ld+json;q=0.5, text/turtle', available)).toEqual(
-      Option.some('text/turtle'),
-    );
-    expect(Serialization.negotiate('application/*', available)).toEqual(
+    expect(
+      Serialization.negotiate(Option.some('application/ld+json;q=0.5, text/turtle'), available),
+    ).toEqual(Option.some('text/turtle'));
+    expect(Serialization.negotiate(Option.some('application/*'), available)).toEqual(
       Option.some('application/n-triples'),
     );
-    expect(Serialization.negotiate('image/png', available)).toEqual(Option.none());
-    expect(Serialization.negotiate(undefined, available)).toEqual(Option.some('text/turtle'));
+    expect(Serialization.negotiate(Option.some('image/png'), available)).toEqual(Option.none());
+    expect(Serialization.negotiate(Option.none(), available)).toEqual(Option.some('text/turtle'));
   });
 
   it('honours q=0 exclusions and the most specific range (RFC 9110)', () => {
     expect(
-      Serialization.negotiate('text/turtle;q=0, */*', ['text/turtle', 'application/n-triples']),
+      Serialization.negotiate(Option.some('text/turtle;q=0, */*'), [
+        'text/turtle',
+        'application/n-triples',
+      ]),
     ).toEqual(Option.some('application/n-triples'));
     expect(
-      Serialization.negotiate('text/*;q=0.1, text/csv;q=0', [
+      Serialization.negotiate(Option.some('text/*;q=0.1, text/csv;q=0'), [
         'text/csv',
         'text/tab-separated-values',
       ]),
     ).toEqual(Option.some('text/tab-separated-values'));
     // A specific range overrides a wildcard's quality in either direction.
     expect(
-      Serialization.negotiate('*/*;q=0.1, application/n-triples', [
+      Serialization.negotiate(Option.some('*/*;q=0.1, application/n-triples'), [
         'text/turtle',
         'application/n-triples',
       ]),
     ).toEqual(Option.some('application/n-triples'));
-    expect(Serialization.negotiate('*/*;q=0', ['text/turtle'])).toEqual(Option.none());
-    expect(Serialization.negotiate('TEXT/Turtle;Q=0, */*', ['text/turtle'])).toEqual(Option.none());
+    expect(Serialization.negotiate(Option.some('*/*;q=0'), ['text/turtle'])).toEqual(Option.none());
+    expect(Serialization.negotiate(Option.some('TEXT/Turtle;Q=0, */*'), ['text/turtle'])).toEqual(
+      Option.none(),
+    );
     // Out-of-range q-values are clamped; ties keep header order.
     expect(
-      Serialization.negotiate('text/turtle;q=5, application/n-triples', [
+      Serialization.negotiate(Option.some('text/turtle;q=5, application/n-triples'), [
         'application/n-triples',
         'text/turtle',
       ]),
@@ -151,7 +157,7 @@ describe('Serialization', () => {
                     .map((l) => Term.quad(ex(l), rdf.type, ex('Line'))),
                 ),
                 prefixes: PrefixMap.empty,
-                baseIri: undefined,
+                baseIri: Option.none(),
               }),
       });
       const serializer = Serialization.makeSerializer({
