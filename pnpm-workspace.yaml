@@ -28,7 +28,7 @@ catalog:
   '@enfect/oxlint': ^0.10.0
   # effect-rdf-domain's peer; the kernel the RDF encoding reads.
   '@thomasfosterau/effect-domain': 0.1.1
-  '@thomasfosterau/effect-ext': 0.4.0
+  '@thomasfosterau/effect-ext': 0.8.1
   '@thomasfosterau/effect-parse': 0.6.2
   '@thomasfosterau/effect-xml': 0.6.0
   '@types/n3': 1.26.6
@@ -62,7 +62,8 @@ catalogs:
     '@thomasfosterau/effect-xml': ^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0
     # 0.1 is the first release with `Locale`, which the RDF encoding reads.
     '@thomasfosterau/effect-domain': ^0.1.0
-    '@thomasfosterau/effect-ext': ^0.2.0 || ^0.3.0
+    # The CSVW processor uses only `UriTemplate`, which 0.4 to 0.8 keep as it was.
+    '@thomasfosterau/effect-ext': ^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0
     # `^4.0.0` unless a package's own dependencies need more (below).
     effect: ^4.0.0
   # effect-sparql-node: `@effect/platform-node` declares `effect: ^4.1.2`.

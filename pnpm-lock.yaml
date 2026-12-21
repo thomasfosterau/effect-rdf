@@ -210,8 +210,8 @@ catalogs:
       specifier: 0.1.1
       version: 0.1.1
     '@thomasfosterau/effect-ext':
-      specifier: 0.4.0
-      version: 0.4.0
+      specifier: 0.8.1
+      version: 0.8.1
     '@thomasfosterau/effect-parse':
       specifier: 0.6.2
       version: 0.6.2
@@ -317,7 +317,7 @@ importers:
         version: 0.6.0
       '@thomasfosterau/effect-ext':
         specifier: 'catalog:'
-        version: 0.4.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1)
+        version: 0.8.1(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1)
       '@thomasfosterau/effect-parse':
         specifier: 'catalog:'
         version: 0.6.2(effect@4.2.1)
@@ -1284,20 +1284,6 @@ packages:
     engines: {node: '>=22'}
     peerDependencies:
       effect: 4.2.1
-
-  '@thomasfosterau/effect-ext@0.4.0':
-    resolution: {integrity: sha512-Jf5/gSArdycCeUYf3YKtdOZJQhjkbBcd8HNMfgsr7QK+JlF7KJNK/dplgDdlxSPPWI0UCuKGIZGrVNjfNk2CaA==}
-    engines: {node: '>=22'}
-    hasBin: true
-    peerDependencies:
-      '@effect/platform-node': ^4.0.0
-      '@thomasfosterau/effect-parse': ^0.4.1 || ^0.5.0 || ^0.6.0
-      effect: 4.2.1
-    peerDependenciesMeta:
-      '@effect/platform-node':
-        optional: true
-      '@thomasfosterau/effect-parse':
-        optional: true
 
   '@thomasfosterau/effect-ext@0.8.1':
     resolution: {integrity: sha512-LY/PPugI560GKQasDc1mVh6QunJT2Nqnzj7co8AMIbnrvPKRUG+LaVysPNprkO9enx/TDk5BZLFPewQsaRS/Rw==}
@@ -3193,13 +3179,6 @@ snapshots:
     transitivePeerDependencies:
       - '@effect/platform-node'
       - '@thomasfosterau/effect-parse'
-
-  '@thomasfosterau/effect-ext@0.4.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1)':
-    dependencies:
-      effect: 4.2.1
-    optionalDependencies:
-      '@effect/platform-node': 4.1.5(effect@4.2.1)(redis@6.3.0)
-      '@thomasfosterau/effect-parse': 0.6.2(effect@4.2.1)
 
   '@thomasfosterau/effect-ext@0.8.1(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1)':
     dependencies:
