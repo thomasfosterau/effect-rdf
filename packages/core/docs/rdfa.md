@@ -7,9 +7,9 @@ and `inlist` attributes. This subpath implements RDFa Core 1.1 with the
 [XML+RDFa](https://www.w3.org/TR/rdfa-core/#xmlrdfa-conformance) rules for SVG and other XML.
 RDFa Lite is a subset of both.
 
-| Module | Contents                                                                                                                                                                |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Rdfa` | `parse` (HTML text), `parseDocument` (an `Html.HtmlDocument`), `parseXml` (XHTML, SVG or other XML text), `parseXmlDocument` (an `Xml.XmlDocument`), `parser`, `format` |
+| Module | Contents                                                                                                                                                                                                                    |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Rdfa` | `parse` (HTML text), `parseDocument` (an `Html.HtmlDocument`), `parseXml` (XHTML, SVG or other XML text), `parseXmlDocument` (an `Xml.XmlDocument`), `parser`, `format`; `describe` and `serialize` (writing), `serializer` |
 
 To read a page's embedded JSON-LD with its RDFa, see [`/structured`](structured.md).
 
@@ -90,6 +90,35 @@ processor graph, a document that fails to parse returns an `rdfa:DocumentError` 
 Messages carry no `dcterms:date` or `rdfa:context`, so a read stays deterministic.
 
 Not yet: vocabulary expansion (which fetches the vocabulary named by `vocab`).
+
+## Writing
+
+`Rdfa.describe` is the hook for a document writer: it returns an `Html.HtmlElement` describing one
+subject, to place among the writer's own markup. `about` names the subject, `typeof` lists its named
+types, and each other statement is a child `<span>` with `property` and either `content` (with
+`datatype` or `lang`) or `resource`. `rdf:HTML` and `rdf:XMLLiteral` values become the child's
+markup. IRIs are written as CURIEs with the `prefixes` given, and the element declares the ones it
+uses in a `prefix` attribute.
+
+```ts
+import * as Html from '@thomasfosterau/effect-xml/Html';
+import * as PrefixMap from '@thomasfosterau/effect-rdf/PrefixMap';
+
+const element = Effect.runSync(
+  Rdfa.describe(dataset, Term.namedNode('https://example.org/ada'), {
+    prefixes: PrefixMap.make({ s: 'https://schema.org/' }),
+    element: 'article',
+  }),
+);
+Html.serializeFragment([element]);
+// <article about="https://example.org/ada" typeof="s:Person" prefix="s: https://schema.org/">…
+```
+
+`Rdfa.serialize` (and `Rdfa.serializer`) writes a whole graph as one `<div>` holding an element per
+subject; `Rdfa.parse` reads it back as an isomorphic graph. A plain string is written without
+`lang`, so placed inside an element with a language it takes that language. Writing fails with
+`RdfSerializeError` for named graphs, triple terms, literals with a base direction, and an
+absolute IRI whose scheme is a prefix in scope (`foaf:name`), which RDFa would read as a CURIE.
 
 ## Limits
 

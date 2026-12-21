@@ -8,12 +8,14 @@
  */
 import * as Html from '@thomasfosterau/effect-xml/Html';
 import * as Xml from '@thomasfosterau/effect-xml/Xml';
+import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Dataset from '../Dataset.ts';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Serialization from '../Serialization.ts';
 import * as Term from '../Term.ts';
 import * as Processor from './internal/processor.ts';
+import * as Writer from './internal/writer.ts';
 import * as XmlTree from './internal/xml.ts';
 
 const FORMAT_NAME = 'RDFa';
@@ -194,7 +196,8 @@ export const parseXmlDocument = (
  * @category parsing
  * @example
  * ```ts
- * import * as Effect from 'effect/Effect';
+ * import * as Arr from 'effect/Array';
+import * as Effect from 'effect/Effect';
  * import { Rdfa } from '@thomasfosterau/effect-rdf/rdfa';
  *
  * const { dataset } = Effect.runSync(
@@ -227,7 +230,8 @@ export const parseXml = (
  * @category parsing
  * @example
  * ```ts
- * import * as Effect from 'effect/Effect';
+ * import * as Arr from 'effect/Array';
+import * as Effect from 'effect/Effect';
  * import { Rdfa } from '@thomasfosterau/effect-rdf/rdfa';
  *
  * const { dataset } = Effect.runSync(
@@ -261,4 +265,139 @@ export const parse = (
 export const parser: Serialization.Parser<ParseOptions> = Serialization.makeParser({
   format,
   parse,
+});
+
+/**
+ * Options for writing RDFa: the prefixes to write CURIEs with (only those
+ * used are declared, in a `prefix` attribute), and the element name for
+ * each subject (`div` by default).
+ *
+ * @since 0.7.0
+ * @category models
+ */
+export interface SerializeOptions extends Serialization.SerializeOptions {
+  readonly element?: string;
+}
+
+const serializeError = (message: string) =>
+  new Serialization.RdfSerializeError({ format: FORMAT_NAME, message });
+
+const toSerializeError = (e: Writer.Unrepresentable) => serializeError(e.message);
+
+/**
+ * An element describing one subject in HTML+RDFa, for a document writer to
+ * place among its own markup: `about` names the subject, `typeof` lists its
+ * named types, and each other statement is a child `<span>` with `property`
+ * and `content` (`datatype`, `lang`) or `resource`. `rdf:HTML` and
+ * `rdf:XMLLiteral` values are written as the child's markup. The element
+ * declares the prefixes its CURIEs use. Fails for triple terms, literals
+ * with a base direction, and absolute IRIs RDFa would read as CURIEs.
+ *
+ * @since 0.7.0
+ * @category serializing
+ * @example
+ * ```ts
+ * import * as Effect from 'effect/Effect';
+ * import * as Html from '@thomasfosterau/effect-xml/Html';
+ * import * as PrefixMap from '@thomasfosterau/effect-rdf/PrefixMap';
+ * import * as Term from '@thomasfosterau/effect-rdf/Term';
+ * import { Rdfa } from '@thomasfosterau/effect-rdf/rdfa';
+ *
+ * const ada = Term.namedNode('https://example.org/ada');
+ * const element = Effect.runSync(
+ *   Rdfa.describe(
+ *     [
+ *       new Term.Quad(
+ *         ada,
+ *         Term.namedNode('https://schema.org/name'),
+ *         Term.literal('Ada'),
+ *         Term.defaultGraph,
+ *       ),
+ *     ],
+ *     ada,
+ *     { prefixes: PrefixMap.make({ s: 'https://schema.org/' }) },
+ *   ),
+ * );
+ * Html.serializeFragment([element]);
+ * // <div about="https://example.org/ada" prefix="s: https://schema.org/"><span property="s:name" content="Ada"></span></div>
+ * ```
+ */
+export const describe = (
+  quads: Iterable<Term.Quad>,
+  subject: Term.NamedNode | Term.BlankNode,
+  options?: SerializeOptions,
+): Effect.Effect<Html.HtmlElement, Serialization.RdfSerializeError> =>
+  Effect.suspend(() => {
+    const names = new Writer.Names(options?.prefixes ?? PrefixMap.empty);
+    const about = Arr.fromIterable(quads).filter((q) => q.subject.equals(subject));
+    return Writer.describe(names, subject, about, options?.element ?? 'div').pipe(
+      Effect.map((element) => {
+        const prefix = Writer.prefixAttribute(names);
+        return prefix === ''
+          ? element
+          : Writer.element(
+              element.name,
+              [...element.attributes, Writer.attribute('prefix', prefix)],
+              element.children,
+            );
+      }),
+    );
+  }).pipe(Effect.mapError(toSerializeError));
+
+/**
+ * Writes quads as an HTML+RDFa fragment: a `<div>` declaring the prefixes
+ * used, holding one element per subject (see {@link describe}). Reading it
+ * back with {@link parse} gives an isomorphic graph. Fails for quads in
+ * named graphs, as well as for what {@link describe} cannot write.
+ *
+ * @since 0.7.0
+ * @category serializing
+ */
+export const serialize = (
+  quads: Iterable<Term.Quad>,
+  options?: SerializeOptions,
+): Effect.Effect<string, Serialization.RdfSerializeError> =>
+  Effect.gen(function* () {
+    const all = Arr.fromIterable(quads);
+    const named = all.find((q) => !Term.isDefaultGraph(q.graph));
+    if (named !== undefined)
+      return yield* Effect.fail(
+        new Writer.Unrepresentable(
+          `RDFa cannot write named graphs (found graph ${named.graph.key})`,
+        ),
+      );
+    const names = new Writer.Names(options?.prefixes ?? PrefixMap.empty);
+    const subjects = Arr.dedupeWith(
+      all.map((q) => q.subject),
+      (a, b) => a.equals(b),
+    );
+    const elements = yield* Effect.forEach(
+      subjects,
+      (subject) => {
+        if (Term.isTriple(subject))
+          return Effect.fail(new Writer.Unrepresentable('RDFa cannot write a triple term'));
+        return Writer.describe(
+          names,
+          subject,
+          all.filter((q) => q.subject.equals(subject)),
+          options?.element ?? 'div',
+        );
+      },
+      { concurrency: 1 },
+    );
+    const prefix = Writer.prefixAttribute(names);
+    return Html.serializeFragment([
+      Writer.element('div', prefix === '' ? [] : [Writer.attribute('prefix', prefix)], elements),
+    ]);
+  }).pipe(Effect.mapError(toSerializeError));
+
+/**
+ * The RDFa serializer: {@link serialize} as a `Serialization.Serializer`.
+ *
+ * @since 0.7.0
+ * @category serializing
+ */
+export const serializer: Serialization.Serializer<SerializeOptions> = Serialization.makeSerializer({
+  format,
+  serialize,
 });
