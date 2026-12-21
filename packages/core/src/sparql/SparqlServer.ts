@@ -44,6 +44,7 @@ import * as ProtocolErrors from './ProtocolErrors.ts';
 import * as ServerFormats from './ServerFormats.ts';
 import * as GraphStore from './GraphStore.ts';
 import { compress } from './internal/compress.ts';
+import * as Negotiate from './internal/negotiate.ts';
 import { prefetch, QueryTimeout } from './internal/prefetch.ts';
 import * as Options from './Options.ts';
 import * as Protocol from './Protocol.ts';
@@ -124,14 +125,7 @@ const runQuery = Effect.fn('SparqlServer.query')(function* (
   };
 
   if (isGraphForm(query)) {
-    const negotiated = ServerFormats.negotiateSerializer(formats, accept);
-    if (Option.isNone(negotiated)) {
-      return yield* ProtocolErrors.notAcceptable(
-        accept ?? '',
-        ServerFormats.serializerMediaTypes(formats),
-      );
-    }
-    const serializer = negotiated.value;
+    const serializer = yield* Negotiate.serializerFor(formats, accept);
     const constructed = Effect.flatMap(engine.construct(query, requestOptions), (s) =>
       prefetch(
         Option.match(options.maxResults, { onNone: () => s, onSome: (n) => Stream.take(s, n) }),
@@ -241,14 +235,7 @@ const serviceDescription = Effect.fn('SparqlServer.serviceDescription')(function
   const store = yield* Store.QuadStore;
   const formats = yield* Serialization.Formats;
   const accept = request.headers['accept'];
-  const negotiated = ServerFormats.negotiateSerializer(formats, accept);
-  if (Option.isNone(negotiated)) {
-    return yield* ProtocolErrors.notAcceptable(
-      accept ?? '',
-      ServerFormats.serializerMediaTypes(formats),
-    );
-  }
-  const serializer = negotiated.value;
+  const serializer = yield* Negotiate.serializerFor(formats, accept);
   const graphs = yield* Stream.runCollect(Stream.take(store.graphs, 1000)).pipe(
     Effect.mapError((e) => ProtocolErrors.internal(e.message)),
   );

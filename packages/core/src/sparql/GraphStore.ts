@@ -24,7 +24,7 @@ import * as Serialization from '../Serialization.ts';
 import * as Term from '../Term.ts';
 import * as Store from './Store.ts';
 import * as ProtocolErrors from './ProtocolErrors.ts';
-import * as ServerFormats from './ServerFormats.ts';
+import * as Negotiate from './internal/negotiate.ts';
 import * as Options from './Options.ts';
 import * as Protocol from './Protocol.ts';
 
@@ -251,14 +251,7 @@ export const handle = (
             return yield* ProtocolErrors.notFound(`No such graph: ${describeTarget(t)}`);
           }
           const accept = request.headers['accept'];
-          const negotiated = ServerFormats.negotiateSerializer(formats, accept);
-          if (Option.isNone(negotiated)) {
-            return yield* ProtocolErrors.notAcceptable(
-              accept ?? '',
-              ServerFormats.serializerMediaTypes(formats),
-            );
-          }
-          const serializer = negotiated.value;
+          const serializer = yield* Negotiate.serializerFor(formats, accept);
           const headers = { 'content-type': charsetUtf8(serializer.format.mediaType) };
           if (method === 'HEAD') return HttpServerResponse.empty({ status: 200, headers });
           const quads = Stream.map(
