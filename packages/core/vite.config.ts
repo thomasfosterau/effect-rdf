@@ -19,6 +19,7 @@ export default packageConfig({
     'n3',
     'ntriples',
     'rdfjson',
+    'rdfa',
     'rdfxml',
     'shacl',
     'shex',

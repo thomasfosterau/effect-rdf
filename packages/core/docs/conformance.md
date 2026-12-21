@@ -32,6 +32,8 @@ core dataset). See the test file for the documented skip list.
 
 **RDF/XML** (`/rdfxml`): Every test of the W3C RDF 1.1 and RDF 1.2 RDF/XML suites passes (`test/rdfxml/Conformance.test.ts`), including `rdf:version`, base direction via `its:dir`, triple terms and annotations.
 
+**RDFa** (`/rdfa`): `test/rdfa/Conformance.test.ts` runs the [RDFa test suite](https://github.com/rdfa/rdfa.github.io)'s RDFa 1.1 and RDFa Lite 1.1 tests in the HTML5 host language, each an ASK query over the parsed page: 211 of 224 pass. The 13 skipped are listed in the test file: seven need the attributes of a `<head>` start tag, which effect-xml's HTML parser drops; three need the processor graph and three vocabulary expansion, neither of which is implemented yet.
+
 **XMP** (`/xmp`): There is no public XMP conformance suite; the unit tests are modelled on the ISO 16684-1
 examples. `scripts/fetch-test-suites.sh` checks out the metadata sections of
 [veraPDF's PDF/A and PDF/UA corpus](https://github.com/veraPDF/veraPDF-corpus), and
