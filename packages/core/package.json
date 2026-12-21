@@ -18,6 +18,7 @@
     "shacl",
     "shex",
     "sparql",
+    "structured-data",
     "trig",
     "turtle",
     "typescript",
@@ -57,6 +58,8 @@
     "./rdfjson/*": "./src/rdfjson/*.ts",
     "./rdfa": "./src/rdfa/index.ts",
     "./rdfa/*": "./src/rdfa/*.ts",
+    "./structured": "./src/structured/index.ts",
+    "./structured/*": "./src/structured/*.ts",
     "./rdfxml": "./src/rdfxml/index.ts",
     "./rdfxml/*": "./src/rdfxml/*.ts",
     "./shacl": "./src/shacl/index.ts",
@@ -130,6 +133,14 @@
       "./rdfa/*": {
         "types": "./dist/rdfa/*.d.mts",
         "default": "./dist/rdfa/*.mjs"
+      },
+      "./structured": {
+        "types": "./dist/structured/index.d.mts",
+        "default": "./dist/structured/index.mjs"
+      },
+      "./structured/*": {
+        "types": "./dist/structured/*.d.mts",
+        "default": "./dist/structured/*.mjs"
       },
       "./rdfxml": {
         "types": "./dist/rdfxml/index.d.mts",

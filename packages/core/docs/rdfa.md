@@ -10,6 +10,8 @@ of.
 | ------ | --------------------------------------------------------------------------------- |
 | `Rdfa` | `parse` (HTML text), `parseDocument` (an `Html.HtmlDocument`), `parser`, `format` |
 
+To read a page's embedded JSON-LD with its RDFa, see [`/structured`](structured.md).
+
 It needs the optional peers `@thomasfosterau/effect-xml` (its `./Html` parser) and
 `@thomasfosterau/effect-parse` (effect-xml's own peer).
 
