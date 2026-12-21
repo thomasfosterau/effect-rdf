@@ -34,6 +34,8 @@ core dataset). See the test file for the documented skip list.
 
 **RDFa** (`/rdfa`): `test/rdfa/Conformance.test.ts` runs the [RDFa test suite](https://github.com/rdfa/rdfa.github.io)'s RDFa 1.1 and RDFa Lite 1.1 tests in the HTML5 host language, each an ASK query over the parsed page: 211 of 224 pass. The 13 skipped are listed in the test file: seven need the attributes of a `<head>` start tag, which effect-xml's HTML parser drops; three need the processor graph and three vocabulary expansion, neither of which is implemented yet.
 
+**Microdata** (`/structured`): `test/structured/Conformance.test.ts` runs the [Microdata to RDF test suite](https://github.com/w3c/microdata-rdf), comparing each page's graph with its Turtle result, with the suite's registry: all 84 evaluation tests and the one negative test pass.
+
 **XMP** (`/xmp`): There is no public XMP conformance suite; the unit tests are modelled on the ISO 16684-1
 examples. `scripts/fetch-test-suites.sh` checks out the metadata sections of
 [veraPDF's PDF/A and PDF/UA corpus](https://github.com/veraPDF/veraPDF-corpus), and

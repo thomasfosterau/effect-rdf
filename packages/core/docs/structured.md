@@ -1,12 +1,14 @@
 # Structured data (`@thomasfosterau/effect-rdf/structured`)
 
-Web pages publish structured data in two embedded syntaxes: RDFa attributes and JSON-LD
-`<script type="application/ld+json">` blocks (how most schema.org data is published). This subpath
-parses a page once and reads both into one dataset, as structured-data extractors do.
+Web pages publish structured data in three embedded syntaxes: RDFa attributes, microdata
+attributes (`itemscope`, `itemprop`) and JSON-LD `<script type="application/ld+json">` blocks (how
+most schema.org data is published). This subpath parses a page once and reads all three into one
+dataset, as structured-data extractors do.
 
 | Module       | Contents                                                                                  |
 | ------------ | ----------------------------------------------------------------------------------------- |
 | `Structured` | `extractAll` (HTML text), `extractDocument` and `embeddedJsonLd` (an `Html.HtmlDocument`) |
+| `Microdata`  | `parse` (HTML text), `parseDocument` (an `Html.HtmlDocument`), `defaultRegistry`          |
 
 It builds on [`/rdfa`](rdfa.md) and [`/jsonld`](jsonld.md), so it needs the optional peers
 `@thomasfosterau/effect-xml` and `@thomasfosterau/effect-parse`.
@@ -36,15 +38,32 @@ const { dataset } = Effect.runSync(
 );
 ```
 
-- `baseIri` is the page's address; a `<base href>` in the page is resolved against it, for both
-  syntaxes.
+- `baseIri` is the page's address; a `<base href>` in the page is resolved against it, for every
+  syntax.
 - The JSON-LD blocks are read as one document, as JSON-LD 1.1's `extractAllScripts` does: an array
-  block contributes its elements, and a blank node label names the same node in every block. RDFa
-  and JSON-LD blank nodes stay apart.
+  block contributes its elements, and a blank node label names the same node in every block. Each
+  syntax's blank nodes stay apart from the others'.
 - A block's remote `@context` loads through `documentLoader`, else the `DocumentLoader` service if
   provided (`DocumentLoader.layerHttp` fetches over `HttpClient`), else it fails.
 - `invalidJsonLd: 'skip'` drops a block that is not JSON or fails to convert, instead of failing
   the read; then each block is converted on its own.
 - The returned prefixes are those the RDFa declares.
 
-Not yet: Microdata.
+## Microdata
+
+`Microdata.parse` follows the W3C [Microdata to RDF](https://w3c.github.io/microdata-rdf/) note,
+with its `itemprop-reverse` extension:
+
+- Every top-level item (an `itemscope` without `itemprop` or `itemprop-reverse`) is read, with its
+  properties found through descendants and `itemref`. An `itemid` names the item; otherwise it is
+  a blank node. An item that is, through `itemref`, a property of itself fails the read.
+- Each absolute `itemtype` is an `rdf:type`. A property name that is not an absolute IRI expands
+  against the item's vocabulary: the `registry` prefix its first type starts with, or else that
+  type up to its last `/` or `#`. A nested item without a type keeps its parent's vocabulary, and
+  an item with neither expands names against the page (`page#name`).
+- Values follow the element: `content` of `<meta>`; a resolved IRI from `href`, `src` or `data`
+  (`<a>`, `<link>`, `<img>`, `<object>`, ...); numbers from `<data>` and `<meter>` typed
+  `xsd:integer` or `xsd:double`; `<time datetime>` typed by its form (`xsd:date`, `xsd:dateTime`,
+  `xsd:duration`, ...); otherwise the text, tagged with the element's language.
+- A registry entry's `subPropertyOf` and `equivalentProperty` state those properties as well; the
+  default registry makes schema.org's `additionalType` an `rdf:type`.
