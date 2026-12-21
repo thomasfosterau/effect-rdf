@@ -17,6 +17,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as Arr from 'effect/Array';
+import * as Str from 'effect/String';
 import { describe, expect, it } from 'vite-plus/test';
 
 const src = path.resolve(import.meta.dirname, '../src');
@@ -117,11 +118,18 @@ describe('module graph', () => {
     },
   );
 
-  // `/rdfa` reads HTML through effect-xml's `./Html` entry, never its root barrel.
-  it('/rdfa reaches @thomasfosterau/effect-xml through ./Html only', () => {
+  // `/rdfa` reads HTML and XML through effect-xml's `./Html` and `./Xml` entries, never its root barrel.
+  it('/rdfa reaches @thomasfosterau/effect-xml through ./Html and ./Xml only', () => {
     expect(
-      walk('rdfa/index.ts').bare.filter((spec) => spec.startsWith('@thomasfosterau/effect-xml')),
-    ).toEqual(['@thomasfosterau/effect-xml/Html']);
+      Arr.sort(
+        Arr.dedupe(
+          walk('rdfa/index.ts').bare.filter((spec) =>
+            spec.startsWith('@thomasfosterau/effect-xml'),
+          ),
+        ),
+        Str.Order,
+      ),
+    ).toEqual(['@thomasfosterau/effect-xml/Html', '@thomasfosterau/effect-xml/Xml']);
   });
 
   it.each(xmlFree)('%s never imports @thomasfosterau/effect-xml', (entry) => {

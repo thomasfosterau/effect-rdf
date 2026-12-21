@@ -1,18 +1,19 @@
 # RDFa (`@thomasfosterau/effect-rdf/rdfa`)
 
-[RDFa 1.1](https://www.w3.org/TR/rdfa-core/) reads the statements an HTML page carries in its
+[RDFa 1.1](https://www.w3.org/TR/rdfa-core/) reads the statements an HTML, XHTML, SVG or other XML document carries in its
 `vocab`, `prefix`, `about`, `resource`, `typeof`, `property`, `rel`, `rev`, `content`, `datatype`
 and `inlist` attributes. This subpath implements RDFa Core 1.1 with the
-[HTML+RDFa 1.1](https://www.w3.org/TR/html-rdfa/) host language rules, which RDFa Lite is a subset
-of.
+[HTML+RDFa 1.1](https://www.w3.org/TR/html-rdfa/) host language rules for HTML and XHTML, and the
+[XML+RDFa](https://www.w3.org/TR/rdfa-core/#xmlrdfa-conformance) rules for SVG and other XML.
+RDFa Lite is a subset of both.
 
-| Module | Contents                                                                          |
-| ------ | --------------------------------------------------------------------------------- |
-| `Rdfa` | `parse` (HTML text), `parseDocument` (an `Html.HtmlDocument`), `parser`, `format` |
+| Module | Contents                                                                                                                                                                |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Rdfa` | `parse` (HTML text), `parseDocument` (an `Html.HtmlDocument`), `parseXml` (XHTML, SVG or other XML text), `parseXmlDocument` (an `Xml.XmlDocument`), `parser`, `format` |
 
 To read a page's embedded JSON-LD with its RDFa, see [`/structured`](structured.md).
 
-It needs the optional peers `@thomasfosterau/effect-xml` (its `./Html` parser) and
+It needs the optional peers `@thomasfosterau/effect-xml` (its `./Html` and `./Xml` parsers) and
 `@thomasfosterau/effect-parse` (effect-xml's own peer).
 
 ## Reading
@@ -47,8 +48,28 @@ empty `about`). The returned prefixes are the ones the document declares, not th
   element's serialised children.
 - Property copying with `rdfa:copy` and `rdfa:Pattern`, and the `role` attribute.
 
-Not yet: the processor graph (warnings and errors as RDF), vocabulary expansion (which fetches the
-vocabulary named by `vocab`), and the XHTML, XML and SVG host languages.
+## XML host languages
+
+`parseXml` reads XHTML5 (a root element in the XHTML namespace), SVG and any other XML. XHTML keeps
+the HTML rules; in SVG and other XML no HTML rule applies, `xml:base` sets the base, `xml:lang`
+alone sets the language, and an `rdf:XMLLiteral` value is the element's children in exclusive XML
+canonicalisation.
+
+```ts
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" prefix="dc: http://purl.org/dc/terms/">
+  <title property="dc:title">A circle</title>
+</svg>`;
+
+const { dataset } = Effect.runSync(
+  Rdfa.parseXml(svg, { baseIri: 'https://example.org/circle.svg' }),
+);
+```
+
+A prefix bound to a relative IRI is resolved against `baseIri`, the document's own address, never
+against `<base>` or `xml:base`.
+
+Not yet: the processor graph (warnings and errors as RDF) and vocabulary expansion (which fetches the
+vocabulary named by `vocab`).
 
 ## Limits
 
