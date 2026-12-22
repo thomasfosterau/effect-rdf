@@ -10,9 +10,12 @@
  * @since 0.1.0
  */
 import * as Arr from 'effect/Array';
+import * as Cache from 'effect/Cache';
 import * as Context from 'effect/Context';
+import * as Data from 'effect/Data';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Iterable from 'effect/Iterable';
 import * as Layer from 'effect/Layer';
 import * as MutableHashMap from 'effect/MutableHashMap';
@@ -400,6 +403,8 @@ export const fromFetch = (
  * holding at most `capacity` (default 100) and evicting the least recently
  * used.
  *
+ * @deprecated Use `makeCached`, which also shares one load between
+ * concurrent requests for the same document and can expire entries.
  * @since 0.1.0
  * @category combinators
  */
@@ -430,6 +435,52 @@ export const cached = (loader: Loader, options?: { readonly capacity?: number })
       }),
   };
 };
+
+class CacheKey extends Data.Class<{
+  readonly url: string;
+  readonly profile: Option.Option<string>;
+  readonly extractAllScripts: boolean;
+}> {}
+
+/**
+ * Wraps a loader with an in-memory `Cache` of loaded documents: at most
+ * `capacity` (default 100), least recently used first out, each kept for
+ * `timeToLive` (default: until evicted). Concurrent loads of one document
+ * share a single request, and a failed load is not kept.
+ *
+ * @since 0.7.0
+ * @category combinators
+ */
+export const makeCached = (
+  loader: Loader,
+  options?: { readonly capacity?: number; readonly timeToLive?: Duration.Input },
+): Effect.Effect<Loader> =>
+  Effect.gen(function* () {
+    const timeToLive = options?.timeToLive ?? Duration.infinity;
+    const cache = yield* Cache.makeWith(
+      (key: CacheKey) => {
+        const loadOptions: Types.Mutable<LoadOptions> = {};
+        if (Option.isSome(key.profile)) loadOptions.profile = key.profile.value;
+        if (key.extractAllScripts) loadOptions.extractAllScripts = true;
+        return loader.load(key.url, loadOptions);
+      },
+      {
+        capacity: Math.max(1, options?.capacity ?? 100),
+        timeToLive: (exit) => (Exit.isSuccess(exit) ? timeToLive : Duration.zero),
+      },
+    );
+    return {
+      load: (url, loadOptions) =>
+        Cache.get(
+          cache,
+          new CacheKey({
+            url,
+            profile: Option.fromUndefinedOr(loadOptions?.profile),
+            extractAllScripts: loadOptions?.extractAllScripts === true,
+          }),
+        ),
+    } satisfies Loader;
+  });
 
 /**
  * A loader serving documents from a map of URL to document. Values may be
@@ -533,6 +584,8 @@ export interface HttpOptions {
   readonly maxBytes?: number;
   /** How many documents the cache holds (default 100). */
   readonly cacheSize?: number;
+  /** How long a cached document is kept (default: until evicted). */
+  readonly cacheTimeToLive?: Duration.Input;
 }
 
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
@@ -607,7 +660,8 @@ const tooLarge = (url: string, maxBytes: number) =>
 export const makeHttpWith = (
   policy?: HttpOptions,
 ): Effect.Effect<Loader, never, HttpClient.HttpClient> =>
-  Effect.map(HttpClient.HttpClient, (client) => {
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
     const maxBytes = policy?.maxBytes ?? 1024 * 1024;
     const timeout = policy?.timeout ?? '10 seconds';
     const readBody = (url: string, response: HttpClientResponse.HttpClientResponse) => {
@@ -670,7 +724,10 @@ export const makeHttpWith = (
           orElse: () => Effect.fail(loadingFailed(url, 'timed out')),
         }),
       );
-    return cached(fromFetch(fetchResponse), { capacity: policy?.cacheSize ?? 100 });
+    return yield* makeCached(fromFetch(fetchResponse), {
+      capacity: policy?.cacheSize ?? 100,
+      ...(policy?.cacheTimeToLive !== undefined && { timeToLive: policy.cacheTimeToLive }),
+    });
   });
 
 /**

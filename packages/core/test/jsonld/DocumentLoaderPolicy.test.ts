@@ -1,10 +1,13 @@
 /** The HTTP document loader's request policy (unit level, over a stub `HttpClient`). */
 import { describe, expect, it } from '@effect/vitest';
+import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientResponse from 'effect/http/HttpClientResponse';
-import { DocumentLoader } from '../../src/jsonld/index.ts';
+import * as TestClock from 'effect/testing/TestClock';
+import { DocumentLoader, JsonLdError } from '../../src/jsonld/index.ts';
 
 const stub = (body: (url: string) => string, requested: Array<string> = []) =>
   HttpClient.make((request) =>
@@ -89,6 +92,56 @@ describe('DocumentLoader.makeHttpWith', () => {
       yield* get('a');
       yield* get('b');
       expect(requested.map((u) => u.slice(-1))).toEqual(['a', 'b', 'c', 'b']);
+    }),
+  );
+});
+
+const counting = (fail: (n: number) => boolean) => {
+  let calls = 0;
+  const source: DocumentLoader.Loader = {
+    load: (url) =>
+      Effect.suspend(() => {
+        calls += 1;
+        return fail(calls)
+          ? Effect.fail(
+              new JsonLdError.JsonLdError({ code: 'loading document failed', message: url }),
+            )
+          : Effect.as(Effect.sleep('10 millis'), { documentUrl: url, document: {} });
+      }),
+  };
+  return { source, calls: () => calls };
+};
+
+describe('DocumentLoader.makeCached', () => {
+  it.effect('shares one load between concurrent requests for a document', () =>
+    Effect.gen(function* () {
+      const { source, calls } = counting(() => false);
+      const cached = yield* DocumentLoader.makeCached(source);
+      const fiber = yield* Effect.forkChild(
+        Effect.all(Arr.replicate(cached.load('https://example.org/ctx'), 5), {
+          concurrency: 'unbounded',
+        }),
+      );
+      yield* TestClock.adjust('10 millis');
+      expect(yield* Fiber.join(fiber)).toHaveLength(5);
+      expect(calls()).toBe(1);
+    }),
+  );
+
+  it.effect('loads a failed document again, and an expired one', () =>
+    Effect.gen(function* () {
+      const { source, calls } = counting((n) => n === 1);
+      const cached = yield* DocumentLoader.makeCached(source, { timeToLive: '1 minute' });
+      const load = Effect.andThen(Effect.forkChild(cached.load('https://example.org/ctx')), (f) =>
+        Effect.andThen(TestClock.adjust('10 millis'), Fiber.join(f)),
+      );
+      yield* Effect.flip(load);
+      yield* load;
+      yield* load;
+      expect(calls()).toBe(2);
+      yield* TestClock.adjust('2 minutes');
+      yield* load;
+      expect(calls()).toBe(3);
     }),
   );
 });

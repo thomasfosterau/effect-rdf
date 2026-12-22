@@ -10,6 +10,7 @@
  */
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
+import * as Stream from 'effect/Stream';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
@@ -263,49 +264,37 @@ const concatChunks = (chunks: ReadonlyArray<Uint8Array>, total: number): Uint8Ar
 };
 
 /**
- * Reads a stream to its end, failing (and cancelling it) as soon as the
- * running total passes `max`, so nothing past the cap is buffered.
+ * Inflates zlib data with the platform's `DecompressionStream`, failing as
+ * soon as the output passes `max` bytes; the stream's scope then cancels the
+ * decompression, so nothing past the cap is buffered.
  */
-const readCapped = (
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  max: number,
-  chunks: Array<Uint8Array>,
-  total: number,
-): Promise<Uint8Array> =>
-  reader.read().then((result) => {
-    if (result.done) return concatChunks(chunks, total);
-    const next = total + result.value.length;
-    if (next > max) {
-      void reader.cancel();
-      return fail(`Compressed XMP iTXt chunk inflates to more than ${max} bytes`);
-    }
-    chunks.push(result.value);
-    return readCapped(reader, max, chunks, next);
-  });
-
-/** Inflates zlib data with the platform's `DecompressionStream`, up to `max` bytes. */
 const inflate = (data: Uint8Array, max: number): Effect.Effect<Uint8Array, XmpExtractError> =>
-  Effect.tryPromise({
-    try: () => {
-      const source = new ReadableStream<BufferSource>({
+  Stream.fromReadableStream({
+    evaluate: () =>
+      new ReadableStream<BufferSource>({
         start: (controller) => {
           // A copy: `BufferSource` excludes a view over a `SharedArrayBuffer`.
           controller.enqueue(data.slice());
           controller.close();
         },
-      });
-      return readCapped(
-        source.pipeThrough(new DecompressionStream('deflate')).getReader(),
-        max,
-        [],
-        0,
-      );
-    },
-    catch: (e) =>
-      e instanceof XmpExtractError
-        ? e
-        : new XmpExtractError({ message: 'Malformed compressed iTXt chunk' }),
-  });
+      }).pipeThrough(new DecompressionStream('deflate')),
+    onError: () => new XmpExtractError({ message: 'Malformed compressed iTXt chunk' }),
+  }).pipe(
+    Stream.runFoldEffect(
+      () => ({ chunks: Arr.empty<Uint8Array>(), total: 0 }),
+      (acc, chunk) => {
+        const total = acc.total + chunk.length;
+        return total > max
+          ? Effect.fail(
+              new XmpExtractError({
+                message: `Compressed XMP iTXt chunk inflates to more than ${max} bytes`,
+              }),
+            )
+          : Effect.succeed({ chunks: Arr.append(acc.chunks, chunk), total });
+      },
+    ),
+    Effect.map(({ chunks, total }) => concatChunks(chunks, total)),
+  );
 
 /**
  * Reads the XMP packet of a PNG file, returning a `Result`: `None` when the
