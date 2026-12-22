@@ -92,29 +92,31 @@ export const parseDocument = (
       baseIri: Option.fromUndefinedOr(options?.baseIri),
     };
     if (root === undefined) return Effect.succeed(empty);
-    return Effect.try({
-      try: () => {
-        const prefix = `${options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix()}m_`;
-        let counter = 0;
-        const statements = Converter.convert(
-          root,
-          documentBase(root, options?.baseIri ?? ''),
-          options?.registry ?? defaultRegistry,
-          () => Term.blankNode(`${prefix}${counter++}`),
-        );
-        const graph = options?.graph ?? Term.defaultGraph;
-        return {
-          ...empty,
-          dataset: Dataset.fromIterable(
-            statements.map((s) => new Term.Quad(s.subject, s.predicate, s.object, graph)),
-          ),
-        };
-      },
-      catch: (e) => {
-        if (e instanceof Converter.Recursion || e instanceof Converter.TooDeep)
-          return parseError(e.message);
-        throw e;
-      },
+    return Effect.flatMap(Serialization.blankNodePrefix(options), (blankNodePrefix) => {
+      const prefix = `${blankNodePrefix}m_`;
+      return Effect.try({
+        try: () => {
+          let counter = 0;
+          const statements = Converter.convert(
+            root,
+            documentBase(root, options?.baseIri ?? ''),
+            options?.registry ?? defaultRegistry,
+            () => Term.blankNode(`${prefix}${counter++}`),
+          );
+          const graph = options?.graph ?? Term.defaultGraph;
+          return {
+            ...empty,
+            dataset: Dataset.fromIterable(
+              statements.map((s) => new Term.Quad(s.subject, s.predicate, s.object, graph)),
+            ),
+          };
+        },
+        catch: (e) => {
+          if (e instanceof Converter.Recursion || e instanceof Converter.TooDeep)
+            return parseError(e.message);
+          throw e;
+        },
+      });
     });
   });
 

@@ -28,11 +28,15 @@ export interface QuadsResult {
   readonly baseIri: Option.Option<string>;
 }
 
-const makeParser = (syntax: Syntax, options?: Serialization.ParseOptions): TurtleParser =>
+const makeParser = (
+  syntax: Syntax,
+  blankNodePrefix: string,
+  options?: Serialization.ParseOptions,
+): TurtleParser =>
   new TurtleParser({
     trig: syntax.trig,
     baseIri: Option.fromUndefinedOr(options?.baseIri),
-    blankNodePrefix: options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix(),
+    blankNodePrefix,
     graph: (syntax.trig ? undefined : options?.graph) ?? Term.defaultGraph,
   });
 
@@ -59,18 +63,20 @@ export const parseQuads = (
   input: string,
   options?: Serialization.ParseOptions,
 ): Effect.Effect<QuadsResult, Serialization.RdfParseError> =>
-  Effect.try({
-    try: () => {
-      const parser = makeParser(syntax, options);
-      const quads = parser.parseDocument(input);
-      return {
-        quads,
-        prefixes: PrefixMap.make(parser.prefixes),
-        baseIri: parser.base,
-      };
-    },
-    catch: (error) => toParseError(syntax, Predicate.isError(error) ? error : String(error)),
-  });
+  Effect.flatMap(Serialization.blankNodePrefix(options), (blankNodePrefix) =>
+    Effect.try({
+      try: () => {
+        const parser = makeParser(syntax, blankNodePrefix, options);
+        const quads = parser.parseDocument(input);
+        return {
+          quads,
+          prefixes: PrefixMap.make(parser.prefixes),
+          baseIri: parser.base,
+        };
+      },
+      catch: (error) => toParseError(syntax, Predicate.isError(error) ? error : String(error)),
+    }),
+  );
 
 /** @internal */
 export const parse = (
@@ -93,20 +99,24 @@ export const parseStream =
     input: Stream.Stream<string, E, R>,
     options?: Serialization.ParseOptions,
   ): Stream.Stream<Term.Quad, Serialization.RdfParseError | E, R> =>
-    Stream.suspend(() => {
-      const parser = makeParser(syntax, options);
-      return Stream.concat(input, Stream.succeed(END)).pipe(
-        Stream.mapAccumArrayEffect(
-          () => undefined,
-          (_, chunks) =>
-            Effect.try({
-              try: (): readonly [undefined, ReadonlyArray<Term.Quad>] => [
-                undefined,
-                Arr.flatMap(chunks, (chunk) => (chunk === END ? parser.end() : parser.feed(chunk))),
-              ],
-              catch: (error) =>
-                toParseError(syntax, Predicate.isError(error) ? error : String(error)),
-            }),
-        ),
-      );
-    }).pipe(Serialization.withStreamSpan(syntax.trace, 'parseStream'));
+    Stream.unwrap(
+      Effect.map(Serialization.blankNodePrefix(options), (blankNodePrefix) => {
+        const parser = makeParser(syntax, blankNodePrefix, options);
+        return Stream.concat(input, Stream.succeed(END)).pipe(
+          Stream.mapAccumArrayEffect(
+            () => undefined,
+            (_, chunks) =>
+              Effect.try({
+                try: (): readonly [undefined, ReadonlyArray<Term.Quad>] => [
+                  undefined,
+                  Arr.flatMap(chunks, (chunk) =>
+                    chunk === END ? parser.end() : parser.feed(chunk),
+                  ),
+                ],
+                catch: (error) =>
+                  toParseError(syntax, Predicate.isError(error) ? error : String(error)),
+              }),
+          ),
+        );
+      }),
+    ).pipe(Serialization.withStreamSpan(syntax.trace, 'parseStream'));

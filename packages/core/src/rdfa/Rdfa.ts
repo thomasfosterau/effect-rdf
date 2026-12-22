@@ -84,15 +84,15 @@ const wantsProcessor = (options?: ParseOptions) =>
 /** With the processor graph, a document that fails to parse is an `rdfa:DocumentError`. */
 const recoverDocumentError = (options?: ParseOptions) => (error: Serialization.RdfParseError) =>
   wantsProcessor(options)
-    ? Effect.succeed({
+    ? Effect.map(Serialization.blankNodePrefix(options), (blankNodePrefix) => ({
         ...emptyResult(options),
         dataset: Dataset.fromIterable(
           processorGraph(
             [{ kind: 'DocumentError', description: error.message }],
-            options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix(),
+            blankNodePrefix,
           ).map(([s, p, o]) => new Term.Quad(s, p, o, options?.graph ?? Term.defaultGraph)),
         ),
-      })
+      }))
     : Effect.fail(error);
 
 const parseError = (message: string) =>
@@ -138,34 +138,37 @@ const run = (
   },
   options?: ParseOptions,
 ): Effect.Effect<Serialization.ParseResult, Serialization.RdfParseError> =>
-  Effect.try({
-    try: () => {
-      const { root, serializeChildren, hostLanguage } = prepare();
-      const blankNodePrefix = options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix();
-      const output = Processor.process(root, {
-        baseIri: options?.baseIri ?? '',
-        blankNodePrefix,
-        serializeChildren,
-        hostLanguage,
-      });
-      const graph = options?.graph ?? Term.defaultGraph;
-      const statements = [
-        ...(options?.rdfaGraph === 'processor'
-          ? []
-          : output.triples.map((t) => [t.subject, t.predicate, t.object] as const)),
-        ...(wantsProcessor(options) ? processorGraph(output.messages, blankNodePrefix) : []),
-      ];
-      return {
-        dataset: Dataset.fromIterable(statements.map(([s, p, o]) => new Term.Quad(s, p, o, graph))),
-        prefixes: PrefixMap.make(output.prefixes),
-        baseIri: Option.fromUndefinedOr(options?.baseIri),
-      };
-    },
-    catch: (e) => {
-      if (e instanceof Processor.TooDeep) return parseError(e.message);
-      throw e;
-    },
-  });
+  Effect.flatMap(Serialization.blankNodePrefix(options), (blankNodePrefix) =>
+    Effect.try({
+      try: () => {
+        const { root, serializeChildren, hostLanguage } = prepare();
+        const output = Processor.process(root, {
+          baseIri: options?.baseIri ?? '',
+          blankNodePrefix,
+          serializeChildren,
+          hostLanguage,
+        });
+        const graph = options?.graph ?? Term.defaultGraph;
+        const statements = [
+          ...(options?.rdfaGraph === 'processor'
+            ? []
+            : output.triples.map((t) => [t.subject, t.predicate, t.object] as const)),
+          ...(wantsProcessor(options) ? processorGraph(output.messages, blankNodePrefix) : []),
+        ];
+        return {
+          dataset: Dataset.fromIterable(
+            statements.map(([s, p, o]) => new Term.Quad(s, p, o, graph)),
+          ),
+          prefixes: PrefixMap.make(output.prefixes),
+          baseIri: Option.fromUndefinedOr(options?.baseIri),
+        };
+      },
+      catch: (e) => {
+        if (e instanceof Processor.TooDeep) return parseError(e.message);
+        throw e;
+      },
+    }),
+  );
 
 /**
  * Reads the RDFa in an already-parsed XML document. A root element in the

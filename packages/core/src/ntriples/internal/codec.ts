@@ -20,10 +20,14 @@ export interface Syntax {
   readonly trace: Serialization.SpanTarget;
 }
 
-const makeLineParser = (syntax: Syntax, options?: Serialization.ParseOptions): LineParser =>
+const makeLineParser = (
+  syntax: Syntax,
+  blankNodePrefix: string,
+  options?: Serialization.ParseOptions,
+): LineParser =>
   new LineParser({
     quads: syntax.quads,
-    blankNodePrefix: options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix(),
+    blankNodePrefix,
     graph: options?.graph ?? Term.defaultGraph,
   });
 
@@ -53,10 +57,12 @@ export const parseQuads = (
   input: string,
   options?: Serialization.ParseOptions,
 ): Effect.Effect<Array<Term.Quad>, Serialization.RdfParseError> =>
-  Effect.try({
-    try: () => parseLines(makeLineParser(syntax, options), input),
-    catch: toParseError(syntax),
-  });
+  Effect.flatMap(Serialization.blankNodePrefix(options), (blankNodePrefix) =>
+    Effect.try({
+      try: () => parseLines(makeLineParser(syntax, blankNodePrefix, options), input),
+      catch: toParseError(syntax),
+    }),
+  );
 
 /** The statements of every line of `input`, in order (throws a `SyntaxFailure`). */
 const parseLines = (parser: LineParser, input: string): Array<Term.Quad> => {
@@ -87,29 +93,31 @@ export const parseStream =
     input: Stream.Stream<string, E, R>,
     options?: Serialization.ParseOptions,
   ): Stream.Stream<Term.Quad, Serialization.RdfParseError | E, R> =>
-    Stream.suspend(() => {
-      const parser = makeLineParser(syntax, options);
-      return input.pipe(
-        Stream.splitLines,
-        Stream.mapAccumArrayEffect(
-          () => 0,
-          (lineNumber, lines) =>
-            Effect.try({
-              try: () => {
-                const out: Array<Term.Quad> = [];
-                let n = lineNumber;
-                Arr.forEach(lines, (line) => {
-                  n++;
-                  const q = parser.parseLine(stripBom(line, n), n);
-                  if (Option.isSome(q)) out.push(q.value);
-                });
-                return [n, out] as const;
-              },
-              catch: toParseError(syntax),
-            }),
-        ),
-      );
-    }).pipe(Serialization.withStreamSpan(syntax.trace, 'parseStream'));
+    Stream.unwrap(
+      Effect.map(Serialization.blankNodePrefix(options), (blankNodePrefix) => {
+        const parser = makeLineParser(syntax, blankNodePrefix, options);
+        return input.pipe(
+          Stream.splitLines,
+          Stream.mapAccumArrayEffect(
+            () => 0,
+            (lineNumber, lines) =>
+              Effect.try({
+                try: () => {
+                  const out: Array<Term.Quad> = [];
+                  let n = lineNumber;
+                  Arr.forEach(lines, (line) => {
+                    n++;
+                    const q = parser.parseLine(stripBom(line, n), n);
+                    if (Option.isSome(q)) out.push(q.value);
+                  });
+                  return [n, out] as const;
+                },
+                catch: toParseError(syntax),
+              }),
+          ),
+        );
+      }),
+    ).pipe(Serialization.withStreamSpan(syntax.trace, 'parseStream'));
 
 /**
  * Options for the N-Triples and N-Quads serializers.
