@@ -15,6 +15,14 @@ Privileged jobs pin every action to a full commit SHA, install with `--ignore-sc
 ## One-time setup (owner)
 
 - **Settings → Actions → General**: allow GitHub Actions to create and approve pull requests.
-- **Settings → Environments → `release`**: deployments limited to `trunk`; no required reviewers (merging the version PR is the approval).
+- Deploy [`alchemy.run.ts`](../alchemy.run.ts) for the `release` environment, the rulesets and the security settings (below).
 - **npmjs.com → each package → Settings → Trusted publishing**: GitHub Actions, `thomasfosterau/effect-rdf`, workflow `release.yml`, environment `release`. A trusted publisher needs the package to exist, so a new package's first version is published by hand, from a clean `trunk`: `vp install --frozen-lockfile`, `vp run release:dry-run`, then `vp run release`, then `git push origin --tags`.
-- **Rulesets on `trunk`**: require pull requests and the `ci (node lts)` and `ci (node latest)` checks.
+
+[`alchemy.run.ts`](../alchemy.run.ts) declares the `release` environment (deployments from `trunk` only, no required reviewers, since merging the version PR is the approval), the `trunk` and release-tag rulesets, immutable releases, Dependabot alerts, private vulnerability reporting and secret scanning with push protection. The live `Default` ruleset stays beside the declared `Trunk protection` one, because it holds the Copilot code review rule, which Alchemy can't declare. The owner runs it, never CI or an agent:
+
+```sh
+vp run github:plan     # what differs from the live settings
+vp run github:deploy   # applies it
+```
+
+Both need a `GITHUB_TOKEN` with admin access to this repository, and `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for the state store, from the environment or an untracked `.env`. A later plan shows any setting changed by hand.
