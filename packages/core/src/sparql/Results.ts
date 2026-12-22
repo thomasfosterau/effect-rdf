@@ -838,7 +838,7 @@ export const codecForExtension = (extension: string): Option.Option<ResultsCodec
  * @since 0.1.0
  * @category formats
  */
-export const negotiate = (accept: string | undefined): Option.Option<ResultsCodec> =>
+export const negotiate = (accept?: string): Option.Option<ResultsCodec> =>
   Option.flatMap(
     Serialization.negotiate(
       Option.fromUndefinedOr(accept),

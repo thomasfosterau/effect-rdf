@@ -61,13 +61,13 @@ export type Operation =
       readonly _tag: 'Query';
       readonly query: string;
       /** The protocol dataset (`default-graph-uri` / `named-graph-uri`), if any. */
-      readonly dataset: Store.DatasetSpec | undefined;
+      readonly dataset: Option.Option<Store.DatasetSpec>;
     }
   | {
       readonly _tag: 'Update';
       readonly update: string;
       /** The protocol dataset (`using-graph-uri` / `using-named-graph-uri`), if any. */
-      readonly using: Store.DatasetSpec | undefined;
+      readonly using: Option.Option<Store.DatasetSpec>;
     }
   | { readonly _tag: 'ServiceDescription' };
 
@@ -89,8 +89,8 @@ export interface ContentType {
  * @since 0.1.0
  * @category parsing
  */
-export const parseContentType = (header: string | undefined): ContentType | undefined => {
-  if (header === undefined || header.trim() === '') return undefined;
+export const parseContentType = (header?: string): Option.Option<ContentType> => {
+  if (header === undefined || header.trim() === '') return Option.none();
   const [type, ...params] = header.split(';');
   const parameters: Record<string, string> = {};
   params.forEach((p) => {
@@ -101,7 +101,7 @@ export const parseContentType = (header: string | undefined): ContentType | unde
     parameters[key] =
       raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2 ? raw.slice(1, -1) : raw;
   });
-  return { mediaType: (type ?? '').trim().toLowerCase(), parameters };
+  return Option.some({ mediaType: (type ?? '').trim().toLowerCase(), parameters });
 };
 
 /**
@@ -144,7 +144,7 @@ const graphList = (
   );
 
 /**
- * Builds the dataset described by protocol parameters (`undefined` when no
+ * Builds the dataset described by protocol parameters (`None` when no
  * parameter is present). When only named graphs are given the default graph
  * is empty, as for `FROM NAMED` in a query.
  *
@@ -156,15 +156,17 @@ export const datasetFromParams = (
   defaultName: string,
   namedName: string,
   baseIri: string,
-): Effect.Effect<Store.DatasetSpec | undefined, ProtocolErrors.ProtocolError> =>
+): Effect.Effect<Option.Option<Store.DatasetSpec>, ProtocolErrors.ProtocolError> =>
   Effect.gen(function* () {
     const defaults = params.getAll(defaultName);
     const named = params.getAll(namedName);
-    if (Arr.isReadonlyArrayEmpty(defaults) && Arr.isReadonlyArrayEmpty(named)) return undefined;
-    return {
+    if (Arr.isReadonlyArrayEmpty(defaults) && Arr.isReadonlyArrayEmpty(named)) {
+      return Option.none();
+    }
+    return Option.some({
       defaultGraph: yield* graphList(defaults, baseIri),
       namedGraphs: yield* graphList(named, baseIri),
-    };
+    });
   });
 
 const merge = (a: URLSearchParams, b: URLSearchParams): URLSearchParams => {
@@ -264,12 +266,13 @@ export const decode = (
     if (method !== 'POST') {
       return yield* ProtocolErrors.methodNotAllowed(method, ['GET', 'POST']);
     }
-    const contentType = parseContentType(request.headers['content-type']);
-    if (contentType === undefined) {
+    const parsed = parseContentType(request.headers['content-type']);
+    if (Option.isNone(parsed)) {
       return yield* ProtocolErrors.unsupportedMediaType(
         `A POST request needs a Content-Type of ${FORM}, ${SPARQL_QUERY} or ${SPARQL_UPDATE}`,
       );
     }
+    const contentType = parsed.value;
     if (isNonUtf8(contentType)) {
       return yield* ProtocolErrors.unsupportedMediaType(
         `Unsupported charset '${contentType.parameters['charset']}' (only UTF-8 is accepted)`,

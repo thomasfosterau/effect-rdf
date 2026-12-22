@@ -66,11 +66,11 @@ export class SparqlToolError extends Schema.TaggedError<
  */
 export interface ToolOptions {
   /** The most rows (or triples) a tool returns; a call may ask for fewer. Default 100. */
-  readonly maxRows?: number | undefined;
+  readonly maxRows?: number;
   /** How long one call may run. Default 10 seconds. */
-  readonly timeout?: Duration.Input | undefined;
+  readonly timeout?: Duration.Input;
   /** Allow `SERVICE` (federated) queries. Default `false`. */
-  readonly federation?: boolean | undefined;
+  readonly federation?: boolean;
 }
 
 // -----------------------------------------------------------------------------
@@ -291,7 +291,7 @@ export const handlers = Effect.fnUntraced(function* (options: ToolOptions = {}) 
   const engine = yield* Engine.SparqlEngine;
   const maxRows = options.maxRows ?? 100;
   const timeout = Duration.fromInputUnsafe(options.timeout ?? '10 seconds');
-  const rowsFor = (limit: number | undefined) => Math.min(limit ?? maxRows, maxRows);
+  const rowsFor = (limit?: number) => Math.min(limit ?? maxRows, maxRows);
 
   // Every call: a timeout, and any failure as a `SparqlToolError`.
   const guard = <A, E extends { readonly message: string }, R>(
@@ -313,7 +313,7 @@ export const handlers = Effect.fnUntraced(function* (options: ToolOptions = {}) 
   const select = (query: string, rows: number) =>
     Effect.flatMap(engine.select(query), (result) => take(result.bindings, rows));
 
-  const sparqlQuery = (query: string, limit: number | undefined) =>
+  const sparqlQuery = (query: string, limit?: number) =>
     guard(
       Effect.gen(function* () {
         const ast = yield* Parser.parseQuery(query);
@@ -350,7 +350,7 @@ export const handlers = Effect.fnUntraced(function* (options: ToolOptions = {}) 
       }),
     );
 
-  const describeResource = (iri: string, limit: number | undefined) =>
+  const describeResource = (iri: string, limit?: number) =>
     guard(
       Effect.gen(function* () {
         const subject = Term.namedNode(iri);
@@ -369,7 +369,7 @@ export const handlers = Effect.fnUntraced(function* (options: ToolOptions = {}) 
       }),
     );
 
-  const counted = (query: string, name: string, limit: number | undefined) =>
+  const counted = (query: string, name: string, limit?: number) =>
     guard(
       Effect.map(select(query, rowsFor(limit)), ({ items }) =>
         items.flatMap((row) => {
@@ -387,21 +387,11 @@ export const handlers = Effect.fnUntraced(function* (options: ToolOptions = {}) 
   const SKOS = 'http://www.w3.org/2004/02/skos/core#';
 
   return {
-    sparql_query: ({
-      query,
-      limit,
-    }: {
-      readonly query: string;
-      readonly limit?: number | undefined;
-    }) => sparqlQuery(query, limit),
-    describe_resource: ({
-      iri,
-      limit,
-    }: {
-      readonly iri: string;
-      readonly limit?: number | undefined;
-    }) => describeResource(iri, limit),
-    list_classes: ({ limit }: { readonly limit?: number | undefined }) =>
+    sparql_query: ({ query, limit }: Tool.Parameters<typeof SparqlQuery>) =>
+      sparqlQuery(query, limit),
+    describe_resource: ({ iri, limit }: Tool.Parameters<typeof DescribeResource>) =>
+      describeResource(iri, limit),
+    list_classes: ({ limit }: Tool.Parameters<typeof ListClasses>) =>
       counted(
         `SELECT ?class (COUNT(?s) AS ?count) WHERE {
           { ?s a ?class } UNION { ?class a <${RDFS}Class> } UNION { ?class a <${OWL}Class> }
@@ -410,7 +400,7 @@ export const handlers = Effect.fnUntraced(function* (options: ToolOptions = {}) 
         'class',
         limit,
       ),
-    list_properties: ({ limit }: { readonly limit?: number | undefined }) =>
+    list_properties: ({ limit }: Tool.Parameters<typeof ListProperties>) =>
       counted(
         `SELECT ?property (COUNT(?s) AS ?count) WHERE {
           { ?s ?property ?o } UNION { ?property a <${RDF}Property> }
@@ -419,13 +409,7 @@ export const handlers = Effect.fnUntraced(function* (options: ToolOptions = {}) 
         'property',
         limit,
       ),
-    search_labels: ({
-      text,
-      limit,
-    }: {
-      readonly text: string;
-      readonly limit?: number | undefined;
-    }) =>
+    search_labels: ({ text, limit }: Tool.Parameters<typeof SearchLabels>) =>
       guard(
         Effect.map(
           select(

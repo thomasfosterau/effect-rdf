@@ -63,28 +63,28 @@ export interface Config {
   /** The SPARQL query endpoint URL. */
   readonly endpoint: string;
   /** The SPARQL update endpoint URL (default: `endpoint`). */
-  readonly updateEndpoint?: string | undefined;
+  readonly updateEndpoint?: string;
   /** The Graph Store Protocol endpoint URL (required for graph operations). */
-  readonly graphStoreEndpoint?: string | undefined;
+  readonly graphStoreEndpoint?: string;
   /** Headers sent with every request (e.g. `authorization`). */
-  readonly headers?: Readonly<Record<string, string>> | undefined;
+  readonly headers?: Readonly<Record<string, string>>;
   /** How queries are sent (default `auto`). */
-  readonly method?: Method | undefined;
+  readonly method?: Method;
   /** The longest URL sent with `GET` in `auto` mode (default 2048). */
-  readonly maxGetLength?: number | undefined;
+  readonly maxGetLength?: number;
   /** Time limit for receiving a response (headers). */
-  readonly timeout?: Duration.Input | undefined;
+  readonly timeout?: Duration.Input;
   /**
    * Retry policy for transient failures (transport errors, timeouts and the
    * statuses 408, 429, 502, 503 and 504; see `retryWhile`).
    */
-  readonly retry?: Schedule.Schedule<unknown, ClientErrors.SparqlClientError> | undefined;
+  readonly retry?: Schedule.Schedule<unknown, ClientErrors.SparqlClientError>;
   /** Which errors are retried (default `ClientErrors.isTransient`). */
-  readonly retryWhile?: ((error: ClientErrors.SparqlClientError) => boolean) | undefined;
+  readonly retryWhile?: (error: ClientErrors.SparqlClientError) => boolean;
   /** The `Accept` header of `SELECT` / `ASK` requests. */
-  readonly resultsAccept?: string | undefined;
+  readonly resultsAccept?: string;
   /** The media type used to upload graphs (default `application/n-triples`). */
-  readonly graphMediaType?: string | undefined;
+  readonly graphMediaType?: string;
 }
 
 /**
@@ -133,9 +133,9 @@ export type GraphTarget = 'default' | Term.NamedNode;
  */
 export interface RequestOptions {
   /** Extra headers. */
-  readonly headers?: Readonly<Record<string, string>> | undefined;
+  readonly headers?: Readonly<Record<string, string>>;
   /** Overrides the configured timeout. */
-  readonly timeout?: Duration.Input | undefined;
+  readonly timeout?: Duration.Input;
 }
 
 /**
@@ -146,11 +146,11 @@ export interface RequestOptions {
  */
 export interface QueryOptions extends RequestOptions {
   /** `default-graph-uri` parameters. */
-  readonly defaultGraphs?: ReadonlyArray<GraphIri> | undefined;
+  readonly defaultGraphs?: ReadonlyArray<GraphIri>;
   /** `named-graph-uri` parameters. */
-  readonly namedGraphs?: ReadonlyArray<GraphIri> | undefined;
+  readonly namedGraphs?: ReadonlyArray<GraphIri>;
   /** Overrides the configured method. */
-  readonly method?: Method | undefined;
+  readonly method?: Method;
 }
 
 /**
@@ -161,9 +161,9 @@ export interface QueryOptions extends RequestOptions {
  */
 export interface UpdateOptions extends RequestOptions {
   /** `using-graph-uri` parameters. */
-  readonly usingGraphs?: ReadonlyArray<GraphIri> | undefined;
+  readonly usingGraphs?: ReadonlyArray<GraphIri>;
   /** `using-named-graph-uri` parameters. */
-  readonly usingNamedGraphs?: ReadonlyArray<GraphIri> | undefined;
+  readonly usingNamedGraphs?: ReadonlyArray<GraphIri>;
 }
 
 /**
@@ -174,7 +174,7 @@ export interface UpdateOptions extends RequestOptions {
  */
 export interface UploadOptions extends RequestOptions {
   /** The media type to upload with (default: the configured one). */
-  readonly mediaType?: string | undefined;
+  readonly mediaType?: string;
 }
 
 /**

@@ -35,6 +35,7 @@ import * as Schema from 'effect/Schema';
 import { Argument, Command, Flag } from 'effect/cli';
 import * as CliErrors from 'effect/cli/CliError';
 import type * as HttpServerError from 'effect/http/HttpServerError';
+import type * as Types from 'effect/Types';
 import * as Iri from '@thomasfosterau/effect-rdf/Iri';
 import * as Dataset from '@thomasfosterau/effect-rdf/Dataset';
 import * as Serialization from '@thomasfosterau/effect-rdf/Serialization';
@@ -175,21 +176,27 @@ export const config = {
  */
 export type Flags = Command.Command.Config.Infer<typeof config>;
 
-const nonNegative = (name: string, value: Option.Option<number>) =>
+const nonNegative = (
+  name: string,
+  value: Option.Option<number>,
+): Effect.Effect<Option.Option<number>, CliError> =>
   Option.match(value, {
-    onNone: () => Effect.undefined,
+    onNone: () => Effect.succeedNone,
     onSome: (n) =>
       Number.isInteger(n) && n >= 0
-        ? Effect.succeed(n)
+        ? Effect.succeedSome(n)
         : Effect.fail(new CliError({ message: `--${name} expects a non-negative integer` })),
   });
 
-const endpointPath = (name: string, value: Option.Option<string>) =>
+const endpointPath = (
+  name: string,
+  value: Option.Option<string>,
+): Effect.Effect<Option.Option<`/${string}`>, CliError> =>
   Option.match(value, {
-    onNone: () => Effect.undefined,
+    onNone: () => Effect.succeedNone,
     onSome: (path) =>
       Schema.is(EndpointPath)(path)
-        ? Effect.succeed(path)
+        ? Effect.succeedSome(path)
         : Effect.fail(new CliError({ message: `--${name} must start with '/'` })),
   });
 
@@ -210,10 +217,12 @@ export const defaults = {
 
 // A limit flag: its default when absent, none when 0.
 const limit = (name: string, value: Option.Option<number>, fallback: number) =>
-  Effect.map(nonNegative(name, value), (n) => {
-    const chosen = n ?? fallback;
-    return chosen === 0 ? undefined : chosen;
-  });
+  Effect.map(nonNegative(name, value), (n) =>
+    Option.filter(
+      Option.orElseSome(n, () => fallback),
+      (chosen) => chosen !== 0,
+    ),
+  );
 
 /**
  * Validates parsed flags into `Arguments`: integers must be non-negative,
@@ -226,27 +235,33 @@ const limit = (name: string, value: Option.Option<number>, fallback: number) =>
  */
 export const toArguments = (flags: Flags): Effect.Effect<Arguments, CliError> =>
   Effect.gen(function* () {
-    const baseUrl = Option.getOrUndefined(flags.baseUrl);
-    if (baseUrl !== undefined && !Iri.isValid(baseUrl)) {
-      return yield* new CliError({ message: `--base-url must be an absolute IRI: ${baseUrl}` });
+    if (Option.isSome(flags.baseUrl) && !Iri.isValid(flags.baseUrl.value)) {
+      return yield* new CliError({
+        message: `--base-url must be an absolute IRI: ${flags.baseUrl.value}`,
+      });
     }
     if (flags.writable && flags.readOnly) {
       return yield* new CliError({ message: '--writable and --read-only cannot be used together' });
     }
     const graphStore = yield* endpointPath('graph-store', flags.graphStore);
-    const options: Options.Options = {
-      path: yield* endpointPath('path', flags.path),
-      updatePath: yield* endpointPath('update-path', flags.updatePath),
-      graphStorePath: flags.noGraphStore ? false : graphStore,
+    const path = yield* endpointPath('path', flags.path);
+    const updatePath = yield* endpointPath('update-path', flags.updatePath);
+    const queryTimeout = yield* limit('timeout', flags.timeout, defaults.timeout);
+    const maxResults = yield* limit('max-results', flags.maxResults, defaults.maxResults);
+    const options: Types.Mutable<Options.Options> = {
       readOnly: !flags.writable,
-      queryTimeout: yield* limit('timeout', flags.timeout, defaults.timeout),
-      maxResults: yield* limit('max-results', flags.maxResults, defaults.maxResults),
       cors: flags.cors,
       compress: flags.compress,
       logging: true,
-      baseUrl,
       unionDefaultGraph: flags.unionDefaultGraph,
     };
+    if (Option.isSome(path)) options.path = path.value;
+    if (Option.isSome(updatePath)) options.updatePath = updatePath.value;
+    if (flags.noGraphStore) options.graphStorePath = false;
+    else if (Option.isSome(graphStore)) options.graphStorePath = graphStore.value;
+    if (Option.isSome(queryTimeout)) options.queryTimeout = queryTimeout.value;
+    if (Option.isSome(maxResults)) options.maxResults = maxResults.value;
+    if (Option.isSome(flags.baseUrl)) options.baseUrl = flags.baseUrl.value;
     return {
       help: false,
       files: flags.files,
@@ -254,7 +269,7 @@ export const toArguments = (flags: Flags): Effect.Effect<Arguments, CliError> =>
       unionDefaultGraph: flags.unionDefaultGraph,
       serve: {
         ...options,
-        port: (yield* nonNegative('port', flags.port)) ?? 3030,
+        port: Option.getOrElse(yield* nonNegative('port', flags.port), () => 3030),
         host: Option.getOrElse(flags.host, () => defaults.host),
       },
     };

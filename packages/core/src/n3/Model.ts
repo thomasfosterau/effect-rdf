@@ -26,6 +26,7 @@
  *
  * @since 0.1.0
  */
+import * as Option from 'effect/Option';
 import * as Arr from 'effect/Array';
 import * as Hash from 'effect/Hash';
 import * as MutableHashMap from 'effect/MutableHashMap';
@@ -269,7 +270,7 @@ export interface Document {
   /** The prefixes declared by the document (in declaration order). */
   readonly prefixes: PrefixMap.PrefixMap;
   /** The final in-scope base IRI of the document, if any. */
-  readonly baseIri: string | undefined;
+  readonly baseIri: Option.Option<string>;
 }
 
 // -----------------------------------------------------------------------------
@@ -315,11 +316,11 @@ export const collection = (items: Iterable<N3Term> = []): Collection =>
  */
 export const document = (
   root: Formula,
-  options?: { readonly prefixes?: PrefixMap.PrefixMap; readonly baseIri?: string | undefined },
+  options?: { readonly prefixes?: PrefixMap.PrefixMap; readonly baseIri?: string },
 ): Document => ({
   formula: root,
   prefixes: options?.prefixes ?? PrefixMap.empty,
-  baseIri: options?.baseIri,
+  baseIri: Option.fromUndefinedOr(options?.baseIri),
 });
 
 // -----------------------------------------------------------------------------

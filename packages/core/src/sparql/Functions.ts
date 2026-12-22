@@ -58,7 +58,7 @@ export interface FunctionContext {
   /** The value of `NOW()`: constant for the whole query. */
   readonly now: Date;
   /** The base IRI used by `IRI()` / `URI()`. */
-  readonly baseIri?: string | undefined;
+  readonly baseIri?: string;
   /** A random number generator in [0, 1). */
   readonly random: () => number;
   /** Returns the blank node for `BNODE(label)` within the current solution. */

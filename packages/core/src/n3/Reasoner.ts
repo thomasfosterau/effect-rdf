@@ -58,11 +58,11 @@ export class ReasonerError extends Schema.TaggedError<
  */
 export interface Options {
   /** Maximum number of forward-chaining rounds (default 1000). */
-  readonly maxRounds?: number | undefined;
+  readonly maxRounds?: number;
   /** Maximum number of statements in the closure (default 1 000 000). */
-  readonly maxStatements?: number | undefined;
+  readonly maxStatements?: number;
   /** Whether to evaluate builtins (default `true`). */
-  readonly builtins?: boolean | undefined;
+  readonly builtins?: boolean;
 }
 
 /**

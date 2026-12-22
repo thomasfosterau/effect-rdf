@@ -145,7 +145,7 @@ export const parseDataset = (
         Effect.map((dataset): Serialization.ParseResult => ({
           dataset,
           prefixes: doc.prefixes,
-          baseIri: Option.fromUndefinedOr(doc.baseIri),
+          baseIri: doc.baseIri,
         })),
       );
     }),
@@ -170,7 +170,7 @@ export const parser: Serialization.Parser<ParseOptions> = Serialization.makePars
  */
 export interface SerializeOptions extends Serialization.SerializeOptions {
   /** Indentation unit for nested formulas and statements (default four spaces). */
-  readonly indent?: string | undefined;
+  readonly indent?: string;
 }
 
 /**
@@ -188,7 +188,9 @@ export const serializeDocument = (
   const isFormula = Model.isFormula(self);
   return Writer.write(isFormula ? self : self.formula, {
     prefixes: options?.prefixes ?? (isFormula ? PrefixMap.empty : self.prefixes),
-    baseIri: Option.fromUndefinedOr(options?.baseIri ?? (isFormula ? undefined : self.baseIri)),
+    baseIri: Option.orElse(Option.fromUndefinedOr(options?.baseIri), () =>
+      isFormula ? Option.none() : self.baseIri,
+    ),
     indent: options?.indent ?? '    ',
   });
 };

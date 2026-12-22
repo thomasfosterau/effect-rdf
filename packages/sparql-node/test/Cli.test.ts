@@ -52,11 +52,9 @@ describe('CLI', () => {
         maxResults: 100_000,
       });
       const open = yield* Cli.parse(['--writable', '--timeout', '0', '--max-results', '0']);
-      expect(open.serve).toMatchObject({
-        readOnly: false,
-        queryTimeout: undefined,
-        maxResults: undefined,
-      });
+      expect(open.serve).toMatchObject({ readOnly: false });
+      expect(open.serve).not.toHaveProperty('queryTimeout');
+      expect(open.serve).not.toHaveProperty('maxResults');
       const both = yield* Effect.flip(Cli.parse(['--writable', '--read-only']));
       expect(both.message).toContain('cannot be used together');
     }),

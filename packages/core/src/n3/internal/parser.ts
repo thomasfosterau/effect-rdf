@@ -996,6 +996,6 @@ export const parse = (input: string, options: ParserOptions): Model.Document => 
   return {
     formula: b.closeFormula(),
     prefixes: PrefixMap.make(b.prefixes),
-    baseIri: Option.getOrUndefined(b.base),
+    baseIri: b.base,
   };
 };

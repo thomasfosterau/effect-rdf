@@ -250,7 +250,7 @@ type OptionalOf<I> =
  * @category models
  */
 export type Row<R extends string, O extends string> = Simplify<
-  { readonly [K in R]: Term.GroundTerm } & { readonly [K in O]?: Term.GroundTerm | undefined }
+  { readonly [K in R]: Term.GroundTerm } & { readonly [K in O]?: Term.GroundTerm }
 >;
 
 // -----------------------------------------------------------------------------
@@ -391,13 +391,13 @@ export const bind = (expression: ExpressionInput, name: string | Term.Variable):
 
 /**
  * Inline data from records: `values([{ x: ex.a, y: 1 }, { x: ex.b }])`.
- * Missing or `undefined` values are `UNDEF`.
+ * Missing values are `UNDEF`.
  *
  * @since 0.1.0
  * @category patterns
  */
 export const values = (
-  rows: ReadonlyArray<Readonly<Record<string, Term.GroundTerm | JsValue | undefined>>>,
+  rows: ReadonlyArray<Readonly<Partial<Record<string, Term.GroundTerm | JsValue>>>>,
 ): Ast.ValuesPattern => {
   const names = Arr.dedupe(rows.flatMap((r) => Record.keys(r)));
   return Ast.values(

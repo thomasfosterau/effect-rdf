@@ -44,6 +44,7 @@ import * as ProtocolErrors from './ProtocolErrors.ts';
 import * as ServerFormats from './ServerFormats.ts';
 import * as GraphStore from './GraphStore.ts';
 import { compress } from './internal/compress.ts';
+import * as Negotiate from './internal/negotiate.ts';
 import { prefetch, QueryTimeout } from './internal/prefetch.ts';
 import * as Options from './Options.ts';
 import * as Protocol from './Protocol.ts';
@@ -81,12 +82,14 @@ const withTimeout = <A, E>(
   effect: Effect.Effect<A, E>,
   timeout: Options.Resolved['queryTimeout'],
 ): Effect.Effect<A, E | QueryTimeout> =>
-  timeout === undefined
-    ? effect
-    : Effect.timeoutOrElse(effect, {
-        duration: timeout,
+  Option.match(timeout, {
+    onNone: () => effect,
+    onSome: (duration) =>
+      Effect.timeoutOrElse(effect, {
+        duration,
         orElse: () => Effect.fail(new QueryTimeout()),
-      });
+      }),
+  });
 
 const charsetUtf8 = (mediaType: string) => `${mediaType}; charset=utf-8`;
 
@@ -113,21 +116,19 @@ const runQuery = Effect.fn('SparqlServer.query')(function* (
     Effect.mapError((e) => ProtocolErrors.badRequest(formatParseError(e))),
   );
   // The protocol dataset overrides FROM / FROM NAMED.
-  const query: Ast.Query =
-    operation.dataset !== undefined ? { ...parsed, dataset: undefined } : parsed;
-  const requestOptions: Engine.RequestOptions = { baseIri, dataset: operation.dataset };
+  const query: Ast.Query = Option.isSome(operation.dataset)
+    ? { ...parsed, dataset: undefined }
+    : parsed;
+  const requestOptions: Engine.RequestOptions = {
+    baseIri,
+    ...Option.match(operation.dataset, { onNone: () => ({}), onSome: (dataset) => ({ dataset }) }),
+  };
 
   if (isGraphForm(query)) {
-    const serializer = ServerFormats.negotiateSerializer(formats, accept);
-    if (serializer === undefined) {
-      return yield* ProtocolErrors.notAcceptable(
-        accept ?? '',
-        ServerFormats.serializerMediaTypes(formats),
-      );
-    }
+    const serializer = yield* Negotiate.serializerFor(formats, accept);
     const constructed = Effect.flatMap(engine.construct(query, requestOptions), (s) =>
       prefetch(
-        options.maxResults === undefined ? s : Stream.take(s, options.maxResults),
+        Option.match(options.maxResults, { onNone: () => s, onSome: (n) => Stream.take(s, n) }),
         options.queryTimeout,
       ),
     );
@@ -160,8 +161,10 @@ const runQuery = Effect.fn('SparqlServer.query')(function* (
     > => {
       if (Predicate.isTagged(r, 'Ask')) return Effect.succeedSome(r);
       if (!Predicate.isTagged(r, 'Select')) return Effect.succeedNone;
-      const bindings =
-        options.maxResults === undefined ? r.bindings : Stream.take(r.bindings, options.maxResults);
+      const bindings = Option.match(options.maxResults, {
+        onNone: () => r.bindings,
+        onSome: (n) => Stream.take(r.bindings, n),
+      });
       return Effect.map(prefetch(bindings, options.queryTimeout), (b) =>
         Option.some({ ...r, bindings: b }),
       );
@@ -199,14 +202,20 @@ const runUpdate = Effect.fn('SparqlServer.update')(function* (
   const update = yield* Parser.parseUpdate(operation.update, { baseIri }).pipe(
     Effect.mapError((e) => ProtocolErrors.badRequest(formatParseError(e))),
   );
-  if (operation.using !== undefined && update.operations.some(declaresDataset)) {
+  if (Option.isSome(operation.using) && update.operations.some(declaresDataset)) {
     return yield* ProtocolErrors.badRequest(
       'using-graph-uri / using-named-graph-uri cannot be combined with USING, USING NAMED or WITH',
     );
   }
   yield* Effect.mapError(
     withTimeout(
-      engine.update(update, { baseIri, dataset: operation.using }),
+      engine.update(update, {
+        baseIri,
+        ...Option.match(operation.using, {
+          onNone: () => ({}),
+          onSome: (dataset) => ({ dataset }),
+        }),
+      }),
       options.updateTimeout,
     ),
     fromEngineError,
@@ -226,20 +235,16 @@ const serviceDescription = Effect.fn('SparqlServer.serviceDescription')(function
   const store = yield* Store.QuadStore;
   const formats = yield* Serialization.Formats;
   const accept = request.headers['accept'];
-  const serializer = ServerFormats.negotiateSerializer(formats, accept);
-  if (serializer === undefined) {
-    return yield* ProtocolErrors.notAcceptable(
-      accept ?? '',
-      ServerFormats.serializerMediaTypes(formats),
-    );
-  }
+  const serializer = yield* Negotiate.serializerFor(formats, accept);
   const graphs = yield* Stream.runCollect(Stream.take(store.graphs, 1000)).pipe(
     Effect.mapError((e) => ProtocolErrors.internal(e.message)),
   );
   const endpoint = new URL(options.path, url).href;
   const quads = ServiceDescription.describe({
     endpoint,
-    updateEndpoint: options.readOnly ? undefined : new URL(options.updatePath, url).href,
+    updateEndpoint: options.readOnly
+      ? Option.none()
+      : Option.some(new URL(options.updatePath, url).href),
     formats,
     unionDefaultGraph: options.unionDefaultGraph,
     federation: options.federation,
@@ -266,7 +271,7 @@ const endpoint = (options: Options.Resolved, kind: Protocol.EndpointKind) =>
     const url = Options.requestUrl(request, options);
     const base = new URL(url.href);
     base.search = '';
-    const baseIri = options.baseIri ?? base.href;
+    const baseIri = Option.getOrElse(options.baseIri, () => base.href);
     const decoded = yield* Protocol.decode(request, kind, baseIri);
     return yield* Match.value(decoded).pipe(
       Match.tag('Query', (operation) => runQuery(options, operation, baseIri)),
@@ -333,8 +338,8 @@ const withCors =
     E,
     R | HttpServerRequest.HttpServerRequest
   > => {
-    const cors = options.cors;
-    if (cors === undefined) return app;
+    if (Option.isNone(options.cors)) return app;
+    const cors = options.cors.value;
     return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
       request.method === 'OPTIONS'
         ? Effect.succeed(
@@ -423,7 +428,12 @@ export const graphStoreHandler = (
   HttpServerRequest.HttpServerRequest | Store.QuadStore | Serialization.Formats
 > => {
   const resolved = Options.resolve(options);
-  return finish(resolved)(GraphStore.handle(resolved, resolved.graphStorePath ?? '/'));
+  return finish(resolved)(
+    GraphStore.handle(
+      resolved,
+      Option.getOrElse(resolved.graphStorePath, () => '/' as const),
+    ),
+  );
 };
 
 /**
@@ -444,21 +454,17 @@ export const handler = (
   const query = endpointFor(resolved, resolved.path);
   const update =
     resolved.updatePath === resolved.path ? query : endpointFor(resolved, resolved.updatePath);
-  const gsp =
-    resolved.graphStorePath === undefined
-      ? undefined
-      : finish(resolved)(GraphStore.handle(resolved, resolved.graphStorePath));
+  const gsp = Option.map(resolved.graphStorePath, (root) => ({
+    root,
+    app: finish(resolved)(GraphStore.handle(resolved, root)),
+  }));
   const notFound = finish(resolved)(Effect.fail(ProtocolErrors.notFound('Not found')));
   return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
     const path = Options.requestPath(request.url);
     if (path === resolved.path) return query;
     if (path === resolved.updatePath) return update;
-    if (
-      gsp !== undefined &&
-      resolved.graphStorePath !== undefined &&
-      (path === resolved.graphStorePath || path.startsWith(`${resolved.graphStorePath}/`))
-    ) {
-      return gsp;
+    if (Option.isSome(gsp) && (path === gsp.value.root || path.startsWith(`${gsp.value.root}/`))) {
+      return gsp.value.app;
     }
     return notFound;
   });
@@ -486,10 +492,11 @@ export const layerRoutes = (
       if (resolved.updatePath !== resolved.path) {
         yield* router.add('*', resolved.updatePath, endpointFor(resolved, resolved.updatePath));
       }
-      if (resolved.graphStorePath !== undefined) {
-        const gsp = finish(resolved)(GraphStore.handle(resolved, resolved.graphStorePath));
+      if (Option.isSome(resolved.graphStorePath)) {
+        const root = resolved.graphStorePath.value;
+        const gsp = finish(resolved)(GraphStore.handle(resolved, root));
         // `/path/*` also matches `/path` itself.
-        yield* router.add('*', `${resolved.graphStorePath}/*`, gsp);
+        yield* router.add('*', `${root}/*`, gsp);
       }
     }),
   );

@@ -48,9 +48,9 @@ export class SparqlParseError extends Schema.TaggedError<
  */
 export interface ParseOptions {
   /** The base IRI used to resolve relative IRIs (unless overridden by `BASE`). */
-  readonly baseIri?: string | undefined;
+  readonly baseIri?: string;
   /** Prefixes available without declaration. */
-  readonly prefixes?: Readonly<Record<string, string>> | undefined;
+  readonly prefixes?: Readonly<Record<string, string>>;
 }
 
 // -----------------------------------------------------------------------------

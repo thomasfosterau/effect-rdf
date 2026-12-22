@@ -37,11 +37,11 @@ export interface GenerateOptions {
    * Prefixes used to compact IRIs. Defaults to the prologue of the query or
    * update. Pass an empty object to always print full IRIs.
    */
-  readonly prefixes?: Readonly<Record<string, string>> | undefined;
+  readonly prefixes?: Readonly<Record<string, string>>;
   /** Whether to print the prologue (`BASE` / `PREFIX`). Defaults to `true`. */
-  readonly prologue?: boolean | undefined;
+  readonly prologue?: boolean;
   /** Indentation unit. Defaults to two spaces. */
-  readonly indent?: string | undefined;
+  readonly indent?: string;
 }
 
 /**
