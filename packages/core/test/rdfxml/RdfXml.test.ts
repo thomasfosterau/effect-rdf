@@ -274,7 +274,7 @@ _:r <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <http://example.org
     }),
   );
 
-  it.each([
+  it.effect.each<readonly [string, string]>([
     ['rdf:li as attribute', `<rdf:Description rdf:li="x"/>`],
     ['rdf:aboutEach', `<rdf:Description rdf:aboutEach="#x"/>`],
     ['duplicate rdf:ID', `<rdf:Description rdf:ID="a"/><rdf:Description rdf:ID="a"/>`],
@@ -307,10 +307,12 @@ _:r <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <http://example.org
       'triple term with two triples',
       `<rdf:Description rdf:version="1.2"><ex:p rdf:parseType="Triple"><rdf:Description rdf:about="x" ex:a="1" ex:b="2"/></ex:p></rdf:Description>`,
     ],
-  ])('rejects %s', (_, body) => {
-    const exit = Effect.runSyncExit(RdfXml.parse(doc(body)));
-    expect(exit._tag).toBe('Failure');
-  });
+  ])('rejects %s', ([, body]) =>
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(RdfXml.parse(doc(body)));
+      expect(exit._tag).toBe('Failure');
+    }),
+  );
 
   it.effect('parses streams', () =>
     Effect.gen(function* () {

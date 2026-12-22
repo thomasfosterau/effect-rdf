@@ -265,32 +265,19 @@ describe.skipIf(!exists)('SPARQL evaluation conformance over HTTP (client ↔ se
     ).toBe(true);
     expect(runnable.length).toBeGreaterThan(600);
   });
-  it.each(
+  it.live.each(
     runnable.filter((t) => t.type !== 'UpdateEvaluationTest').map((t) => [label(t), t] as const),
   )(
     '%s',
-    async (_, t) => {
+    ([, t]) =>
       // One format at a time, as the loop this replaced did.
-      const passed = await Effect.runPromise(
-        Effect.as(
-          Effect.forEach(FORMATS, (accept) => runQueryTest(t, accept), {
-            concurrency: 1,
-            discard: true,
-          }),
-          true,
-        ),
-      );
-      expect(passed).toBe(true);
-    },
+      Effect.forEach(FORMATS, (accept) => runQueryTest(t, accept), {
+        concurrency: 1,
+        discard: true,
+      }),
     20_000,
   );
-  it.each(
+  it.live.each(
     runnable.filter((t) => t.type === 'UpdateEvaluationTest').map((t) => [label(t), t] as const),
-  )(
-    '%s',
-    async (_, t) => {
-      expect(await Effect.runPromise(Effect.as(runUpdateTest(t), true))).toBe(true);
-    },
-    20_000,
-  );
+  )('%s', ([, t]) => runUpdateTest(t), 20_000);
 });

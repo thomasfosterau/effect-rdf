@@ -237,25 +237,19 @@ describe.skipIf(!exists)('SPARQL evaluation conformance', () => {
     // Skipped: SERVICE federation, entailment regimes and protocol tests.
     expect(skippedTests.every((t) => Option.exists(skipReason(t), Str.isNonEmpty))).toBe(true);
   });
-  it.each(
+  it.live.each(
     runnable.filter((t) => t.type !== 'UpdateEvaluationTest').map((t) => [label(t), t] as const),
   )(
     '%s',
-    async (_, t) => {
-      expect(await Effect.runPromise(Effect.as(runQueryTest(t), true))).toBe(true);
-      // The optimizer must not change results.
-      expect(await Effect.runPromise(Effect.as(runQueryTest(t, false), true))).toBe(true);
-    },
+    ([, t]) =>
+      Effect.gen(function* () {
+        yield* runQueryTest(t);
+        // The optimizer must not change results.
+        yield* runQueryTest(t, false);
+      }),
     20_000,
   );
-  it.each(
+  it.live.each(
     runnable.filter((t) => t.type === 'UpdateEvaluationTest').map((t) => [label(t), t] as const),
-  )(
-    '%s',
-    async (_, t) => {
-      const run = t.updateSuccess ? runUpdateTest(t) : runFailingUpdateTest(t);
-      expect(await Effect.runPromise(Effect.as(run, true))).toBe(true);
-    },
-    20_000,
-  );
+  )('%s', ([, t]) => (t.updateSuccess ? runUpdateTest(t) : runFailingUpdateTest(t)), 20_000);
 });

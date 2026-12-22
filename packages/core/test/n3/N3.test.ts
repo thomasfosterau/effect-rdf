@@ -109,21 +109,25 @@ describe('N3.parse', () => {
     ]);
   });
 
-  it('defaults the empty prefix to <#>', () => {
-    const doc = Effect.runSync(N3.parse(':a :b :c .', { baseIri: 'http://x.org/doc' }));
-    expect(doc.formula.statements[0]?.subject).toEqual(Term.namedNode('http://x.org/doc#a'));
-  });
+  it.effect('defaults the empty prefix to <#>', () =>
+    Effect.gen(function* () {
+      const doc = yield* N3.parse(':a :b :c .', { baseIri: 'http://x.org/doc' });
+      expect(doc.formula.statements[0]?.subject).toEqual(Term.namedNode('http://x.org/doc#a'));
+    }),
+  );
 
-  it('resolves relative IRIs against @base and BASE', () => {
-    const doc = Effect.runSync(
-      N3.parse('@base <http://a.org/x/> . <y> <p> <z> . BASE <q/> <r> <p> <s> .'),
-    );
-    expect(doc.formula.statements.map((s) => s.subject.key)).toEqual([
-      '<http://a.org/x/y>',
-      '<http://a.org/x/q/r>',
-    ]);
-    expect(doc.baseIri).toEqual(Option.some('http://a.org/x/q/'));
-  });
+  it.effect('resolves relative IRIs against @base and BASE', () =>
+    Effect.gen(function* () {
+      const doc = yield* N3.parse(
+        '@base <http://a.org/x/> . <y> <p> <z> . BASE <q/> <r> <p> <s> .',
+      );
+      expect(doc.formula.statements.map((s) => s.subject.key)).toEqual([
+        '<http://a.org/x/y>',
+        '<http://a.org/x/q/r>',
+      ]);
+      expect(doc.baseIri).toEqual(Option.some('http://a.org/x/q/'));
+    }),
+  );
 
   it('scopes blank node labels to the document', () => {
     const a = Arr.getUnsafe(statements('_:x :p { _:x :q :r } .'), 0);
@@ -137,78 +141,86 @@ describe('N3.parse', () => {
     expect(s?.object._tag).toBe('BlankNode');
   });
 
-  it('rejects IRIs whose escapes encode disallowed characters', () => {
-    const error = Effect.runSync(Effect.flip(N3.parse('<a> <b> <c\\u0020d> .')));
-    expect(error).toMatchObject({ line: 1, column: 9 });
-    expect(error.message).toContain('Invalid escaped character in IRI');
-    expect(Exit.isSuccess(Effect.runSyncExit(N3.parse('<a> <b> <c\\u0041d> .')))).toBe(true);
-  });
+  it.effect('rejects IRIs whose escapes encode disallowed characters', () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(N3.parse('<a> <b> <c\\u0020d> .'));
+      expect(error).toMatchObject({ line: 1, column: 9 });
+      expect(error.message).toContain('Invalid escaped character in IRI');
+      expect(Exit.isSuccess(yield* Effect.exit(N3.parse('<a> <b> <c\\u0041d> .')))).toBe(true);
+    }),
+  );
 
-  it('parses deeply nested formulas, lists and blank nodes', () => {
-    const depth = 300;
-    const text =
-      '<a> <b> ' + '{ <a> <b> '.repeat(depth) + '( [ <p> <o> ] )' + ' }'.repeat(depth) + ' .';
-    const exit = Effect.runSyncExit(N3.parse(text));
-    expect(Exit.isSuccess(exit)).toBe(true);
-  });
+  it.effect('parses deeply nested formulas, lists and blank nodes', () =>
+    Effect.gen(function* () {
+      const depth = 300;
+      const text =
+        '<a> <b> ' + '{ <a> <b> '.repeat(depth) + '( [ <p> <o> ] )' + ' }'.repeat(depth) + ' .';
+      expect(Exit.isSuccess(yield* Effect.exit(N3.parse(text)))).toBe(true);
+    }),
+  );
 
-  it('reports syntax errors with positions', () => {
-    const exit = Effect.runSyncExit(N3.parse('@prefix : <http://e/> .\n:a :b .'));
-    expect(Exit.isFailure(exit)).toBe(true);
-    const error = Effect.runSync(Effect.flip(N3.parse('@prefix : <http://e/> .\n:a :b .')));
-    expect(error._tag).toBe('RdfParseError');
-    expect(error.line).toBe(2);
-    expect(error.column).toBe(7);
-    [
-      '@keywords a .',
-      ':a :b :c',
-      'nope:a :b :c .',
-      ':a :b "unterminated .',
-      ':a :b "\\q" .',
-      '<a b> <c> <d> .',
-      ':a :b :c. .',
-      '[ id _:b :p :o ] .',
-    ].forEach((bad) => {
-      expect({ bad, failed: Exit.isFailure(Effect.runSyncExit(N3.parse(bad))) }).toEqual({
-        bad,
-        failed: true,
-      });
-    });
-  });
+  it.effect('reports syntax errors with positions', () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(N3.parse('@prefix : <http://e/> .\n:a :b .'));
+      expect(error._tag).toBe('RdfParseError');
+      expect(error.line).toBe(2);
+      expect(error.column).toBe(7);
+      const failed = yield* Effect.forEach(
+        [
+          '@keywords a .',
+          ':a :b :c',
+          'nope:a :b :c .',
+          ':a :b "unterminated .',
+          ':a :b "\\q" .',
+          '<a b> <c> <d> .',
+          ':a :b :c. .',
+          '[ id _:b :p :o ] .',
+        ],
+        (bad) =>
+          Effect.map(Effect.exit(N3.parse(bad)), (exit) => ({ bad, failed: Exit.isFailure(exit) })),
+        { concurrency: 1 },
+      );
+      expect(failed.filter((r) => !r.failed)).toEqual([]);
+    }),
+  );
 });
 
 describe('N3.serializeDocument', () => {
-  it('pretty-prints with prefixes, formulas, variables and collections', () => {
-    const doc = parse(
-      '{ ?x a :Man ; :age 42 } => { ?x a :Mortal ; :knows [ :name "Bob" ] } . :l :items ( 1 2 ) .',
-    );
-    const text = N3.serializeDocument(doc);
-    expect(text).toBe(
-      [
-        '@prefix : <http://example.org/> .',
-        '',
-        '{',
-        '    ?x a :Man ;',
-        '        :age 42 .',
-        '} => {',
-        '    ?x a :Mortal ;',
-        '        :knows [ :name "Bob" ] .',
-        '} .',
-        ':l :items ( 1 2 ) .',
-        '',
-      ].join('\n'),
-    );
-    const again = Effect.runSync(N3.parse(text));
-    expect(Isomorphism.isomorphic(doc.formula, again.formula)).toBe(true);
-  });
+  it.effect('pretty-prints with prefixes, formulas, variables and collections', () =>
+    Effect.gen(function* () {
+      const doc = parse(
+        '{ ?x a :Man ; :age 42 } => { ?x a :Mortal ; :knows [ :name "Bob" ] } . :l :items ( 1 2 ) .',
+      );
+      const text = N3.serializeDocument(doc);
+      expect(text).toBe(
+        [
+          '@prefix : <http://example.org/> .',
+          '',
+          '{',
+          '    ?x a :Man ;',
+          '        :age 42 .',
+          '} => {',
+          '    ?x a :Mortal ;',
+          '        :knows [ :name "Bob" ] .',
+          '} .',
+          ':l :items ( 1 2 ) .',
+          '',
+        ].join('\n'),
+      );
+      const again = yield* N3.parse(text);
+      expect(Isomorphism.isomorphic(doc.formula, again.formula)).toBe(true);
+    }),
+  );
 
-  it('writes single-statement formulas inline and keeps cycles of blank nodes', () => {
-    const doc = parse('{ :a :b :c } :says _:x . _:x :p _:y . _:y :p _:x .');
-    const text = N3.serializeDocument(doc);
-    expect(text).toContain('{ :a :b :c } :says');
-    const again = Effect.runSync(N3.parse(text));
-    expect(Isomorphism.isomorphic(doc.formula, again.formula)).toBe(true);
-  });
+  it.effect('writes single-statement formulas inline and keeps cycles of blank nodes', () =>
+    Effect.gen(function* () {
+      const doc = parse('{ :a :b :c } :says _:x . _:x :p _:y . _:y :p _:x .');
+      const text = N3.serializeDocument(doc);
+      expect(text).toContain('{ :a :b :c } :says');
+      const again = yield* N3.parse(text);
+      expect(Isomorphism.isomorphic(doc.formula, again.formula)).toBe(true);
+    }),
+  );
 
   it('serialises formulas built programmatically', () => {
     const f = Model.formula([

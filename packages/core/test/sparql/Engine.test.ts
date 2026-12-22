@@ -232,16 +232,18 @@ layer(TestLayer)('Pre-binding', (test) => {
     }),
   );
 
-  test('rewrites the algebra by values insertion', () => {
-    const op = Algebra.prebind(
-      Translate.translatePattern(
-        Effect.runSync(Parser.parseQuery('SELECT * WHERE { ?s ?p ?o FILTER (?o != 1) }')).where,
-      ),
-      Bindings.make({ s: ex('alice') }),
-    );
-    expect(Algebra.format(op)).toContain('<http://example.org/alice> ?p ?o');
-    expect(Algebra.format(op)).toContain('table');
-  });
+  it.effect('rewrites the algebra by values insertion', () =>
+    Effect.gen(function* () {
+      const op = Algebra.prebind(
+        Translate.translatePattern(
+          (yield* Parser.parseQuery('SELECT * WHERE { ?s ?p ?o FILTER (?o != 1) }')).where,
+        ),
+        Bindings.make({ s: ex('alice') }),
+      );
+      expect(Algebra.format(op)).toContain('<http://example.org/alice> ?p ?o');
+      expect(Algebra.format(op)).toContain('table');
+    }),
+  );
 });
 
 layer(TestLayer)('QueryBuilder', (test) => {
