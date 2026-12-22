@@ -45,7 +45,8 @@ export type RemoteConfig = Omit<
 
 /**
  * The query sent to a remote endpoint for a `SERVICE` pattern:
- * `SELECT * WHERE { … }` with the prefixes of the original query.
+ * `SELECT * WHERE { … }` with the prefixes of the original query. Throws a
+ * `Generator.GenerateError` for a pattern SPARQL cannot write.
  *
  * @since 0.1.0
  * @category federation
@@ -88,7 +89,16 @@ export const serviceHandler = (
     return (endpoint, service) =>
       Stream.unwrap(
         Effect.map(clientFor(endpoint), (client) =>
-          client.selectBindings(serviceQuery(service)).pipe(
+          Stream.unwrap(
+            Effect.map(
+              Effect.sync(() => serviceQuery(service)).pipe(
+                Effect.catchDefect((d) =>
+                  Generator.isGenerateError(d) ? Effect.fail(d) : Effect.die(d),
+                ),
+              ),
+              client.selectBindings,
+            ),
+          ).pipe(
             Stream.mapError(
               (e) =>
                 new EvaluationError({

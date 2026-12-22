@@ -351,7 +351,9 @@ built on the `effect/http` `HttpClient` (`SparqlClient`, with `ResultsStream`,
   `createGraph`, `deleteGraph`.
 - **Typed errors** (`SparqlClientError`): `HttpStatusError` (with the
   response body), `MalformedResponseError`, `UnsupportedMediaTypeError`,
-  `TransportError`, `TimeoutError`, `ConfigurationError`.
+  `TransportError`, `TimeoutError`, `ConfigurationError`, and
+  `GenerateError` for a query AST that cannot be written as SPARQL (nothing
+  is sent).
 - **Timeouts and retries** configured with a `Duration` and an Effect
   `Schedule` (transient failures only, by default).
 - **Federation**: a `SERVICE` handler and a `LOAD` loader for the in-memory

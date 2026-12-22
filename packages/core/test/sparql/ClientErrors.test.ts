@@ -13,6 +13,8 @@ import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientError from 'effect/http/HttpClientError';
 import type * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import * as HttpClientResponse from 'effect/http/HttpClientResponse';
+import * as Term from '../../src/Term.ts';
+import * as Ast from '../../src/sparql/Ast.ts';
 import * as ClientErrors from '../../src/sparql/ClientErrors.ts';
 import * as SparqlClient from '../../src/sparql/SparqlClient.ts';
 import { withLayer } from './support/layer.ts';
@@ -67,6 +69,29 @@ describe('SparqlClient errors', () => {
       },
       Effect.map(selectAll, () => expect(seen).toEqual(['Bearer secret'])),
       { headers: { authorization: Redacted.make('Bearer secret') } },
+    );
+  });
+
+  it.effect('fails with GenerateError for an AST it cannot write, sending nothing', () => {
+    const sent: Array<string> = [];
+    const query = Ast.select({
+      where: Ast.group([]),
+      projection: [Term.variable('x } . ?y ?z ?w')],
+    });
+    return withMock(
+      (request) => {
+        sent.push(request.url);
+        return respond('{}', { contentType: JSON_RESULTS })(request);
+      },
+      Effect.gen(function* () {
+        const client = yield* SparqlClient.SparqlClient;
+        const error = yield* Effect.flip(Stream.runCollect(client.select(query)));
+        expect(error._tag).toBe('GenerateError');
+        expect(ClientErrors.isSparqlClientError(error)).toBe(true);
+        expect(ClientErrors.isTransient(error)).toBe(false);
+        expect((yield* Effect.flip(client.query(query)))._tag).toBe('GenerateError');
+        expect(sent).toEqual([]);
+      }),
     );
   });
 

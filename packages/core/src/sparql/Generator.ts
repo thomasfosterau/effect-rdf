@@ -20,6 +20,7 @@ import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
+import * as Schema from 'effect/Schema';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Term from '../Term.ts';
 import * as Lexical from '../ntriples/Lexical.ts';
@@ -51,9 +52,20 @@ export interface GenerateOptions {
  * @since 0.6.0
  * @category errors
  */
-export class GenerateError extends Error {
-  override readonly name = 'GenerateError';
-}
+export class GenerateError extends Schema.TaggedError<
+  GenerateError,
+  { readonly brand: unique symbol }
+>()('GenerateError', {
+  message: Schema.String,
+}) {}
+
+/**
+ * Whether a value is a `GenerateError`.
+ *
+ * @since 0.7.0
+ * @category guards
+ */
+export const isGenerateError: (u: unknown) => u is GenerateError = Schema.is(GenerateError);
 
 class Printer {
   readonly prefixMap: PrefixMap.PrefixMap;
@@ -86,7 +98,7 @@ class Printer {
     }
     const lexical = `"${Term.escapeString(v)}"`;
     if (!Lexical.isWritableLanguage(lit)) {
-      throw new GenerateError(`Invalid language tag or direction in ${lit.key}`);
+      throw new GenerateError({ message: `Invalid language tag or direction in ${lit.key}` });
     }
     if (lit.language !== '') {
       return Option.isNone(lit.direction)
@@ -103,7 +115,8 @@ class Printer {
       Match.tag('BlankNode', (b) => `_:${Lexical.blankNodeLabel(b.value)}`),
       Match.tag('Literal', (l) => this.literal(l)),
       Match.tag('Variable', (v) => {
-        if (!Lexical.isVarName(v.value)) throw new GenerateError(`Invalid variable name ${v.key}`);
+        if (!Lexical.isVarName(v.value))
+          throw new GenerateError({ message: `Invalid variable name ${v.key}` });
         return `?${v.value}`;
       }),
       Match.tag('DefaultGraph', () => 'DEFAULT'),
