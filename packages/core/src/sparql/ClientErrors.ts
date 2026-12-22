@@ -11,7 +11,9 @@
  *   received;
  * - `TimeoutError`: the request exceeded the configured timeout;
  * - `ConfigurationError`: the operation needs an endpoint that is not
- *   configured.
+ *   configured;
+ * - `GenerateError`: a query or update given as an AST holds a term that
+ *   cannot be written as SPARQL (see `Generator`).
  *
  * @since 0.1.0
  */
@@ -19,6 +21,7 @@ import * as HashSet from 'effect/HashSet';
 import * as Match from 'effect/Match';
 import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import type { GenerateError } from './Generator.ts';
 
 /**
  * The server answered with a non-success HTTP status.
@@ -128,7 +131,8 @@ export type SparqlClientError =
   | UnsupportedMediaTypeError
   | TransportError
   | TimeoutError
-  | ConfigurationError;
+  | ConfigurationError
+  | GenerateError;
 
 const TAGS = HashSet.make(
   'HttpStatusError',
@@ -137,6 +141,7 @@ const TAGS = HashSet.make(
   'TransportError',
   'TimeoutError',
   'ConfigurationError',
+  'GenerateError',
 );
 
 /**

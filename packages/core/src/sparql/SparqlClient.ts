@@ -339,7 +339,9 @@ export const DEFAULT_RESULTS_ACCEPT =
   'application/sparql-results+json, application/sparql-results+xml;q=0.9, text/tab-separated-values;q=0.8, text/csv;q=0.5';
 
 /**
- * The SPARQL text of a query or update input.
+ * The SPARQL text of a query or update input. Throws a
+ * `Generator.GenerateError` for an AST holding a term SPARQL cannot write;
+ * the client's operations fail with it instead.
  *
  * @since 0.1.0
  * @category utils
@@ -350,6 +352,14 @@ export const toSparql = (input: QueryInput | UpdateInput): string =>
     : input instanceof QueryBuilder.Builder
       ? input.toString()
       : Generator.print(input);
+
+/** `toSparql`, failing with the `GenerateError` it would throw. */
+const sparqlText = (
+  input: QueryInput | UpdateInput,
+): Effect.Effect<string, Generator.GenerateError> =>
+  Effect.sync(() => toSparql(input)).pipe(
+    Effect.catchDefect((d) => (Generator.isGenerateError(d) ? Effect.fail(d) : Effect.die(d))),
+  );
 
 const iriOf = (g: GraphIri): string => (Predicate.isString(g) ? g : g.value);
 
@@ -490,8 +500,14 @@ export const make = (
       query: QueryInput,
       accept: string,
       options?: QueryOptions,
+    ): Effect.Effect<HttpClientRequest.HttpClientRequest, Generator.GenerateError> =>
+      Effect.map(sparqlText(query), (text) => queryRequestFor(text, accept, options));
+
+    const queryRequestFor = (
+      text: string,
+      accept: string,
+      options?: QueryOptions,
     ): HttpClientRequest.HttpClientRequest => {
-      const text = toSparql(query);
       const params: Array<[string, string]> = [
         ...(options?.defaultGraphs ?? []).map((g): [string, string] => [
           'default-graph-uri',
@@ -583,7 +599,12 @@ export const make = (
 
     const results: SparqlClientShape['results'] = (query, options) =>
       Stream.unwrap(
-        Effect.flatMap(send(queryRequest(query, resultsAccept, options), options), resultEvents),
+        Effect.flatMap(
+          Effect.flatMap(queryRequest(query, resultsAccept, options), (request) =>
+            send(request, options),
+          ),
+          resultEvents,
+        ),
       ).pipe(Stream.withSpan('SparqlClient.results'));
 
     const selectBindings: SparqlClientShape['selectBindings'] = (query, options) =>
@@ -650,8 +671,11 @@ export const make = (
 
     const construct: SparqlClientShape['construct'] = (query, options) =>
       Stream.unwrap(
-        Effect.flatMap(send(queryRequest(query, graphAccept, options), options), (response) =>
-          graphQuads(response, config.endpoint),
+        Effect.flatMap(
+          Effect.flatMap(queryRequest(query, graphAccept, options), (request) =>
+            send(request, options),
+          ),
+          (response) => graphQuads(response, config.endpoint),
         ),
       ).pipe(Stream.withSpan('SparqlClient.construct'));
 
@@ -660,7 +684,7 @@ export const make = (
 
     const query: SparqlClientShape['query'] = Effect.fn('SparqlClient.query')(
       function* (q, options) {
-        const response = yield* send(queryRequest(q, anyAccept, options), options);
+        const response = yield* send(yield* queryRequest(q, anyAccept, options), options);
         const mediaType = mediaTypeOf(response);
         if (Option.isSome(ResultsStream.parserFor(mediaType))) {
           const events = yield* Stream.runCollect(yield* resultEvents(response));
@@ -692,13 +716,19 @@ export const make = (
           iriOf(g),
         ]),
       ];
-      const request = HttpClientRequest.post(config.updateEndpoint ?? config.endpoint).pipe(
-        HttpClientRequest.appendUrlParams(params),
-        HttpClientRequest.bodyText(toSparql(u), 'application/sparql-update; charset=utf-8'),
+      return sparqlText(u).pipe(
+        Effect.map((text) =>
+          HttpClientRequest.post(config.updateEndpoint ?? config.endpoint).pipe(
+            HttpClientRequest.appendUrlParams(params),
+            HttpClientRequest.bodyText(text, 'application/sparql-update; charset=utf-8'),
+          ),
+        ),
+        Effect.flatMap((request) => send(request, options)),
+        Effect.flatMap((response) =>
+          Effect.mapError(Effect.asVoid(response.arrayBuffer), fromHttpClientError),
+        ),
+        Effect.withSpan('SparqlClient.update'),
       );
-      return Effect.flatMap(send(request, options), (response) =>
-        Effect.mapError(Effect.asVoid(response.arrayBuffer), fromHttpClientError),
-      ).pipe(Effect.withSpan('SparqlClient.update'));
     };
 
     // --- Graph Store -----------------------------------------------------------
