@@ -271,22 +271,24 @@ describe('Pre-binding restrictions', () => {
     }),
   );
 
-  it('substitutes $PATH only in predicate positions', () => {
-    const parsed = Effect.runSync(
-      Parser.parseQuery('SELECT $this ?v WHERE { $this $PATH ?v FILTER EXISTS { ?v $PATH ?w } }'),
-    );
-    const path = Path.sequence(
-      Path.predicate(ex('a')),
-      Path.zeroOrMore(Path.inverse(Path.predicate(ex('b')))),
-    );
-    const substituted = Query.substitutePath(parsed, path);
-    assert(Result.isSuccess(substituted));
-    expect(Generator.print(substituted.success)).toContain(
-      '?v (<http://example.org/a> / (^(<http://example.org/b>))*) ?w',
-    );
-    const misuse = Effect.runSync(Parser.parseQuery('SELECT $this WHERE { $this ?p $PATH }'));
-    expect(Result.isFailure(Query.substitutePath(misuse, path))).toBe(true);
-  });
+  it.effect('substitutes $PATH only in predicate positions', () =>
+    Effect.gen(function* () {
+      const parsed = yield* Parser.parseQuery(
+        'SELECT $this ?v WHERE { $this $PATH ?v FILTER EXISTS { ?v $PATH ?w } }',
+      );
+      const path = Path.sequence(
+        Path.predicate(ex('a')),
+        Path.zeroOrMore(Path.inverse(Path.predicate(ex('b')))),
+      );
+      const substituted = Query.substitutePath(parsed, path);
+      assert(Result.isSuccess(substituted));
+      expect(Generator.print(substituted.success)).toContain(
+        '?v (<http://example.org/a> / (^(<http://example.org/b>))*) ?w',
+      );
+      const misuse = yield* Parser.parseQuery('SELECT $this WHERE { $this ?p $PATH }');
+      expect(Result.isFailure(Query.substitutePath(misuse, path))).toBe(true);
+    }),
+  );
 
   it('collects prefixes through owl:imports and rejects conflicts', () => {
     const graph = ttl(`

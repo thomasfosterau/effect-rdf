@@ -97,10 +97,12 @@ describe('ShExJ', () => {
     }),
   );
 
-  it('rejects invalid ShExJ', () => {
-    const exit = Effect.runSyncExit(ShExJ.decode({ type: 'Schema', shapes: [{ type: 'Nope' }] }));
-    expect(Exit.isFailure(exit)).toBe(true);
-  });
+  it.effect('rejects invalid ShExJ', () =>
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(ShExJ.decode({ type: 'Schema', shapes: [{ type: 'Nope' }] }));
+      expect(Exit.isFailure(exit)).toBe(true);
+    }),
+  );
 });
 
 describe('ShExR', () => {
@@ -114,14 +116,16 @@ describe('ShExR', () => {
 });
 
 describe('Structure', () => {
-  it('detects negation cycles and missing references', () => {
-    const schema = Effect.runSync(
-      ShExC.parse('<http://a/S> NOT { <http://a/p> @<http://a/S> } <http://a/T> @<http://a/U>'),
-    );
-    const problems = Structure.problems(schema);
-    expect(problems.some((p) => p.includes('negation'))).toBe(true);
-    expect(problems.some((p) => p.includes('undeclared'))).toBe(true);
-  });
+  it.effect('detects negation cycles and missing references', () =>
+    Effect.gen(function* () {
+      const schema = yield* ShExC.parse(
+        '<http://a/S> NOT { <http://a/p> @<http://a/S> } <http://a/T> @<http://a/U>',
+      );
+      const problems = Structure.problems(schema);
+      expect(problems.some((p) => p.includes('negation'))).toBe(true);
+      expect(problems.some((p) => p.includes('undeclared'))).toBe(true);
+    }),
+  );
 });
 
 describe('ShapeMap', () => {

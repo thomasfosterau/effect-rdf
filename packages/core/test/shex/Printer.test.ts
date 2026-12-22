@@ -35,15 +35,17 @@ const normalise = (v: Schema.Json): Schema.Json => {
 
 describe.skipIf(!hasShexTest)('ShExC printer round trip (ShExJ → ShExC → ShExJ)', () => {
   entries.forEach((entry) => {
-    it(entry.name, () => {
-      const { '@context': _, ...json } = readJson('schemas', entry.json);
-      const schema = ShExJ.resolveIris(json, `${suiteBase}schemas/${entry.json}`);
-      const text = ShExC.print(schema, {
-        prefixes: PrefixMap.make({ xsd: 'http://www.w3.org/2001/XMLSchema#' }),
-      });
-      const exit = Effect.runSyncExit(ShExC.parse(text));
-      if (Exit.isFailure(exit)) assert.fail(`${String(exit.cause)}\n${text}`);
-      expect(normalise(canonical(exit.value)), text).toEqual(normalise(canonical(schema)));
-    });
+    it.effect(entry.name, () =>
+      Effect.gen(function* () {
+        const { '@context': _, ...json } = readJson('schemas', entry.json);
+        const schema = ShExJ.resolveIris(json, `${suiteBase}schemas/${entry.json}`);
+        const text = ShExC.print(schema, {
+          prefixes: PrefixMap.make({ xsd: 'http://www.w3.org/2001/XMLSchema#' }),
+        });
+        const exit = yield* Effect.exit(ShExC.parse(text));
+        if (Exit.isFailure(exit)) assert.fail(`${String(exit.cause)}\n${text}`);
+        expect(normalise(canonical(exit.value)), text).toEqual(normalise(canonical(schema)));
+      }),
+    );
   });
 });
