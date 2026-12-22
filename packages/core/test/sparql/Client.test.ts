@@ -84,7 +84,7 @@ describe('SparqlClient ↔ SparqlServer', () => {
         const typed: ReadonlyArray<{
           readonly person: Term.GroundTerm;
           readonly name: Term.GroundTerm;
-          readonly mbox?: Term.GroundTerm | undefined;
+          readonly mbox?: Term.GroundTerm;
         }> = yield* Stream.runCollect(client.select(query));
         expect(typed.map((r) => lexical(r.name))).toEqual(['Alice', 'Bob']);
         expect(lexical(typed[0]?.mbox)).toBe('mailto:alice@example.org');

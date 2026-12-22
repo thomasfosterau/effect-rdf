@@ -67,9 +67,10 @@ const loadGraphData = (t: ProtocolTest): Dataset.Dataset =>
 
 const mediaType = (ct?: string) => ((ct ?? '').split(';')[0] ?? '').trim().toLowerCase();
 
-const parseRdf = (contentType: string | undefined, text: string, baseIri: string) => {
-  const parser = Serialization.parserFor(formatsService, mediaType(contentType));
-  if (Option.isNone(parser)) return Effect.fail(`No parser for ${contentType}`);
+const parseRdf = (contentType: Option.Option<string>, text: string, baseIri: string) => {
+  const type = Option.getOrElse(contentType, () => '');
+  const parser = Serialization.parserFor(formatsService, mediaType(type));
+  if (Option.isNone(parser)) return Effect.fail(`No parser for ${type}`);
   return Effect.map(parser.value.parse(text, { baseIri }), (r) => r.dataset);
 };
 
@@ -141,7 +142,7 @@ const runTest = (t: ProtocolTest, makeClient: MakeClient) =>
               assert.strictEqual(parsed.value, expectedBoolean, label);
             }
           } else if (format === 'RDF') {
-            yield* parseRdf(contentType, text, request.url);
+            yield* parseRdf(Option.fromUndefinedOr(contentType), text, request.url);
           }
         } else if (expectedBoolean !== undefined) {
           const parsed = yield* Option.getOrElse(Results.codecFor(contentType ?? ''), () =>
@@ -159,8 +160,8 @@ const runTest = (t: ProtocolTest, makeClient: MakeClient) =>
             spec.response.headers.find(([n]) => n.toLowerCase() === 'content-type')?.[1] ??
             'text/turtle';
           const url = request.url;
-          const expected = yield* parseRdf(expectedType, expectedBody.value, url);
-          const actual = yield* parseRdf(contentType, text, url);
+          const expected = yield* parseRdf(Option.some(expectedType), expectedBody.value, url);
+          const actual = yield* parseRdf(Option.fromUndefinedOr(contentType), text, url);
           assert.isTrue(
             Isomorphism.isomorphic(actual, expected),
             `${label}\nexpected:\n${Dataset.toNQuads(expected)}\nactual:\n${Dataset.toNQuads(actual)}`,
@@ -206,7 +207,7 @@ const fetchDescription = (makeClient: MakeClient, accept?: string) =>
     const response = yield* client.execute(request);
     const text = yield* response.text;
     const dataset = yield* parseRdf(
-      response.headers['content-type'],
+      Option.fromUndefinedOr(response.headers['content-type']),
       text,
       'http://www.example/sparql',
     );

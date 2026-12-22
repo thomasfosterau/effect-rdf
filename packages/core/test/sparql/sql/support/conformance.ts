@@ -117,7 +117,7 @@ const readExpected = (file: string): Results.ParsedResult | Dataset.Dataset => {
   const codec = { srx: Results.Xml, srj: Results.Json, tsv: Results.Tsv, csv: Results.Csv }[ext];
   if (codec !== undefined) return Effect.runSync(codec.parse(text));
   const quads = parseFile(file);
-  return fromRdf(quads) ?? Dataset.fromIterable(quads);
+  return Option.getOrElse(fromRdf(quads), () => Dataset.fromIterable(quads));
 };
 
 /** The variables of the order keys, when every key is a variable. */

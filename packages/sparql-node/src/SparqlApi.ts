@@ -357,9 +357,9 @@ export class SchemaFallback extends HttpApiMiddleware.Service<
  */
 export interface Paths {
   /** The SPARQL endpoint, for queries and updates (default `/sparql`). */
-  readonly path?: `/${string}` | undefined;
+  readonly path?: `/${string}`;
   /** The Graph Store endpoint (default `/rdf-graph-store`). */
-  readonly graphStorePath?: `/${string}` | undefined;
+  readonly graphStorePath?: `/${string}`;
 }
 
 const sparqlGroup = (path: `/${string}`) =>

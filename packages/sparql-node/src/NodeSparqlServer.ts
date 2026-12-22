@@ -28,7 +28,7 @@ export interface ServeOptions extends Options.Options {
   /** The port to listen on (`0` for an ephemeral port). */
   readonly port: number;
   /** The host to bind (default: all interfaces). */
-  readonly host?: string | undefined;
+  readonly host?: string;
 }
 
 /**
@@ -58,8 +58,8 @@ export const layer = (
  */
 export const layerMemory = (
   options: ServeOptions & {
-    readonly data?: Dataset.Dataset | undefined;
-    readonly engine?: Engine.EngineOptions | undefined;
+    readonly data?: Dataset.Dataset;
+    readonly engine?: Engine.EngineOptions;
   },
 ): Layer.Layer<HttpServer.HttpServer, HttpServerError.ServeError> => {
   const { data, engine, ...rest } = options;

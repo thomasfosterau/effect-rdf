@@ -404,7 +404,7 @@ describe('RdfEncoding.importAll', () => {
   );
 });
 
-const facetFields = (localisation: Locale.Localisation | undefined) =>
+const facetFields = (localisation?: Locale.Localisation) =>
   localisation === undefined
     ? undefined
     : {

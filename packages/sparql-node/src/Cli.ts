@@ -414,7 +414,7 @@ export const command = Command.make('effect-sparql-server', config, (flags) =>
  */
 export const run = (
   argv: ReadonlyArray<string>,
-  options?: { readonly version?: string | undefined },
+  options?: { readonly version?: string },
 ): Effect.Effect<void, CliError | Serialization.RdfParseError | HttpServerError.ServeError> =>
   Command.runWith(command, { version: options?.version ?? 'unknown', renderErrors: false })(
     argv,
