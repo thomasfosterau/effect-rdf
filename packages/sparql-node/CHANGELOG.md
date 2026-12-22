@@ -1,5 +1,39 @@
 # @thomasfosterau/effect-sparql-node
 
+## 0.7.0
+
+### Minor Changes
+
+- [#292](https://github.com/thomasfosterau/effect-rdf/pull/292) [`e18a340`](https://github.com/thomasfosterau/effect-rdf/commit/e18a340a5f964851bba6d2ab3abddd9f6d849be1) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Options objects (`SparqlApiClient` options and per-call options, `SparqlApi.Paths`, `SparqlApiBuilder` options, `NodeSparqlServer` serve and memory options, `Cli.run`'s options) no longer accept an explicit `undefined` for an optional member: leave the key out ([#162](https://github.com/thomasfosterau/effect-rdf/issues/162)).
+
+- [#279](https://github.com/thomasfosterau/effect-rdf/pull/279) [`7bc3204`](https://github.com/thomasfosterau/effect-rdf/commit/7bc3204a0f87380abc910a7f8cc73ded4de96aaa) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add the `@thomasfosterau/effect-rdf/rdfa` subpath: RDFa 1.1 in HTML (RDFa Core with the HTML+RDFa host language rules, RDFa Lite, property copying and the `role` attribute). It needs the optional `@thomasfosterau/effect-xml` peer.
+
+- [#280](https://github.com/thomasfosterau/effect-rdf/pull/280) [`ec5dfbf`](https://github.com/thomasfosterau/effect-rdf/commit/ec5dfbfaec70f10c11d44aa90cc86d013c564285) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add the `@thomasfosterau/effect-rdf/structured` subpath: `Structured.extractAll` reads a page's RDFa and its embedded JSON-LD blocks into one dataset, from one parse of the HTML.
+
+- [#281](https://github.com/thomasfosterau/effect-rdf/pull/281) [`b76187b`](https://github.com/thomasfosterau/effect-rdf/commit/b76187baeaba711417289f99101039ab0dcf1224) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Read HTML microdata: `Microdata.parse` in `@thomasfosterau/effect-rdf/structured` follows the W3C Microdata to RDF note (with `itemprop-reverse` and vocabulary registries), and `Structured.extractAll` now merges a page's microdata with its RDFa and JSON-LD.
+
+### Patch Changes
+
+- [#275](https://github.com/thomasfosterau/effect-rdf/pull/275) [`63594bd`](https://github.com/thomasfosterau/effect-rdf/commit/63594bdcef6b819ea9dcd5f52e37d55b1e42b3c6) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - SPARQL TSV results now escape blank-node labels that are not valid `BLANK_NODE_LABEL`s, so they parse back; `Xsd.canonicalize` keeps every digit of an `xsd:double` instead of rounding it to single precision.
+
+- [#277](https://github.com/thomasfosterau/effect-rdf/pull/277) [`00b7f5d`](https://github.com/thomasfosterau/effect-rdf/commit/00b7f5df7f8df5420f361b4de0cc56d3be4b29e6) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Widen the optional `@thomasfosterau/effect-ext` peer to 0.2 through 0.8.
+
+- [#276](https://github.com/thomasfosterau/effect-rdf/pull/276) [`b9e4881`](https://github.com/thomasfosterau/effect-rdf/commit/b9e4881ffdf10122494ec16bd116ea0f0d549c59) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The optional `@thomasfosterau/effect-xml` peer now accepts 0.3 through 0.6 as well as 0.2, so consumers on effect-parse 0.6 can use the RDF/XML, XMP and SPARQL XML paths with current effect-xml.
+
+- [#291](https://github.com/thomasfosterau/effect-rdf/pull/291) [`683b113`](https://github.com/thomasfosterau/effect-rdf/commit/683b113c482b14de2b478d869d981e6c866e5701) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - SPARQL and N3 spell absent values as `Option` ([#162](https://github.com/thomasfosterau/effect-rdf/issues/162)):
+  
+  - `Protocol.parseContentType` returns `Option<ContentType>`; `Protocol.datasetFromParams` succeeds with `Option<DatasetSpec>`, and a decoded `Operation`'s `dataset` / `using` are `Option`s.
+  - `ServerFormats.negotiateSerializer` returns `Option<Serializer>`.
+  - `Options.Resolved`'s `graphStorePath`, `baseUrl`, `baseIri`, `queryTimeout`, `updateTimeout`, `maxResults` and `cors` are `Option`s.
+  - `ServiceDescription.DescriptionOptions.updateEndpoint` is an `Option<string>`.
+  - N3 `Model.Document.baseIri` is an `Option<string>`.
+  - `QueryBuilder.values` takes rows whose missing keys are `UNDEF`; an explicit `undefined` value is no longer accepted. `QueryBuilder.Row`'s unbound variables are absent keys.
+  - Options objects (`EngineOptions`, `RequestOptions`, `Parser.ParseOptions`, `Generator` options, server `Options`, `SparqlClient` options, `SqlStoreOptions`, `ToolOptions`, N3 and SHACL-SPARQL options) no longer accept an explicit `undefined` for an optional member: leave the key out.
+  
+  The SPARQL AST and algebra, and the evaluator's per-solution types (`Bindings`, `QuadPattern`, expression values), keep `undefined` for unbound slots.
+- Updated dependencies [[`63594bd`](https://github.com/thomasfosterau/effect-rdf/commit/63594bdcef6b819ea9dcd5f52e37d55b1e42b3c6), [`2c6daf4`](https://github.com/thomasfosterau/effect-rdf/commit/2c6daf44fcb79c16697c772cbc09902f0ca66290), [`00b7f5d`](https://github.com/thomasfosterau/effect-rdf/commit/00b7f5df7f8df5420f361b4de0cc56d3be4b29e6), [`63427b5`](https://github.com/thomasfosterau/effect-rdf/commit/63427b5db5161eef4329fd46c5394073f8472aa1), [`b9e4881`](https://github.com/thomasfosterau/effect-rdf/commit/b9e4881ffdf10122494ec16bd116ea0f0d549c59), [`1342598`](https://github.com/thomasfosterau/effect-rdf/commit/1342598b3a160007f3a4781d9978094f0ba7a8ea), [`3e96dc1`](https://github.com/thomasfosterau/effect-rdf/commit/3e96dc154075960fe1750728456fb41b894eda22), [`3d9830f`](https://github.com/thomasfosterau/effect-rdf/commit/3d9830f5d05cc224bfb4b862a1cb906b10581ead), [`9b57ea5`](https://github.com/thomasfosterau/effect-rdf/commit/9b57ea5e504083824b690f3862fd2897866b04f4), [`795f69e`](https://github.com/thomasfosterau/effect-rdf/commit/795f69e5fcd573d33f05539a132d6bef0d95361e), [`87856f9`](https://github.com/thomasfosterau/effect-rdf/commit/87856f987b780156b55de98d131ea3fa4b54309a), [`683b113`](https://github.com/thomasfosterau/effect-rdf/commit/683b113c482b14de2b478d869d981e6c866e5701), [`5413ec9`](https://github.com/thomasfosterau/effect-rdf/commit/5413ec95a85fe0ff3fdbe7e355ef16de984b9351), [`7bc3204`](https://github.com/thomasfosterau/effect-rdf/commit/7bc3204a0f87380abc910a7f8cc73ded4de96aaa), [`fae75c6`](https://github.com/thomasfosterau/effect-rdf/commit/fae75c69a30cb8ac21c871c09e4d1470ace6473e), [`64d40e3`](https://github.com/thomasfosterau/effect-rdf/commit/64d40e3db39ebfe5db890ae38fea3be92273dbc0), [`dfb25cd`](https://github.com/thomasfosterau/effect-rdf/commit/dfb25cd54a4d8c068185706ef6945cff7b114423), [`ec5dfbf`](https://github.com/thomasfosterau/effect-rdf/commit/ec5dfbfaec70f10c11d44aa90cc86d013c564285), [`b76187b`](https://github.com/thomasfosterau/effect-rdf/commit/b76187baeaba711417289f99101039ab0dcf1224)]:
+  - @thomasfosterau/effect-rdf@0.7.0
+
 ## 0.6.0
 
 ### Minor Changes
