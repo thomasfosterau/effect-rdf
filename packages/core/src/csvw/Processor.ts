@@ -270,7 +270,8 @@ export const processGroup = Effect.fnUntraced(function* (
       Effect.map(loader.table(table.url, Metadata.dialectOfTable(metadata, table)), (rows) =>
         Table.annotate(metadata, table, { url: table.url, rows }, options),
       ),
-    { concurrency: 1 },
+    // Tables are independent; results keep the group's order.
+    { concurrency: 4 },
   );
   const tables = Arr.map(annotated, (a) => a.table);
   const targetErrors = Table.checkForeignKeyTargets(tables);

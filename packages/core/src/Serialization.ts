@@ -533,6 +533,71 @@ export const freshBlankNodePrefix = (): string => `b${(documentCounter++).toStri
 
 let documentCounter = 0;
 
+/**
+ * Mints the blank node label prefix of each parsed document.
+ *
+ * @since 0.7.0
+ * @category models
+ */
+export interface BlankNodePrefixes {
+  readonly next: () => string;
+}
+
+/**
+ * The `BlankNodePrefixes` the parsers read when a call gives no
+ * `blankNodePrefix`. The default is {@link freshBlankNodePrefix}'s
+ * process-wide counter; provide {@link makeBlankNodePrefixes} for labels that
+ * don't depend on what ran earlier in the process.
+ *
+ * @example
+ * ```ts
+ * import * as assert from 'node:assert'
+ * import { Effect } from 'effect'
+ * import { Serialization } from '@thomasfosterau/effect-rdf'
+ *
+ * const program = Serialization.blankNodePrefix().pipe(
+ *   Effect.provideService(Serialization.BlankNodePrefixes, Serialization.makeBlankNodePrefixes()),
+ * )
+ * assert.strictEqual(Effect.runSync(program), 'b0_')
+ * ```
+ *
+ * @since 0.7.0
+ * @category services
+ */
+export const BlankNodePrefixes: Context.Reference<BlankNodePrefixes> =
+  Context.Reference<BlankNodePrefixes>(
+    '@thomasfosterau/effect-rdf/Serialization/BlankNodePrefixes',
+    {
+      defaultValue: () => ({ next: freshBlankNodePrefix }),
+    },
+  );
+
+/**
+ * A `BlankNodePrefixes` with its own counter from `b0_`, so the same
+ * documents parsed in the same order get the same labels.
+ *
+ * @since 0.7.0
+ * @category constructors
+ */
+export const makeBlankNodePrefixes = (): BlankNodePrefixes => {
+  let n = 0;
+  return { next: () => `b${(n++).toString(36)}_` };
+};
+
+/**
+ * The blank node label prefix for one document: `options.blankNodePrefix`
+ * when given, otherwise the next from `BlankNodePrefixes`.
+ *
+ * @since 0.7.0
+ * @category utils
+ */
+export const blankNodePrefix = (options?: {
+  readonly blankNodePrefix?: string;
+}): Effect.Effect<string> =>
+  options?.blankNodePrefix === undefined
+    ? Effect.map(Effect.service(BlankNodePrefixes), (prefixes) => prefixes.next())
+    : Effect.succeed(options.blankNodePrefix);
+
 // -----------------------------------------------------------------------------
 // Bytes
 // -----------------------------------------------------------------------------

@@ -638,20 +638,19 @@ const parseTriples = (
   doc: Xml.Document,
   options?: ParseOptions,
 ): Effect.Effect<ReadonlyArray<Term.Triple>, Serialization.RdfParseError> =>
-  Effect.try({
-    try: () => {
-      const parser = new RdfXmlParser(
-        options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix(),
-        Option.fromUndefinedOr(options?.version),
-      );
-      parser.document(doc, Option.fromUndefinedOr(options?.baseIri));
-      return parser.sink;
-    },
-    catch: (e) => {
-      if (e instanceof ParseFailure) return toParseError(e.message, e.position);
-      throw e;
-    },
-  });
+  Effect.flatMap(Serialization.blankNodePrefix(options), (blankNodePrefix) =>
+    Effect.try({
+      try: () => {
+        const parser = new RdfXmlParser(blankNodePrefix, Option.fromUndefinedOr(options?.version));
+        parser.document(doc, Option.fromUndefinedOr(options?.baseIri));
+        return parser.sink;
+      },
+      catch: (e) => {
+        if (e instanceof ParseFailure) return toParseError(e.message, e.position);
+        throw e;
+      },
+    }),
+  );
 
 /** Prefixes in the order first declared, each with its first namespace. */
 type Prefixes = Array<readonly [prefix: string, namespace: string]>;
@@ -851,29 +850,28 @@ export const parseQuads = (
   input: string,
   options?: ParseOptions,
 ): Effect.Effect<QuadsResult, Serialization.RdfParseError> =>
-  Effect.try({
-    try: () => {
-      const version = Option.fromUndefinedOr(options?.version);
-      const parser = new RdfXmlParser(
-        options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix(),
-        version,
-      );
-      const stream = new RootStream(parser, {
-        base: Option.fromUndefinedOr(options?.baseIri),
-        language: '',
-        direction: '',
-        version,
-      });
-      const doc = XmlParser.parseText(input, stream.take);
-      stream.finish(doc);
-      return toQuadsResult(parser.sink, doc, PrefixMap.make(stream.prefixes), options);
-    },
-    catch: (e) => {
-      if (e instanceof XmlParser.Failure) return toParseError(e.message, e.position);
-      if (e instanceof ParseFailure) return toParseError(e.message, e.position);
-      throw e;
-    },
-  });
+  Effect.flatMap(Serialization.blankNodePrefix(options), (blankNodePrefix) =>
+    Effect.try({
+      try: () => {
+        const version = Option.fromUndefinedOr(options?.version);
+        const parser = new RdfXmlParser(blankNodePrefix, version);
+        const stream = new RootStream(parser, {
+          base: Option.fromUndefinedOr(options?.baseIri),
+          language: '',
+          direction: '',
+          version,
+        });
+        const doc = XmlParser.parseText(input, stream.take);
+        stream.finish(doc);
+        return toQuadsResult(parser.sink, doc, PrefixMap.make(stream.prefixes), options);
+      },
+      catch: (e) => {
+        if (e instanceof XmlParser.Failure) return toParseError(e.message, e.position);
+        if (e instanceof ParseFailure) return toParseError(e.message, e.position);
+        throw e;
+      },
+    }),
+  );
 
 /**
  * Parses a complete RDF/XML document. Namespace declarations on the root

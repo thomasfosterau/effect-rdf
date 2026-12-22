@@ -140,7 +140,7 @@ export const embeddedJsonLd = (
             ),
           )
         : yield* blockQuads(Arr.flatten(nonEmpty), base, options);
-    const prefix = `${options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix()}j_`;
+    const prefix = `${yield* Serialization.blankNodePrefix(options)}j_`;
     return Dataset.fromIterable(quads.map(relabel(prefix, Option.fromUndefinedOr(options?.graph))));
   });
 
@@ -156,7 +156,7 @@ export const extractDocument = (
   options?: ExtractOptions,
 ): Effect.Effect<Serialization.ParseResult, Serialization.RdfParseError> =>
   Effect.gen(function* () {
-    const blankNodePrefix = options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix();
+    const blankNodePrefix = yield* Serialization.blankNodePrefix(options);
     const scoped = { ...options, blankNodePrefix };
     const rdfa = yield* Rdfa.parseDocument(document, scoped);
     const microdata = yield* Microdata.parseDocument(document, scoped);

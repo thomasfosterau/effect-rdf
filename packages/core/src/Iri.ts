@@ -33,7 +33,8 @@ const parse = (iri: string): Parts => {
 };
 
 // A document resolves many references against one base, so the last base's
-// parts are kept. `Parts` are never mutated once parsed.
+// parts are kept. `Parts` are never mutated once parsed, and `parseBase` is
+// synchronous, so interleaved fibers at worst re-parse a base: re-entrancy safe.
 let lastBase = '';
 let lastBaseParts: Parts = parse('');
 

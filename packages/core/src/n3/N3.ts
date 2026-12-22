@@ -72,11 +72,10 @@ const runParser = (
   input: string,
   options?: ParseOptions,
 ): Effect.Effect<Model.Document, Serialization.RdfParseError> =>
-  Effect.sync(() =>
-    Parser.parse(input, {
-      baseIri: Option.fromUndefinedOr(options?.baseIri),
-      blankNodePrefix: options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix(),
-    }),
+  Effect.flatMap(Serialization.blankNodePrefix(options), (blankNodePrefix) =>
+    Effect.sync(() =>
+      Parser.parse(input, { baseIri: Option.fromUndefinedOr(options?.baseIri), blankNodePrefix }),
+    ),
   ).pipe(
     Effect.catchDefect((e) =>
       e instanceof Parser.SyntaxFailure
@@ -136,8 +135,7 @@ export const parseDataset = (
   options?: ParseOptions,
 ): Effect.Effect<Serialization.ParseResult, Serialization.RdfParseError> =>
   Effect.flatMap(runParser(input, options), (doc) =>
-    Effect.suspend(() => {
-      const prefix = options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix();
+    Effect.flatMap(Serialization.blankNodePrefix(options), (prefix) => {
       return Mapping.toDataset(doc, { blankNodePrefix: prefix }).pipe(
         Effect.mapError(
           (e) => new Serialization.RdfParseError({ format: format.name, message: e.message }),

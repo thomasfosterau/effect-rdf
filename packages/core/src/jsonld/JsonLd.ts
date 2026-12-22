@@ -761,7 +761,7 @@ export const parse = (
         (e) => new Serialization.RdfParseError({ format: format.name, message: e.message }),
       ),
     );
-    const prefix = options?.blankNodePrefix ?? Serialization.freshBlankNodePrefix();
+    const prefix = yield* Serialization.blankNodePrefix(options);
     const graph = options?.graph;
     const relabel = (t: Term.Term): Term.Term =>
       Term.isBlankNode(t) ? Term.blankNode(`${prefix}${t.value}`) : t;

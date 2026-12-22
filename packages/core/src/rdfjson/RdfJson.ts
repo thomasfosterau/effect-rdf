@@ -546,7 +546,10 @@ export const makeDatasetSchema = (
     Schema.decodeTo(
       Dataset.DatasetSchema,
       SchemaTransformation.transformEffect({
-        decode: (document: Document) => Effect.sync(() => toDataset(document, options)),
+        decode: (document: Document) =>
+          Effect.map(Serialization.blankNodePrefix(options), (blankNodePrefix) =>
+            toDataset(document, { ...options, blankNodePrefix }),
+          ),
         encode: (dataset: Dataset.Dataset) =>
           fromQuads(dataset, options).pipe(
             Effect.mapError((e) => new SchemaIssue.InvalidValue({ message: e.message }, dataset)),
@@ -730,8 +733,9 @@ export const parse = (
         (e) => new Serialization.RdfParseError({ format: FORMAT_NAME, message: e.message }),
       ),
     );
+    const blankNodePrefix = yield* Serialization.blankNodePrefix(options);
     return {
-      dataset: toDataset(document, options),
+      dataset: toDataset(document, { ...options, blankNodePrefix }),
       prefixes: PrefixMap.empty,
       baseIri: Option.fromUndefinedOr(options?.baseIri),
     };
