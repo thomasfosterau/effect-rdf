@@ -41,4 +41,12 @@ describe('spans', () => {
       expect(span?.attributes.get('shex.conformant')).toBe(false);
     }),
   );
+
+  it.effect('ShExC.parse records the input length', () =>
+    Effect.gen(function* () {
+      const input = '<http://a/S> { <http://a/p> . }';
+      const { spans } = yield* traced(ShExC.parse(input));
+      expect(named(spans, 'ShExC.parse')?.attributes.get('rdf.input.length')).toBe(input.length);
+    }),
+  );
 });

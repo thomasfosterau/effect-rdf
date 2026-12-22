@@ -36,4 +36,31 @@ describe('spans', () => {
       );
     }),
   );
+
+  it.effect('the algorithms each have a span', () =>
+    Effect.gen(function* () {
+      const doc = { '@id': 'http://a/s', 'http://a/p': 'o' };
+      const { spans } = yield* traced(
+        Effect.gen(function* () {
+          const expanded = yield* JsonLd.expand(doc);
+          yield* JsonLd.compact(expanded, {});
+          yield* JsonLd.flatten(doc);
+          yield* JsonLd.frame(doc, {});
+          const dataset = yield* JsonLd.toRdf(doc);
+          yield* JsonLd.fromRdf(dataset);
+        }),
+      );
+      expect(spans.map((span) => span.name)).toEqual(
+        expect.arrayContaining([
+          'JsonLd.expand',
+          'JsonLd.compact',
+          'JsonLd.flatten',
+          'JsonLd.frame',
+          'JsonLd.toRdf',
+          'JsonLd.fromRdf',
+        ]),
+      );
+      expect(named(spans, 'JsonLd.toRdf')?.attributes.get('rdf.quads')).toBe(1);
+    }),
+  );
 });

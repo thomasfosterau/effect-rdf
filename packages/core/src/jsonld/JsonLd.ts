@@ -403,7 +403,7 @@ export const expand = (
 ): Effect.Effect<Array<JsonObjectValue>, JsonLdError.JsonLdError> =>
   Effect.flatMap(resolveInput(input, options), (resolved) =>
     run((env) => expandSync(env, resolved, false, options), options),
-  );
+  ).pipe(Effect.withSpan('JsonLd.expand'));
 
 /**
  * Compacts a JSON-LD document against a context (JSON-LD 1.1 API,
@@ -423,7 +423,7 @@ export const compact = (
       const expanded = expandSync(env, resolved, false, { ...options, ordered: false });
       return compactSync(env, expanded, context, resolved.documentUrl, options);
     }, options),
-  );
+  ).pipe(Effect.withSpan('JsonLd.compact'));
 
 /**
  * Flattens a JSON-LD document (JSON-LD 1.1 API, Flattening Algorithm),
@@ -445,7 +445,7 @@ export const flatten = (
       const compacted = compactSync(env, flattened, context, resolved.documentUrl, options);
       return compacted;
     }, options),
-  );
+  ).pipe(Effect.withSpan('JsonLd.flatten'));
 
 /**
  * Frames a JSON-LD document (JSON-LD 1.1 Framing).
@@ -463,7 +463,7 @@ export const frame = (
     // A frame is a JSON-LD input (document, URL or object), as `resolveInput` takes.
     const resolvedFrame = yield* resolveInput(frameInput, options);
     return yield* run((env) => frameSync(env, resolved, resolvedFrame, options), options);
-  });
+  }).pipe(Effect.withSpan('JsonLd.frame'));
 
 /** The `@context` entry of a document (`null` when it has none). */
 const contextOf = (document: JsonObject): Json => document['@context'] ?? null;
@@ -548,7 +548,11 @@ export const toRdf = (
 export const toQuads = (
   input: Input,
   options?: ToRdfOptions,
-): Effect.Effect<ReadonlyArray<Term.Quad>, JsonLdError.JsonLdError> => quadsOf(input, options);
+): Effect.Effect<ReadonlyArray<Term.Quad>, JsonLdError.JsonLdError> =>
+  quadsOf(input, options).pipe(
+    Effect.tap((quads) => Effect.annotateCurrentSpan('rdf.quads', quads.length)),
+    Effect.withSpan('JsonLd.toRdf'),
+  );
 
 /** `toQuads` over any parsed JSON document. */
 const quadsOf = (
@@ -587,7 +591,7 @@ export const fromRdf = (
       }),
     catch: (e) =>
       JsonLdError.isJsonLdError(e) ? e : JsonLdError.make('invalid JSON literal', String(e)),
-  });
+  }).pipe(Effect.withSpan('JsonLd.fromRdf'));
 
 // -----------------------------------------------------------------------------
 // Codec

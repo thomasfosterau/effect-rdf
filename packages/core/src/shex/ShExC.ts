@@ -83,7 +83,11 @@ export const parseWithMetadata = (
       prefixes: result.success.prefixes,
       baseIri: result.success.baseIri,
     });
-  });
+  }).pipe(
+    Effect.withSpan('ShExC.parse', {
+      attributes: { 'rdf.format': 'ShExC', 'rdf.input.length': input.length },
+    }),
+  );
 
 /**
  * Parses a ShExC document to a ShExJ schema.
