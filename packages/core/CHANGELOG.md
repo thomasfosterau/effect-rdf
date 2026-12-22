@@ -1,5 +1,87 @@
 # @thomasfosterau/effect-rdf
 
+## 0.7.0
+
+### Minor Changes
+
+- [#295](https://github.com/thomasfosterau/effect-rdf/pull/295) [`2c6daf4`](https://github.com/thomasfosterau/effect-rdf/commit/2c6daf44fcb79c16697c772cbc09902f0ca66290) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Parsers take their blank node label prefixes from `Serialization.BlankNodePrefixes`, a `Context.Reference` whose default is the process-wide counter used before. Provide `Serialization.makeBlankNodePrefixes()` for labels that don't depend on what ran earlier in the process; `Serialization.blankNodePrefix(options)` reads it. An explicit `blankNodePrefix` option still wins. CSVW table groups now load up to four tables at a time.
+
+- [#293](https://github.com/thomasfosterau/effect-rdf/pull/293) [`63427b5`](https://github.com/thomasfosterau/effect-rdf/commit/63427b5db5161eef4329fd46c5394073f8472aa1) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `DocumentLoader.makeCached` caches a JSON-LD loader on Effect's `Cache`: concurrent loads of one document share a fetch, failures are not kept, and `timeToLive` (or `layerHttpWith`'s new `cacheTimeToLive`) expires entries. `DocumentLoader.cached` is deprecated in its favour. `SparqlClient` headers accept `Redacted` values, revealed only when the request is sent. XMP's compressed-packet reader caps its output through `Stream`.
+
+- [#298](https://github.com/thomasfosterau/effect-rdf/pull/298) [`1342598`](https://github.com/thomasfosterau/effect-rdf/commit/1342598b3a160007f3a4781d9978094f0ba7a8ea) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - sparql: `Generator.GenerateError` is a `Schema.TaggedError` (`_tag: 'GenerateError'`, built with `new GenerateError({ message })`), with an `isGenerateError` guard. The generator's functions still throw it. `SparqlClient` operations given an AST that holds a term SPARQL cannot write (an invalid variable name, a malformed language tag) now fail with it as a typed error, and send nothing; before, the throw escaped the call or became a defect. `GenerateError` joins the `SparqlClientError` union, and a `SERVICE` pattern that cannot be written fails its evaluation with an `EvaluationError` instead of a defect.
+  
+  Migration: code that constructs `GenerateError` passes `{ message }`; an exhaustive match over `SparqlClientError` needs a `GenerateError` case.
+
+- [#283](https://github.com/thomasfosterau/effect-rdf/pull/283) [`3d9830f`](https://github.com/thomasfosterau/effect-rdf/commit/3d9830f5d05cc224bfb4b862a1cb906b10581ead) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `/structured`: `Microdata.toJson` and `Microdata.toJsonDocument` return a page's microdata in the HTML standard's JSON form (`{ items: [{ type, id, properties }] }`).
+
+- [#288](https://github.com/thomasfosterau/effect-rdf/pull/288) [`9b57ea5`](https://github.com/thomasfosterau/effect-rdf/commit/9b57ea5e504083824b690f3862fd2897866b04f4) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - JSON-LD models absence with `Option` (breaking):
+  
+  - `JsonLd.Options.base` is an `Option<string>`: leave it out to use the document URL, pass `Option.none()` for no base IRI (was `null`), or `Option.some(iri)`.
+  - `rdfDirection` no longer accepts `null`; leave it out instead.
+  - The options objects (`Options`, `ToRdfOptions`, `FromRdfOptions`, `FrameOptions`, `SerializeOptions`) and the loader models (`DocumentLoader.RemoteDocument`, `LoadOptions`, `Response`) no longer accept an explicit `undefined` for an optional member; leave the key out.
+  - `JsonLd.parse` reports the `base` option (or `baseIri`) as the result's `baseIri`.
+
+- [#287](https://github.com/thomasfosterau/effect-rdf/pull/287) [`795f69e`](https://github.com/thomasfosterau/effect-rdf/commit/795f69e5fcd573d33f05539a132d6bef0d95361e) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Absent values in the data model, N-Triples, Turtle and RDF/JSON modules are now `Option`s instead of `undefined` ([#162](https://github.com/thomasfosterau/effect-rdf/issues/162), part 1). Migrate as follows:
+  
+  - `Term.Literal.direction` is `Option<Direction>` (was `Direction | undefined`). `Term.literal` and the `Literal` constructor still take a plain direction.
+  - `Xsd.Value` `String.direction` is `Option<'ltr' | 'rtl'>`, and `DateTime.timezone` is `Option<number>`.
+  - `Serialization.ParseResult.baseIri` (returned by every syntax's `parse`) is `Option<string>`.
+  - `Serialization.negotiate(accept, available)` takes `accept` as `Option<string>`.
+  - `Serialization.withParseSpan`, `withSerializeSpan` and `withStreamSpan` require a `SpanTarget`.
+  - `Namespace.localName` returns `Option<string>`.
+  - `Iri.resolve(reference, base?)`: `base` is an optional parameter.
+  - `TermCodec.make`'s `decode` returns `Option<A>` (was `A | undefined`).
+  - N-Triples `Lexical.decodeEchar`, `Lexical.formatTerm` and `Lexical.parseLanguageTag` return `Option`s; `Lexical.LanguageTag.direction` is an optional key; `Lexical.makeLiteral`'s annotation is an optional parameter; `Grammar.LangDir.direction` is `Option<'ltr' | 'rtl'>`.
+  - Options objects no longer accept an explicit `undefined` for an optional member (`Dataset.Pattern`, `Resource`, `Serialization` parse, serialise and byte options, `TermCodec`, `TermJson`, `RdfJson`, the N-Triples `sort` and Turtle serialise options): leave the key out instead.
+  - The `TermCodec.localized` / `langString` and `TermJson` literal schemas use optional keys, so an explicit `undefined` no longer decodes.
+
+- [#290](https://github.com/thomasfosterau/effect-rdf/pull/290) [`87856f9`](https://github.com/thomasfosterau/effect-rdf/commit/87856f987b780156b55de98d131ea3fa4b54309a) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - SHACL and ShEx model absence with `Option` (breaking):
+  
+  - `Message.format` and `Message.substitute` take a lookup returning `Option<Term>`.
+  - `SemAct.SemActContext.node` is an `Option<Term>`, and a `SemAct.make` handler receives the action's code as an `Option<string>`.
+  - `ShExC.ParseResult.baseIri` is an `Option<string>`.
+  - The options objects (SHACL `Validator` options and `failOn`, `ValidationReport.makeResult` fields and `ToDatasetOptions`, `Sparql.Violation`, the SHACL-SPARQL `EvaluatorOptions` and `CompileOptions`, `ShExC` parse and print options, `ShapeMap.ParseOptions`, ShEx `Validator.Options`, `SemActContext.triple` / `triples`) no longer accept an explicit `undefined`; leave the key out.
+
+- [#291](https://github.com/thomasfosterau/effect-rdf/pull/291) [`683b113`](https://github.com/thomasfosterau/effect-rdf/commit/683b113c482b14de2b478d869d981e6c866e5701) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - SPARQL and N3 spell absent values as `Option` ([#162](https://github.com/thomasfosterau/effect-rdf/issues/162)):
+  
+  - `Protocol.parseContentType` returns `Option<ContentType>`; `Protocol.datasetFromParams` succeeds with `Option<DatasetSpec>`, and a decoded `Operation`'s `dataset` / `using` are `Option`s.
+  - `ServerFormats.negotiateSerializer` returns `Option<Serializer>`.
+  - `Options.Resolved`'s `graphStorePath`, `baseUrl`, `baseIri`, `queryTimeout`, `updateTimeout`, `maxResults` and `cors` are `Option`s.
+  - `ServiceDescription.DescriptionOptions.updateEndpoint` is an `Option<string>`.
+  - N3 `Model.Document.baseIri` is an `Option<string>`.
+  - `QueryBuilder.values` takes rows whose missing keys are `UNDEF`; an explicit `undefined` value is no longer accepted. `QueryBuilder.Row`'s unbound variables are absent keys.
+  - Options objects (`EngineOptions`, `RequestOptions`, `Parser.ParseOptions`, `Generator` options, server `Options`, `SparqlClient` options, `SqlStoreOptions`, `ToolOptions`, N3 and SHACL-SPARQL options) no longer accept an explicit `undefined` for an optional member: leave the key out.
+  
+  The SPARQL AST and algebra, and the evaluator's per-solution types (`Bindings`, `QuadPattern`, expression values), keep `undefined` for unbound slots.
+
+- [#289](https://github.com/thomasfosterau/effect-rdf/pull/289) [`5413ec9`](https://github.com/thomasfosterau/effect-rdf/commit/5413ec95a85fe0ff3fdbe7e355ef16de984b9351) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - RDF/XML's XML tree, XMP and CSVW model absence with `Option` (breaking):
+  
+  - `Xml.Element.namespace` and `Xml.Attribute.namespace` are `Option<string>` (none: no namespace).
+  - `Xml.Document`'s `version`, `encoding`, `standalone` and `doctype`, and `Xml.DocumentType`'s `publicId` and `systemId`, are `Option`s.
+  - The options of `RdfXml` (`version`, the serializer's `indent`, `nestBlankNodes`, `typedNodes`, `xmlDeclaration`), `Xmp.SerializeOptions`, `Packet.WrapOptions` / `wrapToSize`, `Extract.PngOptions` and CSVW's `Processor`, `Table`, `Csv2Json` and `Csv2Rdf` options no longer accept an explicit `undefined`; leave the key out.
+
+- [#279](https://github.com/thomasfosterau/effect-rdf/pull/279) [`7bc3204`](https://github.com/thomasfosterau/effect-rdf/commit/7bc3204a0f87380abc910a7f8cc73ded4de96aaa) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add the `@thomasfosterau/effect-rdf/rdfa` subpath: RDFa 1.1 in HTML (RDFa Core with the HTML+RDFa host language rules, RDFa Lite, property copying and the `role` attribute). It needs the optional `@thomasfosterau/effect-xml` peer.
+
+- [#284](https://github.com/thomasfosterau/effect-rdf/pull/284) [`fae75c6`](https://github.com/thomasfosterau/effect-rdf/commit/fae75c69a30cb8ac21c871c09e4d1470ace6473e) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `/rdfa`: the processor graph. `rdfaGraph: 'processor' | 'both'` returns warnings (`rdfa:UnresolvedTerm`, `rdfa:UnresolvedCURIE`, `rdfa:PrefixRedefinition`) as RDF, and a document that fails to parse as an `rdfa:DocumentError` instead of a failure.
+
+- [#285](https://github.com/thomasfosterau/effect-rdf/pull/285) [`64d40e3`](https://github.com/thomasfosterau/effect-rdf/commit/64d40e3db39ebfe5db890ae38fea3be92273dbc0) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `/rdfa` writes RDFa: `Rdfa.describe` returns an element annotating one subject (`about`, `typeof`, a `property` child per statement) for a document writer to place in its own HTML, and `Rdfa.serialize` / `Rdfa.serializer` write a whole graph as an HTML+RDFa fragment that reads back isomorphically.
+
+- [#282](https://github.com/thomasfosterau/effect-rdf/pull/282) [`dfb25cd`](https://github.com/thomasfosterau/effect-rdf/commit/dfb25cd54a4d8c068185706ef6945cff7b114423) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `/rdfa` reads the XHTML5, SVG and XML host languages: `Rdfa.parseXml` and `Rdfa.parseXmlDocument`, with `xml:base`, `xml:lang` and exclusive-canonical `rdf:XMLLiteral` values. A prefix bound to a relative IRI now resolves against the document's address, and `@inlist` values under an element with a current object collect into that object's lists.
+
+- [#280](https://github.com/thomasfosterau/effect-rdf/pull/280) [`ec5dfbf`](https://github.com/thomasfosterau/effect-rdf/commit/ec5dfbfaec70f10c11d44aa90cc86d013c564285) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add the `@thomasfosterau/effect-rdf/structured` subpath: `Structured.extractAll` reads a page's RDFa and its embedded JSON-LD blocks into one dataset, from one parse of the HTML.
+
+- [#281](https://github.com/thomasfosterau/effect-rdf/pull/281) [`b76187b`](https://github.com/thomasfosterau/effect-rdf/commit/b76187baeaba711417289f99101039ab0dcf1224) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Read HTML microdata: `Microdata.parse` in `@thomasfosterau/effect-rdf/structured` follows the W3C Microdata to RDF note (with `itemprop-reverse` and vocabulary registries), and `Structured.extractAll` now merges a page's microdata with its RDFa and JSON-LD.
+
+### Patch Changes
+
+- [#275](https://github.com/thomasfosterau/effect-rdf/pull/275) [`63594bd`](https://github.com/thomasfosterau/effect-rdf/commit/63594bdcef6b819ea9dcd5f52e37d55b1e42b3c6) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - SPARQL TSV results now escape blank-node labels that are not valid `BLANK_NODE_LABEL`s, so they parse back; `Xsd.canonicalize` keeps every digit of an `xsd:double` instead of rounding it to single precision.
+
+- [#277](https://github.com/thomasfosterau/effect-rdf/pull/277) [`00b7f5d`](https://github.com/thomasfosterau/effect-rdf/commit/00b7f5df7f8df5420f361b4de0cc56d3be4b29e6) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Widen the optional `@thomasfosterau/effect-ext` peer to 0.2 through 0.8.
+
+- [#276](https://github.com/thomasfosterau/effect-rdf/pull/276) [`b9e4881`](https://github.com/thomasfosterau/effect-rdf/commit/b9e4881ffdf10122494ec16bd116ea0f0d549c59) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The optional `@thomasfosterau/effect-xml` peer now accepts 0.3 through 0.6 as well as 0.2, so consumers on effect-parse 0.6 can use the RDF/XML, XMP and SPARQL XML paths with current effect-xml.
+
+- [#296](https://github.com/thomasfosterau/effect-rdf/pull/296) [`3e96dc1`](https://github.com/thomasfosterau/effect-rdf/commit/3e96dc154075960fe1750728456fb41b894eda22) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `JsonLd.expand`, `compact`, `flatten`, `frame`, `toRdf` (with `rdf.quads`) and `fromRdf`, and `ShExC.parse` (with `rdf.input.length`), each run in a span named after the function.
+
 ## 0.6.0
 
 ### Minor Changes
