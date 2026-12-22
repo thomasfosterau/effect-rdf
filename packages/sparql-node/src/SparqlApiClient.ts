@@ -55,11 +55,11 @@ export type Client = HttpApiClient.ForApi<SparqlApi.Api>;
  */
 export interface Options {
   /** The server's base URL (e.g. `https://example.org`); paths are appended to it. */
-  readonly baseUrl?: string | URL | undefined;
+  readonly baseUrl?: string | URL;
   /** The endpoint paths, when the server does not use the defaults. */
-  readonly paths?: SparqlApi.Paths | undefined;
+  readonly paths?: SparqlApi.Paths;
   /** Transforms the `HttpClient` (retries, authentication, …). */
-  readonly transformClient?: ((client: HttpClient.HttpClient) => HttpClient.HttpClient) | undefined;
+  readonly transformClient?: (client: HttpClient.HttpClient) => HttpClient.HttpClient;
 }
 
 /**
@@ -133,12 +133,12 @@ export interface Body {
  * @category models
  */
 export interface QueryOptions {
-  readonly defaultGraphs?: ReadonlyArray<string> | undefined;
-  readonly namedGraphs?: ReadonlyArray<string> | undefined;
+  readonly defaultGraphs?: ReadonlyArray<string>;
+  readonly namedGraphs?: ReadonlyArray<string>;
   /** The `Accept` header (default: every results and RDF format). */
-  readonly accept?: string | undefined;
+  readonly accept?: string;
   /** `get` (default) sends `?query=`, `post` an `application/sparql-query` body. */
-  readonly method?: 'get' | 'post' | undefined;
+  readonly method?: 'get' | 'post';
 }
 
 /**
@@ -149,8 +149,8 @@ export interface QueryOptions {
  * @category models
  */
 export interface UpdateOptions {
-  readonly usingGraphs?: ReadonlyArray<string> | undefined;
-  readonly usingNamedGraphs?: ReadonlyArray<string> | undefined;
+  readonly usingGraphs?: ReadonlyArray<string>;
+  readonly usingNamedGraphs?: ReadonlyArray<string>;
 }
 
 /**
@@ -300,7 +300,7 @@ const parseRdf = (body: Body, baseIri: string): Effect.Effect<Dataset.Dataset, A
 export const construct = (
   client: Client,
   sparql: string,
-  options?: QueryOptions & { readonly baseIri?: string | undefined },
+  options?: QueryOptions & { readonly baseIri?: string },
 ): Effect.Effect<Dataset.Dataset, ApiError> =>
   Effect.flatMap(
     query(client, sparql, {
@@ -339,7 +339,7 @@ export const update = (
 export const readGraph = (
   client: Client,
   target: GraphTarget,
-  options?: { readonly accept?: string | undefined; readonly baseIri?: string | undefined },
+  options?: { readonly accept?: string; readonly baseIri?: string },
 ): Effect.Effect<Dataset.Dataset, ApiError> =>
   client.graphStore
     .get({
@@ -369,8 +369,8 @@ export const writeGraph = (
   target: GraphTarget,
   document: string,
   options?: {
-    readonly mediaType?: string | undefined;
-    readonly method?: 'put' | 'post' | undefined;
+    readonly mediaType?: string;
+    readonly method?: 'put' | 'post';
   },
 ): Effect.Effect<void, ApiError> => {
   const request = {

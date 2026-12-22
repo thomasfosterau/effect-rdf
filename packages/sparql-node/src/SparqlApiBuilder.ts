@@ -39,7 +39,7 @@ import * as Testing from '@thomasfosterau/effect-rdf/sparql/Testing';
 export interface ApiOptions
   extends Omit<Options.Options, 'path' | 'updatePath' | 'graphStorePath'>, SparqlApi.Paths {
   /** Serves the OpenAPI document (`SparqlApi.openApi`) as JSON at this path. */
-  readonly openapiPath?: `/${string}` | undefined;
+  readonly openapiPath?: `/${string}`;
 }
 
 interface ServerPaths {

@@ -39,9 +39,9 @@ const send = (
   method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'OPTIONS',
   path: string,
   options: {
-    readonly body?: string | undefined;
-    readonly contentType?: string | undefined;
-    readonly headers?: Record<string, string> | undefined;
+    readonly body?: string;
+    readonly contentType?: string;
+    readonly headers?: Record<string, string>;
   } = {},
 ) => {
   let request = HttpClientRequest.make(method)(`${BASE}${path}`, {

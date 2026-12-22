@@ -31,14 +31,14 @@ export interface TestCase {
   readonly id: string;
   readonly name: string;
   readonly type: string;
-  readonly approval: string | undefined;
+  readonly approval: Option.Option<string>;
   readonly manifest: string;
   /** Query or update file. */
-  readonly query: string | undefined;
+  readonly query: Option.Option<string>;
   readonly data: ReadonlyArray<string>;
   readonly graphData: ReadonlyArray<GraphData>;
   readonly serviceData: ReadonlyArray<{ endpoint: string; data: ReadonlyArray<string> }>;
-  readonly result: string | undefined;
+  readonly result: Option.Option<string>;
   readonly resultData: ReadonlyArray<string>;
   readonly resultGraphData: ReadonlyArray<GraphData>;
   readonly updateSuccess: boolean;
@@ -48,11 +48,11 @@ export interface TestCase {
 
 /** The test's query or update file; fails the test when its manifest entry names none. */
 export const queryFile = (t: TestCase): string =>
-  t.query ?? assert.fail(`${t.id} has no query or update file`);
+  Option.getOrElse(t.query, () => assert.fail(`${t.id} has no query or update file`));
 
 /** The test's expected-result file; fails the test when its manifest entry names none. */
 export const expectedResultFile = (t: TestCase): string =>
-  t.result ?? assert.fail(`${t.id} has no result file`);
+  Option.getOrElse(t.result, () => assert.fail(`${t.id} has no result file`));
 
 type Node = Term.NamedNode | Term.BlankNode | Term.Literal;
 
@@ -212,15 +212,15 @@ export const readManifest = (file: string): Array<TestCase> => {
         id: entry.value,
         name: Option.getOrElse(valueOf(g.object(entry, `${MF}name`)), () => entry.value),
         type: Option.match(type, { onNone: () => '', onSome: (t) => t.replace(/.*#/, '') }),
-        approval: Option.getOrUndefined(
-          Option.map(valueOf(g.object(entry, `${DAWGT}approval`)), (a) => a.replace(/.*#/, '')),
+        approval: Option.map(valueOf(g.object(entry, `${DAWGT}approval`)), (a) =>
+          a.replace(/.*#/, ''),
         ),
         manifest: file,
-        query: Option.getOrUndefined(action.query),
+        query: action.query,
         data: action.data,
         graphData: action.graphData,
         serviceData: action.serviceData,
-        result: Option.getOrUndefined(outcome.result),
+        result: outcome.result,
         resultData: outcome.resultData,
         resultGraphData: outcome.resultGraphData,
         updateSuccess: outcome.updateSuccess,

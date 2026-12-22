@@ -77,9 +77,9 @@ export default defineConfig({
       // by the type it describes.
       'effect/avoid-schema-suffix': 'off',
 
-      // Not yet paid down: `T | undefined` / `T | null` in public signatures
-      // still to be moved onto `Option`.
-      'effect/prefer-option-over-null': 'warn',
+      // Absence is `Option`; the overrides below list the wire shapes and
+      // hot paths that keep JavaScript's `undefined` / `null`, with why.
+      'effect/prefer-option-over-null': 'error',
       'vite-plus/prefer-vite-plus-imports': 'error',
     },
     overrides: [
@@ -99,6 +99,16 @@ export default defineConfig({
       // generator and translator read them as such.
       {
         files: ['packages/core/src/sparql/Ast.ts', 'packages/core/src/sparql/Algebra.ts'],
+        rules: { 'effect/prefer-option-over-null': 'off' },
+      },
+      // JavaScript's own spelling: a regex group that did not take part in a
+      // match is `undefined`, and the results round trip compares rows of the
+      // evaluator's bindings, where an unbound variable is `undefined`.
+      {
+        files: [
+          'packages/core/test/Regex.test.ts',
+          'packages/core/test/sparql/ResultsRoundTrip.test.ts',
+        ],
         rules: { 'effect/prefer-option-over-null': 'off' },
       },
       // The evaluator's per-solution paths: an unbound variable or a wildcard

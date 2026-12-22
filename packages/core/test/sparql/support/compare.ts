@@ -62,7 +62,7 @@ const literalValue = (t: Option.Option<Term.Term>): string =>
   Option.match(Option.filter(t, Term.isLiteral), { onNone: () => '', onSome: (l) => l.value });
 
 /** Reads a result set (or boolean) encoded with the `rs:` vocabulary. */
-export const fromRdf = (quads: ReadonlyArray<Term.Quad>): Results.ParsedResult | undefined => {
+export const fromRdf = (quads: ReadonlyArray<Term.Quad>): Option.Option<Results.ParsedResult> => {
   const bySubject = MutableHashMap.empty<string, Array<Term.Quad>>();
   quads.forEach((q) =>
     Option.match(MutableHashMap.get(bySubject, q.subject.key), {
@@ -77,9 +77,9 @@ export const fromRdf = (quads: ReadonlyArray<Term.Quad>): Results.ParsedResult |
   const rs = quads.find(
     (q) => q.predicate.value === `${RDF}type` && q.object.key === `<${RS}ResultSet>`,
   )?.subject;
-  if (rs === undefined) return undefined;
+  if (rs === undefined) return Option.none();
   const bool = objects(rs, `${RS}boolean`)[0];
-  if (Term.isLiteral(bool)) return { _tag: 'Boolean', value: bool.value === 'true' };
+  if (Term.isLiteral(bool)) return Option.some({ _tag: 'Boolean', value: bool.value === 'true' });
   const variables = objects(rs, `${RS}resultVariable`).map((v) => literalValue(Option.some(v)));
   const solutions = objects(rs, `${RS}solution`).map((sol) => {
     const index = objects(sol, `${RS}index`)[0];
@@ -98,5 +98,5 @@ export const fromRdf = (quads: ReadonlyArray<Term.Quad>): Results.ParsedResult |
     solutions,
     Order.mapInput(Order.Number, (s: (typeof solutions)[number]) => s.index),
   );
-  return { _tag: 'ResultSet', variables, bindings: ordered.map((s) => s.bindings) };
+  return Option.some({ _tag: 'ResultSet', variables, bindings: ordered.map((s) => s.bindings) });
 };
