@@ -63,9 +63,10 @@ JsonLd.expand('https://example.org/data.jsonld').pipe(Effect.provide(live));
 
 `layerHttp` fetches only `http:` and `https:` URLs, and refuses `localhost` and loopback,
 private, link-local and other reserved addresses (so a document can't point it at a cloud metadata
-endpoint). It gives up on a document after 10 seconds or past 1 MiB, and caches the last 100.
-`DocumentLoader.layerHttpWith({ allowPrivateHosts, timeout, maxBytes, cacheSize })` changes those
-limits; `DocumentLoader.refusal(url)` says why a URL would be refused. The address check reads the
+endpoint). It gives up on a document after 10 seconds or past 1 MiB, and caches up to 100
+documents; concurrent loads of one URL share a fetch, and a failed load is not cached.
+`DocumentLoader.layerHttpWith({ allowPrivateHosts, timeout, maxBytes, cacheSize, cacheTimeToLive })`
+changes those limits, and `DocumentLoader.makeCached` wraps any loader the same way; `DocumentLoader.refusal(url)` says why a URL would be refused. The address check reads the
 URL, not DNS, so a public name that resolves to a private address still gets through: pin the
 contexts you need with `layerStatic` when the input is untrusted.
 

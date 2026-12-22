@@ -5,6 +5,7 @@ import { describe, expect, it } from '@effect/vitest';
 import * as Headers from 'effect/http/Headers';
 import * as Effect from 'effect/Effect';
 import * as Predicate from 'effect/Predicate';
+import * as Redacted from 'effect/Redacted';
 import * as Layer from 'effect/Layer';
 import * as Schedule from 'effect/Schedule';
 import * as Stream from 'effect/Stream';
@@ -55,6 +56,20 @@ const selectAll = Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) 
 const JSON_RESULTS = 'application/sparql-results+json';
 
 describe('SparqlClient errors', () => {
+  it.effect('sends Redacted header values revealed', () => {
+    const seen: Array<string> = [];
+    return withMock(
+      (request) => {
+        seen.push(request.headers['authorization'] ?? '');
+        return respond('{"head":{"vars":[]},"results":{"bindings":[]}}', {
+          contentType: JSON_RESULTS,
+        })(request);
+      },
+      Effect.map(selectAll, () => expect(seen).toEqual(['Bearer secret'])),
+      { headers: { authorization: Redacted.make('Bearer secret') } },
+    );
+  });
+
   it.effect('maps transport failures', () =>
     withMock(
       (request) =>

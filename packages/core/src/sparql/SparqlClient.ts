@@ -18,6 +18,8 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import * as R from 'effect/Record';
+import * as Redacted from 'effect/Redacted';
 import type * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
@@ -54,6 +56,17 @@ import * as Result from 'effect/Result';
 export type Method = 'auto' | 'get' | 'post';
 
 /**
+ * Request headers by name, each a plain string or a `Redacted` one.
+ *
+ * @since 0.7.0
+ * @category models
+ */
+export type HeaderValues = Readonly<Record<string, string | Redacted.Redacted>>;
+
+const reveal = (headers: HeaderValues = {}): Readonly<Record<string, string>> =>
+  R.map(headers, (value) => (Redacted.isRedacted(value) ? Redacted.value(value) : value));
+
+/**
  * Client configuration.
  *
  * @since 0.1.0
@@ -66,8 +79,11 @@ export interface Config {
   readonly updateEndpoint?: string;
   /** The Graph Store Protocol endpoint URL (required for graph operations). */
   readonly graphStoreEndpoint?: string;
-  /** Headers sent with every request (e.g. `authorization`). */
-  readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * Headers sent with every request (e.g. `authorization`). Pass a credential
+   * as a `Redacted` value: it is unwrapped only when the request is sent.
+   */
+  readonly headers?: HeaderValues;
   /** How queries are sent (default `auto`). */
   readonly method?: Method;
   /** The longest URL sent with `GET` in `auto` mode (default 2048). */
@@ -132,8 +148,8 @@ export type GraphTarget = 'default' | Term.NamedNode;
  * @category models
  */
 export interface RequestOptions {
-  /** Extra headers. */
-  readonly headers?: Readonly<Record<string, string>>;
+  /** Extra headers; a `Redacted` value is unwrapped only when the request is sent. */
+  readonly headers?: HeaderValues;
   /** Overrides the configured timeout. */
   readonly timeout?: Duration.Input;
 }
@@ -422,8 +438,8 @@ export const make = (
       accept: ReadonlyArray<number> = [],
     ): Effect.Effect<HttpClientResponse.HttpClientResponse, ClientErrors.SparqlClientError> => {
       const withHeaders = HttpClientRequest.setHeaders(request, {
-        ...config.headers,
-        ...options?.headers,
+        ...reveal(config.headers),
+        ...reveal(options?.headers),
       });
       const timeout = options?.timeout ?? config.timeout;
       const attempt = http.execute(withHeaders).pipe(
