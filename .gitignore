@@ -58,3 +58,6 @@ vite.config.*.timestamp*
 packages/core/docs/api/
 packages/sparql-node/docs/api/
 packages/domain/docs/api/
+
+# Alchemy's local cache (alchemy.run.ts).
+.alchemy/

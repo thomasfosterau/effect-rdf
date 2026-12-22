@@ -1,5 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "supportEntry": ["alchemy.run.ts"],
   "entry": [
     "packages/*/src/*.ts",
     // Core's nested subpaths (each `./<subpath>/*` export). Listed one by one so each
