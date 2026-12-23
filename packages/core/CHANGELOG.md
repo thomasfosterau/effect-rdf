@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-rdf
 
+## 0.7.2
+
+### Patch Changes
+
+- [#303](https://github.com/thomasfosterau/effect-rdf/pull/303) [`cc7d1b5`](https://github.com/thomasfosterau/effect-rdf/commit/cc7d1b5cb625a0c6356cf2f7cae7f57afc7686af) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Accept `@thomasfosterau/effect-ext` 0.13 as a peer, so an application that also uses effect-domain 0.2 installs one copy.
+
 ## 0.7.1
 
 ### Patch Changes
