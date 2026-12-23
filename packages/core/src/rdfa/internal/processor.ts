@@ -104,10 +104,7 @@ const tokens = (value: string): ReadonlyArray<string> =>
 const lookupIgnoringCase = (
   map: Readonly<Record<string, string>>,
   key: string,
-): Option.Option<string> => {
-  const exact = map[key];
-  return exact === undefined ? Option.fromUndefinedOr(map[key.toLowerCase()]) : Option.some(exact);
-};
+): Option.Option<string> => Option.orElse(R.get(map, key), () => R.get(map, key.toLowerCase()));
 
 const RESOURCE_ATTRIBUTES = ['resource', 'href', 'src'] as const;
 

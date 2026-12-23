@@ -508,10 +508,21 @@ export const isWhitespace = (value: string): boolean => WHITESPACE.test(value);
 /**
  * Whether the prolog has a document type declaration. Only then is the
  * internal subset read (`dtd: "internal"`), which turns effect-xml's fast
- * scanner off; without one, the two modes read a document identically. The
- * alternatives start with different characters, so the match is linear.
+ * scanner off; without one, the two modes read a document identically.
+ *
+ * Each white space run, processing instruction and comment is matched on its
+ * own. Repeated inside one expression, a lazy match that fails later is
+ * retried at every end it could have, in exponential time.
  */
-const DOCTYPE_RE = /(?:[ \t\r\n]|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*<!DOCTYPE/y;
+const hasDoctype = (text: string): boolean => {
+  const last = Arr.last(Arr.fromIterable(text.matchAll(PROLOG_ITEM_RE)));
+  return text.startsWith(
+    '<!DOCTYPE',
+    Option.match(last, { onNone: () => 0, onSome: (m) => m.index + m[0].length }),
+  );
+};
+
+const PROLOG_ITEM_RE = /[ \t\r\n]+|<\?[\s\S]*?\?>|<!--[\s\S]*?-->/gy;
 
 /** @internal */
 export const normalizeInput = (input: string): string => {
@@ -563,10 +574,9 @@ const lineStartsOf = (text: string): Array<number> => {
 export const parseText = (input: string, onRootChild: RootChildHook = keepChild): Xml.Document => {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const builder = new Builder(text, onRootChild);
-  DOCTYPE_RE.lastIndex = 0;
   const exit = Effect.runSyncExit(
     Sax.forEach(text, (e) => builder.event(e), {
-      dtd: DOCTYPE_RE.test(text) ? 'internal' : 'ignore',
+      dtd: hasDoctype(text) ? 'internal' : 'ignore',
       limits: LIMITS,
     }),
   );

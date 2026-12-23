@@ -143,6 +143,9 @@ const indexOf = (root: Html.HtmlElement): Index => {
   return { ids, language, order, topLevel };
 };
 
+/** Surrogates without their pair, which `encodeURIComponent` throws on. */
+const LONE_SURROGATES = /\p{Surrogate}/gu;
+
 /** The item's property elements (Microdata, "associating names with items"), in tree order. */
 const propertiesOf = (index: Index, item: Html.HtmlElement): ReadonlyArray<Html.HtmlElement> => {
   const pending: Array<Html.HtmlElement> = [...item.elements];
@@ -202,7 +205,11 @@ class Converter {
     if (Iri.isAbsolute(name)) return Term.namedNode(name);
     return Term.namedNode(
       Option.match(vocabulary, {
-        onNone: () => Iri.resolve(`#${encodeURIComponent(name)}`, this.#base),
+        onNone: () =>
+          Iri.resolve(
+            `#${encodeURIComponent(name.replace(LONE_SURROGATES, '\uFFFD'))}`,
+            this.#base,
+          ),
         onSome: (v) => `${v}${name}`,
       }),
     );

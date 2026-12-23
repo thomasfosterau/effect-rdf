@@ -65,4 +65,15 @@ describe('Microdata.toJson', () => {
       expect(json.items).toEqual([{ properties: {} }]);
     }),
   );
+
+  it.effect('replaces a lone surrogate in a property name', () =>
+    Effect.gen(function* () {
+      const { dataset } = yield* Microdata.parse('<p itemscope><a itemprop="\ud800">x</a></p>', {
+        baseIri: 'https://example.org/',
+      });
+      expect([...dataset].map((q) => q.predicate.value)).toContain(
+        'https://example.org/#%EF%BF%BD',
+      );
+    }),
+  );
 });

@@ -411,6 +411,10 @@ interface PrefixTable {
   [prefix: string]: string;
 }
 
+/** A table without `Object.prototype`, whose members would pass for declared prefixes. */
+const prefixTable = (initial: Readonly<Record<string, string>>): PrefixTable =>
+  Object.assign(Object.create(null), initial);
+
 /** The base IRI and prefixes after resolving the tokens. */
 export interface Resolved {
   readonly base: Option.Option<string>;
@@ -428,7 +432,7 @@ export const resolve = (
   baseIri: Option.Option<string>,
   initialPrefixes: Readonly<Record<string, string>>,
 ): Resolved => {
-  const state: ResolveState = { base: baseIri, prefixes: { ...initialPrefixes } };
+  const state: ResolveState = { base: baseIri, prefixes: prefixTable(initialPrefixes) };
   let i = 0;
   for (;;) {
     const t = tokens[i];
