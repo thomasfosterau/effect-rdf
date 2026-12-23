@@ -1,5 +1,16 @@
 # @thomasfosterau/effect-rdf
 
+## 0.7.1
+
+### Patch Changes
+
+- [#300](https://github.com/thomasfosterau/effect-rdf/pull/300) [`5880f36`](https://github.com/thomasfosterau/effect-rdf/commit/5880f36ee4c23d3565b2b4cf4032a5c097a32f22) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Fix four parser bugs found by fuzzing:
+  
+  - RDF/XML and XMP documents with many comments or processing instructions before a broken root element take linear time. A few hundred bytes could take minutes.
+  - SPARQL reports a prefix named like an `Object.prototype` member (`toString:`, `constructor:`) as undefined unless the query declares it.
+  - RDFa leaves a name with such an undeclared prefix (`constructor:a`) as an absolute IRI.
+  - Microdata replaces a lone surrogate in a property name with U+FFFD instead of dying.
+
 ## 0.7.0
 
 ### Minor Changes

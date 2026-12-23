@@ -1,5 +1,12 @@
 # @thomasfosterau/effect-sparql-node
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [[`5880f36`](https://github.com/thomasfosterau/effect-rdf/commit/5880f36ee4c23d3565b2b4cf4032a5c097a32f22)]:
+  - @thomasfosterau/effect-rdf@0.7.1
+
 ## 0.7.0
 
 ### Minor Changes
