@@ -941,15 +941,18 @@ class Builder {
     return node;
   }
 
+  /** Where the search for a free `name_1`, `name_2`, … last ended, by name. */
+  private readonly suffixes = new Map<string, number>();
+
   private variableFor(quantified: string): Term.Variable {
     const local = /[^#/:]*$/.exec(quantified)?.[0] ?? '';
     const base = /^[A-Za-z_][A-Za-z0-9_]*$/.test(local) ? local : 'v';
     let name = base;
     if (this.variables.has(base)) {
-      for (let i = 0; ; i++) {
-        name = `${base}_${i + 1}`;
-        if (!this.variables.has(name)) break;
-      }
+      let i = this.suffixes.get(base) ?? 1;
+      while (this.variables.has(`${base}_${i}`)) i++;
+      this.suffixes.set(base, i);
+      name = `${base}_${i}`;
     }
     const node = new Term.Variable(name);
     this.variables.set(name, node);

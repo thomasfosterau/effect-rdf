@@ -20,6 +20,7 @@ import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import { quote, unescapeCode, unescapeRegexp } from './lexer.ts';
+import * as PrefixedNames from '../../internal/prefixedNames.ts';
 import * as TurtleGrammar from '../../turtle/Grammar.ts';
 import * as Tokens from './tokens.ts';
 
@@ -228,7 +229,9 @@ const punctuation = (...ps: ReadonlyArray<string>): Parser.Parser<Partial> =>
     Parser.map((text): Partial => ({ type: 'PUNCT', text })),
   );
 
-const prefixedOrWord = Parser.alt(pname('PNAME'), word);
+const names = PrefixedNames.make();
+
+const prefixedOrWord = Parser.alt(names.search(pname('PNAME')), word);
 
 const numericOr = (p: string) => Parser.alt(numeric, punctuation(p));
 
@@ -267,18 +270,35 @@ const token: Parser.Parser<Partial> = Parser.dispatch(
   prefixedOrWord,
 );
 
+/**
+ * No block comment that starts from this offset is closed. Text such as `/*` is also the start
+ * of a regular expression, so the lexer may go on past an unclosed one, and meet many.
+ */
+let unclosed = Number.POSITIVE_INFINITY;
+
+const isClosed: Parser.Parser<void> = Parser.make<void>((state) => {
+  // SAFETY: the lexer runs on string input, never bytes.
+  if (state.pos < unclosed && state.input.includes('*/', state.pos + 2)) return undefined;
+  unclosed = Math.min(unclosed, state.pos);
+  return state.backtrack('Token', ['a closed comment']);
+});
+
+const skip = Tokens.skipWith(
+  Parser.preceded(Parser.peek(Token.literal('/*')), Parser.preceded(isClosed, Tokens.blockComment)),
+);
+
 const lexer = Compiler.jit(
   Parser.seq(
     Parser.repeat(
       Parser.preceded(
-        Tokens.skip,
+        skip,
         // A malformed token ends the token stream (see `tokenize`).
         Parser.withSpan(Parser.backtrack(token)).pipe(
           Parser.map(([t, { start, end }]) => make(t, start, end)),
         ),
       ),
     ),
-    Parser.preceded(Tokens.skip, Parser.location),
+    Parser.preceded(skip, Parser.location),
   ),
 );
 
@@ -299,6 +319,8 @@ const describe = (input: string, offset: number): string => {
  * the parser reports it if it gets that far, as a lazy lexer would.
  */
 export const tokenize = (input: string): Array<Tok> => {
+  names.restart();
+  unclosed = Number.POSITIVE_INFINITY;
   // The lexer always succeeds: it stops where no token can be read.
   const peeked = Parser.parsePeek(lexer, input);
   if (Result.isFailure(peeked)) throw peeked.failure;
@@ -318,7 +340,7 @@ export interface Resolved {
 /** Resolves token `i` (`t`); returns how many of the tokens after it the step consumed. */
 type Step = (t: Tok, i: number) => number;
 
-const skip: Step = () => 0;
+const leave: Step = () => 0;
 
 /**
  * Resolves the IRIs of `tokens` in place, in document order: IRI references
@@ -376,7 +398,7 @@ export const resolve = (
     Match.when('IRIREF', () => resolveIri),
     Match.when(Match.is('PNAME', 'ATPNAME'), () => expandName),
     Match.when('KEYWORD', () => directive),
-    Match.orElse(() => skip),
+    Match.orElse(() => leave),
   );
   const steps: { [K in TokenType]?: Step } = {};
   // The accumulator counts the tokens after a directive that its step consumed.
