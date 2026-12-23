@@ -16,6 +16,7 @@ import * as Compiler from '@thomasfosterau/effect-parse/Compiler';
 import * as Parser from '@thomasfosterau/effect-parse/Parser';
 import * as Token from '@thomasfosterau/effect-parse/Token';
 import * as Iri from '../../Iri.ts';
+import * as PrefixedNames from '../../internal/prefixedNames.ts';
 import * as TurtleGrammar from '../../turtle/Grammar.ts';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
@@ -326,6 +327,8 @@ const pname: Parser.Parser<Partial> = TurtleGrammar.prefixedName.pipe(
   Parser.map(({ prefix, local }): Partial => ({ type: 'PNAME', value: local, extra: prefix })),
 );
 
+const names = PrefixedNames.make();
+
 const word: Parser.Parser<Partial> = Parser.taken(
   Parser.seq(Token.oneOf(TurtleGrammar.alpha), Token.takeWhile([TurtleGrammar.alphanumeric, '_'])),
 ).pipe(Parser.map((value): Partial => ({ type: 'WORD', value })));
@@ -371,7 +374,7 @@ const token: Parser.Parser<Partial> = Parser.alt(
   ),
   Parser.preceded(Parser.peek(Token.literal('@')), langTag),
   Parser.preceded(Parser.peek(Token.literal('_:')), blankNode),
-  pname,
+  names.search(pname),
   word,
   punctuation,
   unexpected,
@@ -391,6 +394,7 @@ const lexer = Compiler.jit(
 
 /** Splits a query or update into tokens (ending at the first `ERROR` token, if any). */
 export const tokenize = (input: string): Array<Tok> => {
+  names.restart();
   // The lexer is total (where no token can be read it emits an ERROR token),
   // so the failure branch is unreachable; it still ends in an ERROR token.
   const tokens = Result.match(Parser.parsePeek(lexer, input), {

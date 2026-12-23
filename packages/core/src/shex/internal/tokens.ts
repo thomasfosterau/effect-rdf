@@ -12,7 +12,8 @@ import * as TurtleGrammar from '../../turtle/Grammar.ts';
 /** The characters of ECMAScript's `\s`. */
 const whitespace: Token.StringTokenSet = [' \t\n\v\f\r      　﻿', Token.range(' ', ' ')];
 
-const blockComment = Parser.seq(
+/** A `/* … *\/` comment. */
+export const blockComment = Parser.seq(
   Token.literal('/*'),
   Parser.repeat(
     Parser.alt(Token.takeTill('*', { min: 1 }), Parser.seq(Token.literal('*'), Token.noneOf('/'))),
@@ -20,14 +21,18 @@ const blockComment = Parser.seq(
   Token.literal('*/'),
 );
 
-/** Whitespace, `#` line comments and block comments (possibly none). */
-export const skip: Parser.Parser<void> = Parser.asVoid(
-  Parser.repeat(
-    Parser.alt(Token.takeWhile(whitespace, { min: 1 }), TurtleGrammar.comment, blockComment).pipe(
-      Parser.expected('whitespace or a comment'),
+/** Whitespace, `#` line comments and block comments read by `block` (possibly none). */
+export const skipWith = (block: Parser.Parser<unknown>): Parser.Parser<void> =>
+  Parser.asVoid(
+    Parser.repeat(
+      Parser.alt(Token.takeWhile(whitespace, { min: 1 }), TurtleGrammar.comment, block).pipe(
+        Parser.expected('whitespace or a comment'),
+      ),
     ),
-  ),
-);
+  );
+
+/** Whitespace, `#` line comments and block comments (possibly none). */
+export const skip: Parser.Parser<void> = skipWith(blockComment);
 
 /** A token preceded by optional whitespace and comments. */
 export const lexeme = <A, E, R>(self: Parser.Parser<A, E, R>): Parser.Parser<A, E, R> =>
