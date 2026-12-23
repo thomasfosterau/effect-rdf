@@ -11,6 +11,7 @@ import * as Iterable from 'effect/Iterable';
 import * as Effect from 'effect/Effect';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
+import * as R from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Compiler from '@thomasfosterau/effect-parse/Compiler';
 import * as Parser from '@thomasfosterau/effect-parse/Parser';
@@ -148,8 +149,8 @@ const iri = (
         Parser.seq(Parser.service(Options), TurtleGrammar.prefixedName).pipe(
           Parser.tryMap(([options, { prefix, local }]) => {
             const ns = Option.orElse(
-              Option.flatMap(prefixes(options), (p) => Option.fromUndefinedOr(p[prefix])),
-              () => Option.fromUndefinedOr(options.prefixes?.[prefix]),
+              Option.flatMap(prefixes(options), (p) => R.get(p, prefix)),
+              () => R.get(options.prefixes ?? {}, prefix),
             );
             return Option.match(ns, {
               onNone: () => Result.fail(`unknown prefix "${prefix}:"`),

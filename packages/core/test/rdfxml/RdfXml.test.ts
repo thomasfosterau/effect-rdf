@@ -511,6 +511,16 @@ describe('RdfXml.serialize', () => {
   });
 });
 
+describe('RdfXml.parse on a long prolog', () => {
+  // The document fails after its prolog, which must not be matched again at every split.
+  it('takes linear time', () => {
+    const ratio = growth((n) => {
+      Effect.runSyncExit(RdfXml.parse(`${'<?x y?><!-- z -->'.repeat(n)}<`));
+    }, 500);
+    expect(ratio).toBeLessThan(LINEAR);
+  });
+});
+
 describe('RdfXml.codec', () => {
   it.effect('exposes a Schema transforming documents and datasets', () =>
     Effect.gen(function* () {
