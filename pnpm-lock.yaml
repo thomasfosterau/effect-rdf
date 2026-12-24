@@ -257,6 +257,10 @@ catalogs:
     vite-plus:
       specifier: 1.8.0
       version: 1.8.0
+  domain:
+    '@effect/platform-node':
+      specifier: ^4.1.5
+      version: 4.1.5
 
 overrides:
   '@thomasfosterau/alchemy-github>@distilled.cloud/github': 1.0.0-rc.20
@@ -368,7 +372,7 @@ importers:
   packages/domain:
     dependencies:
       '@effect/platform-node':
-        specifier: 'catalog:'
+        specifier: catalog:domain
         version: 4.1.5(effect@4.2.1)(redis@6.3.0)
       '@thomasfosterau/effect-rdf':
         specifier: workspace:*

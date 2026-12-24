@@ -3,7 +3,7 @@
 The RDF encoding of [effect-domain](https://github.com/thomasfosterau/effect-domain) ontologies, and a command that scaffolds effect-domain types from a published ontology. effect-rdf itself never depends on effect-domain; this adapter does.
 
 > [!CAUTION]
-> Experimental, pre-1.0 and not yet published.
+> Experimental and pre-1.0.
 
 ## Install
 
