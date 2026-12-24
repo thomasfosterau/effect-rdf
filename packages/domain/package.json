@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/package",
   "name": "@thomasfosterau/effect-rdf-domain",
-  "version": "0.0.0",
+  "version": "0.7.4",
   "description": "The RDF encoding of @thomasfosterau/effect-domain ontologies: instances to and from RDF with their correspondences as rdf:type, and a CLI that scaffolds Type.make code from a Turtle or OWL ontology",
   "keywords": [
     "ddd",
