@@ -1,719 +1,653 @@
 {
-  "kind": "health",
-  "finding_counts": {
-    "packages/core/src/Dataset.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/Iri.ts": {
-      "complexity_moderate": {
-        "count": 3
-      }
-    },
-    "packages/core/src/Isomorphism.ts": {
-      "complexity_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/Rdfs.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/Xsd.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 2
-      }
-    },
-    "packages/core/src/jsonld/DocumentLoader.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/jsonld/JsonLd.ts": {
-      "complexity_high": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 3
-      },
-      "crap_high": {
-        "count": 2
-      }
-    },
-    "packages/core/src/jsonld/internal/compact.ts": {
-      "complexity_critical": {
-        "count": 3
-      },
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 3
-      },
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/jsonld/internal/context.ts": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 2
-      }
-    },
-    "packages/core/src/jsonld/internal/expand.ts": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 2
-      },
-      "crap_critical": {
-        "count": 2
-      }
-    },
-    "packages/core/src/jsonld/internal/flatten.ts": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/jsonld/internal/frame.ts": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 3
-      },
-      "crap_critical": {
-        "count": 2
-      }
-    },
-    "packages/core/src/jsonld/internal/iri.ts": {
-      "complexity_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/jsonld/internal/rdf.ts": {
-      "complexity_critical": {
-        "count": 3
-      },
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 2
-      }
-    },
-    "packages/core/src/jsonld/internal/util.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/test/jsonld/conformance.test.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/test/jsonld/support.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/n3/Isomorphism.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 2
-      }
-    },
-    "packages/core/src/n3/Mapping.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/n3/Model.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/n3/Reasoner.ts": {
-      "complexity_high": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/n3/internal/builtins.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 4
-      }
-    },
-    "packages/core/src/n3/internal/parser.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/n3/internal/writer.ts": {
-      "complexity_moderate": {
-        "count": 2
-      }
-    },
-    "packages/core/test/n3/conformance.test.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/ntriples/Lexical.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/ntriples/internal/lineParser.ts": {
-      "complexity_moderate": {
-        "count": 3
-      }
-    },
-    "packages/core/test/ntriples/conformance.test.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/rdfjson/RdfJson.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/rdfxml/RdfXml.ts": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "complexity_high": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 3
-      },
-      "crap_critical": {
-        "count": 2
-      }
-    },
-    "packages/core/src/rdfxml/Xml.ts": {
-      "complexity_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/rdfxml/internal/parser.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/test/rdfxml/support.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 3
-      },
-      "crap_critical": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 2
-      }
-    },
-    "packages/core/src/sparql/shacl/Query.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 2
-      },
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shacl/Path.ts": {
-      "complexity_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shacl/Shapes.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shacl/ValidationReport.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shacl/Validator.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 2
-      },
-      "crap_critical": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 2
-      }
-    },
-    "packages/core/src/shacl/internal/compare.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shacl/internal/regex.ts": {
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shex/SemAct.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shex/ShExC.ts": {
-      "complexity_moderate": {
-        "count": 3
-      }
-    },
-    "packages/core/src/shex/ShExR.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shex/Structure.ts": {
-      "complexity_high": {
-        "count": 2
-      }
-    },
-    "packages/core/src/shex/internal/engine.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 2
-      }
-    },
-    "packages/core/src/shex/internal/nodeConstraint.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shex/internal/shexcLexer.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shex/internal/shexcParser.ts": {
-      "complexity_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/shex/internal/xpathRegex.ts": {
-      "complexity_high": {
-        "count": 2
-      },
-      "crap_high": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/test/shex/Printer.test.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/test/shex/utils/canonical.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/ResultsStream.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/test/sparql/HttpEvalConformance.test.ts": {
-      "crap_moderate": {
-        "count": 2
-      }
-    },
-    "packages/sparql-node/src/Cli.ts": {
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/GraphStore.ts": {
-      "complexity_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/Protocol.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/ServiceDescription.ts": {
-      "complexity_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/SparqlServer.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/sparql-node/test/ProtocolConformance.test.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/sql/SqlStore.ts": {
-      "complexity_high": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/sql/Translation.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 5
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/sql/internal/encoding.ts": {
-      "complexity_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/test/sparql/sql/Differential.test.ts": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 2
-      }
-    },
-    "packages/core/test/sparql/sql/support/conformance.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/Algebra.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 2
-      }
-    },
-    "packages/core/src/sparql/Ast.ts": {
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 2
-      }
-    },
-    "packages/core/src/sparql/Expression.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/Functions.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/Generator.ts": {
-      "complexity_moderate": {
-        "count": 2
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/Results.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/TermSchema.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/Translate.ts": {
-      "complexity_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/internal/evaluator.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 3
-      }
-    },
-    "packages/core/src/sparql/internal/lexer.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/sparql/internal/parser.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 3
-      }
-    },
-    "packages/core/src/sparql/internal/values.ts": {
-      "complexity_high": {
-        "count": 3
-      },
-      "complexity_moderate": {
-        "count": 3
-      },
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/test/sparql/EvalConformance.test.ts": {
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/test/sparql/support/manifest.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "packages/core/src/turtle/internal/parser.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 2
-      }
-    },
-    "packages/core/src/turtle/internal/streamWriter.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "packages/core/src/turtle/internal/writer.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 2
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    }
-  },
-  "runtime_coverage_findings": [],
-  "target_keys": [
-    "packages/core/src/shex/ShExC.ts:high impact",
-    "packages/core/src/sparql/Translate.ts:high impact",
-    "packages/core/src/jsonld/internal/util.ts:high impact",
-    "packages/core/src/shex/internal/lexer.ts:hidden coupling",
-    "packages/core/src/sparql/Expression.ts:complexity",
-    "packages/core/src/shex/internal/nodeConstraint.ts:complexity",
-    "packages/core/src/sparql/internal/evaluator.ts:complexity",
-    "packages/core/src/sparql/Generator.ts:high impact",
-    "packages/core/src/jsonld/JsonLd.ts:high impact",
-    "packages/core/src/sparql/Functions.ts:high impact",
-    "packages/core/src/shex/ShapeMap.ts:hidden coupling",
-    "packages/core/test/sparql/support/manifest.ts:high impact",
-    "packages/core/src/Isomorphism.ts:complexity",
-    "packages/core/src/sparql/internal/values.ts:high impact",
-    "packages/core/src/n3/Mapping.ts:complexity",
-    "packages/core/src/sparql/sql/SqlStore.ts:complexity",
-    "packages/core/src/shacl/internal/compare.ts:complexity",
-    "packages/core/src/sparql/GraphStore.ts:complexity",
-    "packages/core/src/shex/internal/engine.ts:complexity",
-    "packages/core/src/turtle/internal/writer.ts:complexity",
-    "packages/core/src/sparql/Bindings.ts:hidden coupling",
-    "packages/core/src/rdfxml/RdfXml.ts:high impact",
-    "packages/core/src/jsonld/internal/expand.ts:complexity",
-    "packages/core/src/ntriples/Lexical.ts:high impact",
-    "packages/core/src/shacl/Path.ts:complexity",
-    "packages/core/src/shacl/Validator.ts:complexity",
-    "packages/core/src/sparql/sql/Translation.ts:complexity",
-    "packages/core/src/shex/ShExR.ts:complexity",
-    "packages/core/test/sparql/HttpEvalConformance.test.ts:untested risk",
-    "packages/core/src/shex/internal/xpathRegex.ts:complexity",
-    "packages/core/src/jsonld/internal/context.ts:high impact",
-    "packages/core/src/jsonld/internal/rdf.ts:complexity",
-    "packages/core/test/jsonld/support.ts:complexity",
-    "packages/core/src/shex/Structure.ts:high impact",
-    "packages/core/src/n3/Isomorphism.ts:complexity",
-    "packages/sparql-node/test/ProtocolConformance.test.ts:complexity",
-    "packages/core/src/jsonld/internal/frame.ts:complexity",
-    "packages/core/src/n3/internal/builtins.ts:complexity",
-    "packages/core/src/rdfxml/Xml.ts:complexity",
-    "packages/core/src/jsonld/internal/flatten.ts:high impact",
-    "packages/core/test/rdfxml/support.ts:complexity",
-    "packages/core/src/sparql/ResultsStream.ts:complexity",
-    "packages/core/src/Xsd.ts:complexity",
-    "packages/core/src/sparql/sql/internal/encoding.ts:complexity",
-    "packages/core/src/shacl/Shapes.ts:complexity",
-    "packages/core/src/turtle/internal/parser.ts:complexity",
-    "packages/core/src/Rdfs.ts:complexity",
-    "packages/core/src/jsonld/internal/compact.ts:complexity",
-    "packages/core/src/rdfjson/RdfJson.ts:complexity",
-    "packages/core/src/sparql/internal/lexer.ts:complexity",
-    "packages/core/src/rdfxml/internal/parser.ts:complexity"
-  ]
+  "version": 4,
+  "health": {
+    "settings": {
+      "mode": "identity",
+      "production": false,
+      "type_aware": false,
+      "thresholds": {
+        "max_cyclomatic": 20,
+        "max_cognitive": 15,
+        "max_crap": 30.0,
+        "max_file_lines": 0,
+        "max_unit_size": 60,
+        "cyclomatic_policy": "standard",
+        "threshold_overrides": [],
+        "ignore": [],
+        "crap_coverage": "estimate",
+        "inline_threshold_overrides": true
+      }
+    },
+    "identity_finding_counts": {
+      "packages/core/src/Iri.ts\u0000removeDotSegments": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/Isomorphism.ts\u0000bijection": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/Rdfs.ts\u0000<arrow>": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/Xsd.ts\u0000<arrow>": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/JsonLd.ts\u0000expandSync": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/JsonLd.ts\u0000frameSync": {
+        "complexity_high": {
+          "count": 1
+        },
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/compact.ts\u0000compactElement": {
+        "complexity_high": {
+          "count": 1
+        },
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/compact.ts\u0000compactValue": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/compact.ts\u0000indexPropertyEntry": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/compact.ts\u0000typeMapEntry": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/context.ts\u0000expandIri": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/expand.ts\u0000<arrow>": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "complexity_high": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        },
+        "crap_high": {
+          "count": 1
+        },
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/expand.ts\u0000Match.when(\"@reverse\")": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/flatten.ts\u0000generateNodeMap": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/frame.ts\u0000<arrow>": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "complexity_high": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        },
+        "crap_high": {
+          "count": 1
+        },
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/jsonld/internal/rdf.ts\u0000<arrow>": {
+        "complexity_moderate": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "packages/core/src/n3/Reasoner.ts\u0000go": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/n3/internal/builtins.ts\u0000toNum": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/n3/internal/parser.ts\u0000isPnCharsBase": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/n3/internal/writer.ts\u0000literal": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/ntriples/Lexical.ts\u0000isPnCharsBase": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/ntriples/internal/lineParser.ts\u0000iri": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/ntriples/internal/lineParser.ts\u0000string": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/rdfxml/RdfXml.ts\u0000propertyElt": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/shacl/internal/compare.ts\u0000compareNum": {
+        "complexity_high": {
+          "count": 1
+        },
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/shacl/internal/compare.ts\u0000compareValues": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "packages/core/src/shex/ShExR.ts\u0000tripleExpr": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/Expression.ts\u0000operation": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/Generator.ts\u0000literal": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/Results.ts\u0000termToTsv": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/ResultsStream.ts\u0000token": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/internal/evaluator.ts\u0000evaluateGeneric": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/internal/lexer.ts\u0000step": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/internal/values.ts\u0000arithmeticAt": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/internal/values.ts\u0000compareLiteralOrder": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/internal/values.ts\u0000compareLiterals": {
+        "complexity_moderate": {
+          "count": 1
+        },
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/sparql/internal/values.ts\u0000compareNum": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/turtle/internal/parser.ts\u0000<arrow>": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/turtle/internal/writer.ts\u0000compareTerms": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/src/turtle/internal/writer.ts\u0000encodeLocalChars": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "packages/core/src/turtle/internal/writer.ts\u0000object": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/test/jsonld/conformance.test.ts\u0000<arrow>": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/test/jsonld/support.ts\u0000<arrow>": {
+        "crap_moderate": {
+          "count": 2
+        }
+      },
+      "packages/core/test/n3/conformance.test.ts\u0000run": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/test/rdfxml/support.ts\u0000statements": {
+        "complexity_moderate": {
+          "count": 1
+        },
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "packages/core/test/rdfxml/support.ts\u0000term": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "packages/sparql-node/test/ProtocolConformance.test.ts\u0000<anonymous>": {
+        "complexity_high": {
+          "count": 1
+        },
+        "crap_high": {
+          "count": 1
+        }
+      }
+    },
+    "anchors": {
+      "packages/core/src/Iri.ts\u0000removeDotSegments": {
+        "cyclomatic": 14,
+        "cognitive": 21,
+        "lines": 27,
+        "crap": 14,
+        "coverage": 96.29629629629629
+      },
+      "packages/core/src/Isomorphism.ts\u0000bijection": {
+        "cyclomatic": 18,
+        "cognitive": 28,
+        "lines": 82,
+        "crap": 18.1,
+        "coverage": 93.22033898305084
+      },
+      "packages/core/src/Rdfs.ts\u0000<arrow>": {
+        "cyclomatic": 13,
+        "cognitive": 24,
+        "lines": 49,
+        "crap": 26.3,
+        "coverage": 57.14285714285714
+      },
+      "packages/core/src/Xsd.ts\u0000<arrow>": {
+        "cyclomatic": 9,
+        "cognitive": 8,
+        "lines": 22,
+        "crap": 90,
+        "coverage": 0
+      },
+      "packages/core/src/jsonld/JsonLd.ts\u0000expandSync": {
+        "cyclomatic": 17,
+        "cognitive": 13,
+        "lines": 36,
+        "crap": 34,
+        "coverage": 61.111111111111114
+      },
+      "packages/core/src/jsonld/JsonLd.ts\u0000frameSync": {
+        "cyclomatic": 36,
+        "cognitive": 26,
+        "lines": 57,
+        "crap": 38.8,
+        "coverage": 87.09677419354838
+      },
+      "packages/core/src/jsonld/internal/compact.ts\u0000compactElement": {
+        "cyclomatic": 29,
+        "cognitive": 25,
+        "lines": 84,
+        "crap": 34.1,
+        "coverage": 81.81818181818183
+      },
+      "packages/core/src/jsonld/internal/compact.ts\u0000compactValue": {
+        "cyclomatic": 24,
+        "cognitive": 37,
+        "lines": 59,
+        "crap": 27,
+        "coverage": 82.75862068965517
+      },
+      "packages/core/src/jsonld/internal/compact.ts\u0000indexPropertyEntry": {
+        "cyclomatic": 9,
+        "cognitive": 9,
+        "lines": 18,
+        "crap": 90,
+        "coverage": 0
+      },
+      "packages/core/src/jsonld/internal/compact.ts\u0000typeMapEntry": {
+        "cyclomatic": 9,
+        "cognitive": 6,
+        "lines": 36,
+        "crap": 90,
+        "coverage": 0
+      },
+      "packages/core/src/jsonld/internal/context.ts\u0000expandIri": {
+        "cyclomatic": 22,
+        "cognitive": 27,
+        "lines": 47,
+        "crap": 24.9,
+        "coverage": 81.81818181818183
+      },
+      "packages/core/src/jsonld/internal/expand.ts\u0000<arrow>": {
+        "cyclomatic": 35,
+        "cognitive": 39,
+        "lines": 161,
+        "crap": 342,
+        "coverage": 0
+      },
+      "packages/core/src/jsonld/internal/expand.ts\u0000Match.when(\"@reverse\")": {
+        "cyclomatic": 5,
+        "cognitive": 6,
+        "lines": 27,
+        "crap": 30,
+        "coverage": 0
+      },
+      "packages/core/src/jsonld/internal/flatten.ts\u0000generateNodeMap": {
+        "cyclomatic": 21,
+        "cognitive": 28,
+        "lines": 118,
+        "crap": 21.6,
+        "coverage": 89.13043478260869
+      },
+      "packages/core/src/jsonld/internal/frame.ts\u0000<arrow>": {
+        "cyclomatic": 30,
+        "cognitive": 50,
+        "lines": 150,
+        "crap": 304,
+        "coverage": 0
+      },
+      "packages/core/src/jsonld/internal/rdf.ts\u0000<arrow>": {
+        "cyclomatic": 20,
+        "cognitive": 20,
+        "lines": 39,
+        "crap": 110,
+        "coverage": 0
+      },
+      "packages/core/src/n3/Reasoner.ts\u0000go": {
+        "cyclomatic": 16,
+        "cognitive": 19,
+        "lines": 54,
+        "crap": 24.4,
+        "coverage": 68
+      },
+      "packages/core/src/n3/internal/builtins.ts\u0000toNum": {
+        "cyclomatic": 16,
+        "cognitive": 17,
+        "lines": 22,
+        "crap": 25.5,
+        "coverage": 66.66666666666666
+      },
+      "packages/core/src/n3/internal/parser.ts\u0000isPnCharsBase": {
+        "cyclomatic": 28,
+        "cognitive": 27,
+        "lines": 15,
+        "crap": 28,
+        "coverage": 100
+      },
+      "packages/core/src/n3/internal/writer.ts\u0000literal": {
+        "cyclomatic": 14,
+        "cognitive": 18,
+        "lines": 17,
+        "crap": 17.1,
+        "coverage": 75
+      },
+      "packages/core/src/ntriples/Lexical.ts\u0000isPnCharsBase": {
+        "cyclomatic": 28,
+        "cognitive": 27,
+        "lines": 15,
+        "crap": 28,
+        "coverage": 100
+      },
+      "packages/core/src/ntriples/internal/lineParser.ts\u0000iri": {
+        "cyclomatic": 13,
+        "cognitive": 21,
+        "lines": 41,
+        "crap": 13,
+        "coverage": 94.28571428571428
+      },
+      "packages/core/src/ntriples/internal/lineParser.ts\u0000string": {
+        "cyclomatic": 11,
+        "cognitive": 20,
+        "lines": 41,
+        "crap": 11.1,
+        "coverage": 91.66666666666666
+      },
+      "packages/core/src/rdfxml/RdfXml.ts\u0000propertyElt": {
+        "cyclomatic": 17,
+        "cognitive": 19,
+        "lines": 138,
+        "crap": 17.1,
+        "coverage": 92.6829268292683
+      },
+      "packages/core/src/shacl/internal/compare.ts\u0000compareNum": {
+        "cyclomatic": 12,
+        "cognitive": 18,
+        "lines": 11,
+        "crap": 54.7,
+        "coverage": 33.33333333333333
+      },
+      "packages/core/src/shacl/internal/compare.ts\u0000compareValues": {
+        "cyclomatic": 15,
+        "cognitive": 22,
+        "lines": 14,
+        "crap": 240,
+        "coverage": 0
+      },
+      "packages/core/src/shex/ShExR.ts\u0000tripleExpr": {
+        "cyclomatic": 16,
+        "cognitive": 21,
+        "lines": 35,
+        "crap": 21.4,
+        "coverage": 72.41379310344827
+      },
+      "packages/core/src/sparql/Expression.ts\u0000operation": {
+        "cyclomatic": 24,
+        "cognitive": 21,
+        "lines": 35,
+        "crap": 24.6,
+        "coverage": 90
+      },
+      "packages/core/src/sparql/Generator.ts\u0000literal": {
+        "cyclomatic": 15,
+        "cognitive": 19,
+        "lines": 22,
+        "crap": 15,
+        "coverage": 100
+      },
+      "packages/core/src/sparql/Results.ts\u0000termToTsv": {
+        "cyclomatic": 14,
+        "cognitive": 17,
+        "lines": 16,
+        "crap": 14,
+        "coverage": 100
+      },
+      "packages/core/src/sparql/ResultsStream.ts\u0000token": {
+        "cyclomatic": 24,
+        "cognitive": 35,
+        "lines": 58,
+        "crap": 24.4,
+        "coverage": 90.9090909090909
+      },
+      "packages/core/src/sparql/internal/evaluator.ts\u0000evaluateGeneric": {
+        "cyclomatic": 18,
+        "cognitive": 18,
+        "lines": 29,
+        "crap": 18,
+        "coverage": 100
+      },
+      "packages/core/src/sparql/internal/lexer.ts\u0000step": {
+        "cyclomatic": 15,
+        "cognitive": 26,
+        "lines": 45,
+        "crap": 19.7,
+        "coverage": 72.5
+      },
+      "packages/core/src/sparql/internal/values.ts\u0000arithmeticAt": {
+        "cyclomatic": 15,
+        "cognitive": 26,
+        "lines": 29,
+        "crap": 16.5,
+        "coverage": 81.25
+      },
+      "packages/core/src/sparql/internal/values.ts\u0000compareLiteralOrder": {
+        "cyclomatic": 13,
+        "cognitive": 18,
+        "lines": 22,
+        "crap": 13,
+        "coverage": 95.23809523809523
+      },
+      "packages/core/src/sparql/internal/values.ts\u0000compareLiterals": {
+        "cyclomatic": 19,
+        "cognitive": 18,
+        "lines": 35,
+        "crap": 31,
+        "coverage": 67.85714285714286
+      },
+      "packages/core/src/sparql/internal/values.ts\u0000compareNum": {
+        "cyclomatic": 12,
+        "cognitive": 21,
+        "lines": 17,
+        "crap": 12.1,
+        "coverage": 92.85714285714286
+      },
+      "packages/core/src/turtle/internal/parser.ts\u0000<arrow>": {
+        "cyclomatic": 13,
+        "cognitive": 17,
+        "lines": 19,
+        "crap": 13,
+        "coverage": 100
+      },
+      "packages/core/src/turtle/internal/writer.ts\u0000compareTerms": {
+        "cyclomatic": 13,
+        "cognitive": 16,
+        "lines": 11,
+        "crap": 13,
+        "coverage": 100
+      },
+      "packages/core/src/turtle/internal/writer.ts\u0000encodeLocalChars": {
+        "cyclomatic": 18,
+        "cognitive": 17,
+        "lines": 40,
+        "crap": 342,
+        "coverage": 0
+      },
+      "packages/core/src/turtle/internal/writer.ts\u0000object": {
+        "cyclomatic": 16,
+        "cognitive": 23,
+        "lines": 34,
+        "crap": 16,
+        "coverage": 94.73684210526315
+      },
+      "packages/core/test/jsonld/conformance.test.ts\u0000<arrow>": {
+        "cyclomatic": 11,
+        "cognitive": 8,
+        "lines": 20
+      },
+      "packages/core/test/jsonld/support.ts\u0000<arrow>": {
+        "cyclomatic": 10,
+        "cognitive": 9,
+        "lines": 22
+      },
+      "packages/core/test/n3/conformance.test.ts\u0000run": {
+        "cyclomatic": 10,
+        "cognitive": 15,
+        "lines": 26
+      },
+      "packages/core/test/rdfxml/support.ts\u0000statements": {
+        "cyclomatic": 13,
+        "cognitive": 17,
+        "lines": 18
+      },
+      "packages/core/test/rdfxml/support.ts\u0000term": {
+        "cyclomatic": 11,
+        "cognitive": 12,
+        "lines": 22
+      },
+      "packages/sparql-node/test/ProtocolConformance.test.ts\u0000<anonymous>": {
+        "cyclomatic": 17,
+        "cognitive": 20,
+        "lines": 55
+      }
+    },
+    "runtime_coverage_findings": [],
+    "target_keys": [
+      "packages/core/src/shex/ShExC.ts:high impact",
+      "packages/core/src/sparql/Generator.ts:high impact",
+      "packages/core/src/ntriples/Lexical.ts:high impact",
+      "packages/core/src/xmp/internal/accessors.ts:high impact",
+      "packages/core/src/sparql/Translate.ts:high impact",
+      "packages/core/src/jsonld/internal/rdf.ts:complexity",
+      "packages/core/src/csvw/internal/url.ts:high impact",
+      "packages/core/test/jsonld/support.ts:high impact",
+      "packages/core/src/sparql/Functions.ts:high impact",
+      "packages/core/src/sparql/internal/values.ts:high impact",
+      "packages/core/src/n3/Isomorphism.ts:complexity",
+      "packages/core/test/sparql/support/compare.ts:high impact",
+      "packages/core/src/shacl/internal/compare.ts:untested risk",
+      "packages/core/src/n3/internal/builtins.ts:untested risk",
+      "packages/core/src/jsonld/internal/flatten.ts:high impact",
+      "packages/core/src/shex/internal/nodeConstraint.ts:untested risk",
+      "packages/core/src/jsonld/internal/context.ts:high impact",
+      "packages/core/src/jsonld/internal/compact.ts:complexity",
+      "packages/core/src/sparql/ResultsStream.ts:complexity",
+      "packages/core/src/jsonld/internal/expand.ts:complexity",
+      "packages/core/src/jsonld/internal/frame.ts:complexity"
+    ]
+  }
 }
