@@ -559,7 +559,7 @@ export const createTermDefinition = (
     const type = value['@type'];
     if (!isString(type)) fail('invalid type mapping');
     const expandedType = expandIri(env, active, type, true, false, local, state);
-    if (Option.isNone(expandedType)) return fail('invalid type mapping', type);
+    if (Option.isNone(expandedType)) fail('invalid type mapping', type);
     const expanded = expandedType.value;
     if (expanded === '@json' || expanded === '@none') {
       if (env.processingMode === 'json-ld-1.0') fail('invalid type mapping');
@@ -603,7 +603,7 @@ export const createTermDefinition = (
         return;
       }
       const expandedId = expandIri(env, active, id, true, false, local, state);
-      if (Option.isNone(expandedId)) return fail('invalid IRI mapping', id);
+      if (Option.isNone(expandedId)) fail('invalid IRI mapping', id);
       const iri = expandedId.value;
       if (!isKeyword(iri) && !isAbsoluteIri(iri) && !isBlankNodeId(iri)) {
         fail('invalid IRI mapping', id);

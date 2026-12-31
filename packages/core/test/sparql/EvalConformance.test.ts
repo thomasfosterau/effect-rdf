@@ -75,8 +75,7 @@ const skipReason = (t: TestCase): Option.Option<string> => {
   );
 };
 
-const loadDataset = (t: TestCase, update: boolean): Dataset.Dataset => {
-  void update;
+const loadDataset = (t: TestCase): Dataset.Dataset => {
   return Dataset.fromIterable([
     ...t.data.flatMap((file) => parseFile(file)),
     ...t.graphData.flatMap((g) =>
@@ -154,7 +153,7 @@ const runQueryTest = (t: TestCase, optimize = true) =>
     const text = fs.readFileSync(queryFile(t), 'utf8');
     const baseIri = pathToFileURL(queryFile(t)).href;
     const query = yield* Parser.parseQuery(text, { baseIri });
-    const loaded = loadDataset(t, false);
+    const loaded = loadDataset(t);
     const initial = Dataset.addAll(loaded, datasetClauseQuads(query, loaded));
     const store = yield* Store.makeMemory(initial);
     const engine = Engine.make(store, { baseIri, optimize });
@@ -204,7 +203,7 @@ const runQueryTest = (t: TestCase, optimize = true) =>
 const updateEngine = (t: TestCase) =>
   Effect.gen(function* () {
     const baseIri = pathToFileURL(queryFile(t)).href;
-    const store = yield* Store.makeMemory(loadDataset(t, true));
+    const store = yield* Store.makeMemory(loadDataset(t));
     return { store, engine: Engine.make(store, { baseIri }) };
   });
 

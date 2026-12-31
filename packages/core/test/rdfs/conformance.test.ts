@@ -109,12 +109,12 @@ const entails = (graph: Dataset.Dataset, pattern: Dataset.Dataset): boolean => {
       onNone: () => true,
       onSome: (q) =>
         all.some((t) =>
-          Option.match(
+          Option.exists(
             bind(q.subject, t.subject, m).pipe(
               Option.flatMap((m1) => bind(q.predicate, t.predicate, m1)),
               Option.flatMap((m2) => bind(q.object, t.object, m2)),
             ),
-            { onNone: () => false, onSome: (m3) => search(i + 1, m3) },
+            (m3) => search(i + 1, m3),
           ),
         ),
     });

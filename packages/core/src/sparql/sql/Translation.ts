@@ -707,7 +707,7 @@ class Compiler {
         return { ...input, where: [...input.where, cond] };
       }),
       Match.tag('Union', (op) => this.union(this.op(op.left, g, unit), this.op(op.right, g, unit))),
-      Match.tag('Graph', (op) => this.graph(op, g, unit)),
+      Match.tag('Graph', (op) => this.graph(op, unit)),
       Match.tag('Extend', (op) => {
         const input = this.op(op.input, g, unit);
         if (MutableHashMap.has(input.cols, op.variable.value)) {
@@ -1028,7 +1028,7 @@ class Compiler {
     };
   }
 
-  graph(op: Algebra.Graph, g: GraphCtx, unit: Block): Block {
+  graph(op: Algebra.Graph, unit: Block): Block {
     const name = op.name;
     if (Term.isNamedNode(name)) {
       const id = this.idOf(name);
@@ -1068,7 +1068,6 @@ class Compiler {
       },
     });
     MutableHashMap.set(cols, name.value, gcol);
-    void g;
     return { items: input.items, where, cols };
   }
 

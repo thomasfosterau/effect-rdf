@@ -715,8 +715,8 @@ const jsonErrorOffset = (input: string): number => {
     else if (c === 'n') literal('null');
     else {
       const m = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(input.slice(i));
-      if (m === null || m[0] === '') return stop();
-      i += m[0].length;
+      if (m === null || m[0] === '') stop();
+      else i += m[0].length;
     }
   };
   // `stop` throws at the offending offset, which is `i`.

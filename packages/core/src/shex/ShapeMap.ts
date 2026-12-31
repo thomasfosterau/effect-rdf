@@ -354,7 +354,10 @@ export const resolve = (map: QueryShapeMap, dataset: Dataset.Dataset): FixedShap
     out.push({ node, shape });
   };
   map.forEach(({ node, shape }) => {
-    if (!Predicate.isTagged(node, 'TriplePattern')) return push(node, shape);
+    if (!Predicate.isTagged(node, 'TriplePattern')) {
+      push(node, shape);
+      return;
+    }
     const pattern: Dataset.Pattern =
       node.subject !== 'FOCUS' && node.subject !== '_'
         ? { predicate: node.predicate, subject: node.subject }

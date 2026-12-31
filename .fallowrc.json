@@ -50,19 +50,25 @@
     "fallow"
   ],
   "rules": {
-    "unused-files": "error",
-    "unused-exports": "error",
-    "unused-types": "error",
-    "unused-dependencies": "error",
-    "unused-dev-dependencies": "warn",
-    "unused-enum-members": "error",
-    "unused-class-members": "warn",
-    "unresolved-imports": "error",
-    "unlisted-dependencies": "error",
-    "duplicate-exports": "error",
-    "circular-dependencies": "error",
+    "unused-file": "error",
+    "unused-export": "error",
+    "unused-type": "error",
+    "unused-dependency": "error",
+    "unused-dev-dependency": "warn",
+    "unused-enum-member": "error",
+    "unused-class-member": "warn",
+    "unresolved-import": "error",
+    "unlisted-dependency": "error",
+    "duplicate-export": "error",
+    "circular-dependency": "error",
     "boundary-violation": "error",
-    "stale-suppressions": "warn"
+    "stale-suppression": "warn",
+    "boundary-coverage": "error",
+    "boundary-call-violation": "error",
+    // Fallow 4 only warns on these by default; here they fail the audit.
+    "complexity": "error",
+    "unresolved-catalog-reference": "error",
+    "misconfigured-dependency-override": "error"
   },
   "boundaries": {
     "zones": [
@@ -97,34 +103,26 @@
   // Each subpath's benchmark is a standalone Node script over that subpath's
   // own corpus; sharing their timing loops would need a module that no
   // published entry point should carry.
-  "duplicates": {
-    "ignore": ["packages/*/bench/**"],
-    // Reviewed clones that predate fallow, from when the subpaths were
-    // separate packages: JSON-LD and the RDF/JSON subpath each locate JSON
-    // syntax errors, the N-Triples, Turtle and RDF/XML parsers each map a
-    // thrown parse failure to `RdfParseError`, and the SPARQL evaluator
-    // dedupes path results the way `Dataset` dedupes terms. A content change
-    // on either side makes the group reportable again.
-    "ignoredClones": [
-      "dup:9c54618a:2",
-      "dup:ec5793a2:2",
-      "dup:0a9d0de4:2",
-      "dup:5c48d303:2",
-      "dup:71613c48:2"
-    ]
+  "duplication": {
+    "ignore": ["packages/*/bench/**", "**/*.test.*"],
+    "mode": "exact",
+    "ignoreSymlinks": false,
+    "tests": {
+      "ignore": false
+    }
   },
   // The complexity and duplication already on `trunk` when fallow was adopted
   // (saved from its sources with real coverage): the audit fails on what a
   // change adds or worsens, not on that inherited debt. Re-save a baseline
   // only to shrink it.
-  "audit": {
-    "healthBaseline": ".fallow-baselines/health.json",
-    "dupesBaseline": ".fallow-baselines/dupes.json"
-  },
   "health": {
     "maxCyclomatic": 20,
     "maxCognitive": 15,
     "maxCrap": 30,
     "coverage": "coverage/coverage-final.json"
+  },
+  "baselines": {
+    "health": ".fallow-baselines/health.json",
+    "duplication": ".fallow-baselines/dupes.json"
   }
 }

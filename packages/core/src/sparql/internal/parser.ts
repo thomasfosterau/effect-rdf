@@ -1842,7 +1842,8 @@ const validateGrouping = (query: Ast.Query, offset: number): void => {
   if (!grouped || !Predicate.isTagged(query, 'Select')) return;
   const projection = query.projection;
   if (projection === '*') {
-    return fail('SELECT * is not allowed with GROUP BY or aggregates', offset);
+    fail('SELECT * is not allowed with GROUP BY or aggregates', offset);
+    return;
   }
   const allowed = MutableHashSet.fromIterable(query.values?.variables.map((v) => v.value) ?? []);
   Arr.forEach(Arr.getSomes(query.groupBy.map(groupKey)), (v) => MutableHashSet.add(allowed, v));
