@@ -21,7 +21,7 @@ import * as Term from '../Term.ts';
 import * as Xsd from '../Xsd.ts';
 import type * as Ast from './Ast.ts';
 import type { Bindings } from './Bindings.ts';
-import * as Hash from './internal/hash.ts';
+import * as Hash from '../internal/hash.ts';
 import * as Regex from '../internal/regex.ts';
 import * as StringMap from './internal/stringMap.ts';
 import * as V from './internal/values.ts';

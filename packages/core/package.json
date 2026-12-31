@@ -11,6 +11,7 @@
     "n-triples",
     "n3",
     "rdf",
+    "rdf-canon",
     "rdf-json",
     "rdf-star",
     "rdfa",
@@ -46,6 +47,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./canonicalization": "./src/canonicalization/index.ts",
+    "./canonicalization/*": "./src/canonicalization/*.ts",
     "./csvw": "./src/csvw/index.ts",
     "./csvw/*": "./src/csvw/*.ts",
     "./jsonld": "./src/jsonld/index.ts",
@@ -85,6 +88,14 @@
       ".": {
         "types": "./dist/index.d.mts",
         "default": "./dist/index.mjs"
+      },
+      "./canonicalization": {
+        "types": "./dist/canonicalization/index.d.mts",
+        "default": "./dist/canonicalization/index.mjs"
+      },
+      "./canonicalization/*": {
+        "types": "./dist/canonicalization/*.d.mts",
+        "default": "./dist/canonicalization/*.mjs"
       },
       "./csvw": {
         "types": "./dist/csvw/index.d.mts",

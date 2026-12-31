@@ -60,4 +60,7 @@ fetch microdata-rdf '/tests/' '/ns/'
 # The XPath/XQuery suite, for SPARQL's REGEX and REPLACE (effect-rdf/sparql): only the
 # fn:matches and fn:replace tests (the repository holds tens of thousands more).
 fetch qt4tests '/fn/matches.xml' '/fn/matches.re.xml' '/fn/matches/' '/fn/replace.xml'
+# The RDF Dataset Canonicalization suite (effect-rdf/canonicalization): only its
+# tests/ directory (the repository also holds the specification's source).
+fetch rdf-canon '/tests/'
 echo "Test suites available in $DIR"

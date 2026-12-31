@@ -3,6 +3,14 @@
     "gzip": 29700,
     "unused": 21800
   },
+  "@thomasfosterau/effect-rdf/canonicalization": {
+    "gzip": 12300,
+    "unused": 19500
+  },
+  "@thomasfosterau/effect-rdf/canonicalization/Canonicalization": {
+    "gzip": 12200,
+    "unused": 19500
+  },
   "@thomasfosterau/effect-rdf/csvw": {
     "gzip": 40100,
     "unused": 26300

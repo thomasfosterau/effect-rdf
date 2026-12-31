@@ -2,8 +2,8 @@
  * The module graph of the published entry points, walked statically over
  * `src/`: `@thomasfosterau/effect-parse` is an optional peer of effect-rdf,
  * reached only from the syntax and SPARQL-parser subpaths, so the root entry
- * and the subpaths that parse nothing (`/csvw`, `/rdfjson`, `/shacl`,
- * `/sparql/sql` and every flat module) must never import it, not even for a
+ * and the subpaths that parse nothing (`/canonicalization`, `/csvw`,
+ * `/rdfjson`, `/shacl`, `/sparql/sql` and every flat module) must never import it, not even for a
  * type. `@thomasfosterau/effect-xml`, the other optional peer, is reached
  * only from the subpaths that read XML or HTML: `/rdfa`, `/structured`, `/rdfxml`, `/xmp` (through
  * `/rdfxml`) and `/sparql` (SPARQL XML results and the RDF/XML codec) with
@@ -70,7 +70,7 @@ const subpathModules = (subpath: string) =>
 
 const parseFree = [
   ...flatModules,
-  ...['csvw', 'rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
+  ...['canonicalization', 'csvw', 'rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
 ];
 const parsing = [
   'jsonld',
@@ -87,7 +87,7 @@ const readingXml = ['rdfa', 'rdfxml', 'sparql', 'sparql/ai', 'sparql/shacl', 'st
 const subpaths = Array.dedupe([...parsing, ...readingXml]);
 const xmlFree = [
   ...flatModules,
-  ...['csvw', 'rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
+  ...['canonicalization', 'csvw', 'rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
   ...subpaths
     .filter((subpath) => !readingXml.includes(subpath))
     .map((subpath) => `${subpath}/index.ts`),
@@ -96,7 +96,7 @@ const xmlFree = [
 // Every entry but `/csvw`'s modules.
 const extFree = [
   ...flatModules,
-  ...['rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
+  ...['canonicalization', 'rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
   ...subpaths.map((subpath) => `${subpath}/index.ts`),
 ];
 

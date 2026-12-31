@@ -11,7 +11,7 @@ import { Dataset, Namespace, Term, Xsd } from '@thomasfosterau/effect-rdf';
 import * as Algebra from '../../src/sparql/Algebra.ts';
 import * as Bindings from '../../src/sparql/Bindings.ts';
 import * as Engine from '../../src/sparql/Engine.ts';
-import * as Hash from '../../src/sparql/internal/hash.ts';
+import * as Hash from '../../src/internal/hash.ts';
 import * as Parser from '../../src/sparql/Parser.ts';
 import * as Q from '../../src/sparql/QueryBuilder.ts';
 import * as Results from '../../src/sparql/Results.ts';

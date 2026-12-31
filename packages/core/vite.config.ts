@@ -14,6 +14,7 @@ export default packageConfig({
   // entries inside one test.
   testTimeout: 120_000,
   subpaths: [
+    'canonicalization',
     'csvw',
     'jsonld',
     'n3',

@@ -4,6 +4,8 @@ The data model has no W3C suite of its own; it is exercised by every syntax subp
 
 Every suite below runs when it is checked out under `.test-suites` (`scripts/fetch-test-suites.sh`, or set `RDF_TEST_SUITES`), and skips otherwise. Each subpath's suites live in `test/<subpath>/`; manifests and expected results are read with `/turtle`, `/ntriples` and `/rdfxml`.
 
+**RDF Dataset Canonicalization** (`/canonicalization`): `test/canonicalization/Conformance.test.ts` runs the [W3C RDFC-1.0 test suite](https://github.com/w3c/rdf-canon/tree/main/tests) (`.test-suites/rdf-canon`): all 86 tests pass (64 canonical documents, 21 issued identifier maps and the negative test, which must hit the default work limit).
+
 **CSV on the Web**: the [W3C CSVW test suite](https://github.com/w3c/csvw/tree/gh-pages/tests) (`.test-suites/csvw`). The suite's CSV files are split into records by a test-only stand-in for `effect-csv` (`test/csvw/support/csv.ts`).
 
 | Manifest                   | Result                       |
