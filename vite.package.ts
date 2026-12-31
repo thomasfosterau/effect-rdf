@@ -8,6 +8,7 @@ import * as Record from 'effect/Record';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { defineConfig } from 'vite-plus';
+import { pureCalls } from './scripts/pure-calls.ts';
 
 export interface PackageConfigOptions {
   /** Per-test timeout in ms: a conformance suite runs a whole manifest in one test. */
@@ -102,6 +103,10 @@ export const packageConfig = ({
       dts: true,
       format: ['esm'],
       sourcemap: true,
+      // One file per source module: bundled, `export * as X` becomes an object
+      // holding the whole module, which no bundler can drop parts of.
+      unbundle: true,
+      plugins: [pureCalls()],
     },
     test: {
       include: ['test/**/*.test.ts'],

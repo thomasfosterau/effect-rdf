@@ -82,6 +82,32 @@ export default defineConfig({
       'vite-plus/prefer-vite-plus-imports': 'error',
     },
     overrides: [
+      // Run by Node and Vite themselves, outside any Effect runtime.
+      {
+        files: ['scripts/bundle-budgets.ts', 'scripts/pure-calls.ts'],
+        rules: {
+          'effect/avoid-direct-json': 'off',
+          'effect/avoid-native-fetch': 'off',
+          'effect/avoid-native-object-helpers': 'off',
+          'effect/avoid-node-imports': 'off',
+          'effect/avoid-process-env': 'off',
+          'effect/avoid-sync-fs': 'off',
+          'effect/avoid-try-catch': 'off',
+          'effect/avoid-untagged-errors': 'off',
+          'effect/casting-awareness': 'off',
+          'effect/imperative-loops': 'off',
+          'effect/no-length-comparison': 'off',
+          'effect/no-runtime-typeof': 'off',
+          'effect/no-unsafe-dictionary-type': 'off',
+          'effect/prefer-array-match': 'off',
+          'effect/prefer-effect-is': 'off',
+          'effect/prefer-option-over-null': 'off',
+          'effect/use-command-executor-service': 'off',
+          'effect/use-console-service': 'off',
+          'effect/use-filesystem-service': 'off',
+          'effect/use-path-service': 'off',
+        },
+      },
       // `Term` exports its own `Predicate` type, so `effect/Predicate` can't take
       // that name there.
       {
@@ -522,6 +548,14 @@ export default defineConfig({
         dependsOn: packages.map((name) => `${name}#build`),
         cache: false,
       },
+      // What each public entry costs an app, against bundle-budgets.json:
+      // fails when one outgrows its budget or stops tree-shaking. `-- --write`
+      // resets the budgets to today's sizes plus 10%.
+      'bundle:budgets': {
+        command: 'node scripts/bundle-budgets.ts',
+        dependsOn: packages.map((name) => `${name}#build`),
+        cache: false,
+      },
       // What CI runs. Sequential: each gate needs the one before it, and the
       // type gates and suites (large `tsc` programs, W3C manifests in memory)
       // run two packages at a time.
@@ -533,6 +567,7 @@ export default defineConfig({
           'REQUIRE_SUITES=1 vp run --concurrency-limit 2 -r test:unit',
           'vp run -r build',
           'vp run check:dist',
+          'vp run bundle:budgets',
           'pnpm audit --audit-level high',
         ].join(' && '),
         cache: false,
