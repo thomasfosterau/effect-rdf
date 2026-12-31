@@ -65,8 +65,8 @@ catalogs:
     '@thomasfosterau/effect-parse': ^0.7.0 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0
     # 0.9 is the first line that accepts effect-parse 0.7 or later.
     '@thomasfosterau/effect-xml': ^0.9.0
-    # 0.2 is the release the adapter is tested against; its `Locale` is what the RDF encoding reads.
-    '@thomasfosterau/effect-domain': ^0.2.0
+    # The lines the adapter is tested against; their `Locale` is what the RDF encoding reads.
+    '@thomasfosterau/effect-domain': ^0.2.0 || ^0.3.0
     # The CSVW processor uses only `UriTemplate`, which 0.4 to 0.8 and
     # 0.13 (effect-domain 0.2's) keep as it was.
     '@thomasfosterau/effect-ext': ^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.13.0
