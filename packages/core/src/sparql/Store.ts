@@ -251,14 +251,15 @@ export const makeMemory = (
       return Array.from(out.values());
     };
 
-    /** The exact count, which is cheap for the indexed dataset (so it is the estimate too). */
-    const count = (pattern: QuadPattern) =>
-      Effect.map(Ref.get(state), (memoryState) => {
-        const datasetPattern = toDatasetPattern(pattern);
-        return Option.isNone(datasetPattern)
-          ? 0
-          : Dataset.count(memoryState.dataset, datasetPattern.value);
-      });
+    const sizeBy =
+      (size: (dataset: Dataset.Dataset, pattern: Dataset.Pattern) => number) =>
+      (pattern: QuadPattern) =>
+        Effect.map(Ref.get(state), (memoryState) => {
+          const datasetPattern = toDatasetPattern(pattern);
+          return Option.isNone(datasetPattern)
+            ? 0
+            : size(memoryState.dataset, datasetPattern.value);
+        });
 
     const store: QuadStoreShape & { readonly snapshot: Effect.Effect<Dataset.Dataset> } = {
       snapshot: Effect.map(Ref.get(state), (memoryState) => memoryState.dataset),
@@ -285,12 +286,16 @@ export const makeMemory = (
               : Dataset.matchLazy(memoryState.dataset, datasetPattern.value);
           },
       ),
-      estimate: count,
-      count,
+      // From the index sizes alone: `count` scans when two positions are selective.
+      estimate: sizeBy(Dataset.estimate),
+      count: sizeBy(Dataset.count),
       graphs: Stream.fromIterableEffect(Effect.map(Ref.get(state), namedGraphs)),
       hasGraph: (graph) =>
-        Effect.map(Ref.get(state), (memoryState) =>
-          namedGraphs(memoryState).some((namedGraph) => namedGraph.key === graph.key),
+        Effect.map(
+          Ref.get(state),
+          (memoryState) =>
+            memoryState.graphs.has(graph.key) ||
+            Dataset.estimate(memoryState.dataset, { graph }) > 0,
         ),
       insert: (quads) =>
         write((memoryState) => [

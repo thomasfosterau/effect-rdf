@@ -277,13 +277,6 @@ type Transients = MutableHashMap.MutableHashMap<string, HashMap.HashMap<string, 
 
 const transients = (): Transients => MutableHashMap.empty();
 
-const positions = (quad: Term.Quad): readonly [string, string, string, string] => [
-  quad.subject.key,
-  quad.predicate.key,
-  quad.object.key,
-  quad.graph.key,
-];
-
 /** Updates to a dataset's four indexes, applied in place until `finish`. */
 interface IndexBatch {
   readonly add: (quad: Term.Quad, key: string) => void;
@@ -573,45 +566,41 @@ const NO_MATCH: Option.Option<Matching> = Option.none();
  * left to make against it; `None` when a bound term is in no quad. A check
  * whose inner map holds every quad (the default graph of a dataset with
  * only default-graph quads, say) passes for every quad, so it is dropped.
+ * One pass without intermediate arrays: a join runs it once per solution and pattern.
  */
 const matching = (self: Dataset, pattern: Pattern): Option.Option<Matching> => {
   const spog = indexesOf(self);
-  const inner = checksOf(pattern).map((check) => ({
-    check,
-    map: HashMap.get(spog[check.position], check.key),
-  }));
-  if (inner.some((item) => Option.isNone(item.map))) return NO_MATCH;
-  const selective = Array.getSomes(
-    inner.map((item) =>
-      Option.filter(
-        Option.map(item.map, (map) => ({ check: item.check, map })),
-        ({ map }) => HashMap.size(map) < self.size,
-      ),
-    ),
-  );
-  const smallest = Array.reduce(
-    selective,
-    Option.none<(typeof selective)[number]>(),
-    (best, item) =>
-      Option.isNone(best) || HashMap.size(item.map) < HashMap.size(best.value.map)
-        ? Option.some(item)
-        : best,
-  );
-  return Option.some(
-    Option.match(smallest, {
-      onNone: () => ({ source: self.quads, checks: [] }),
-      onSome: (best) => ({
-        source: best.map,
-        checks: selective.filter((item) => item !== best).map((item) => item.check),
-      }),
-    }),
-  );
+  const selective: Array<Check> = [];
+  let source = self.quads;
+  let smallest = self.size;
+  let best = -1;
+  const known = checksOf(pattern).every((check) => {
+    const inner = HashMap.get(spog[check.position], check.key);
+    if (Option.isNone(inner)) return false;
+    const size = HashMap.size(inner.value);
+    if (size >= self.size) return true;
+    if (size < smallest) {
+      source = inner.value;
+      smallest = size;
+      best = selective.length;
+    }
+    selective.push(check);
+    return true;
+  });
+  if (!known) return NO_MATCH;
+  if (best >= 0) selective.splice(best, 1);
+  return Option.some({ source, checks: selective });
 };
 
-const passes = (checks: ReadonlyArray<Check>) => (quad: Term.Quad) => {
-  const ks = positions(quad);
-  return checks.every(({ position, key }) => ks[position] === key);
+/** The key of a quad's term at a position, without building the other positions' keys. */
+const keyAt = (quad: Term.Quad, position: Position): string => {
+  if (position === 0) return quad.subject.key;
+  if (position === 1) return quad.predicate.key;
+  return position === 2 ? quad.object.key : quad.graph.key;
 };
+
+const passes = (checks: ReadonlyArray<Check>) => (quad: Term.Quad) =>
+  checks.every(({ position, key }) => keyAt(quad, position) === key);
 
 /**
  * The quads matching a pattern, read lazily from the most selective index:
@@ -619,13 +608,26 @@ const passes = (checks: ReadonlyArray<Check>) => (quad: Term.Quad) => {
  *
  * @internal
  */
-export const matchLazy = (self: Dataset, pattern: Pattern): Iterable<Term.Quad> =>
+export const matchLazy = (self: Dataset, pattern: Pattern): Iterable<Term.Quad> => {
+  const found = matching(self, pattern);
+  if (Option.isNone(found)) return [];
+  const { source, checks } = found.value;
+  return Array.isReadonlyArrayEmpty(checks)
+    ? HashMap.values(source)
+    : Iterable.filter(HashMap.values(source), passes(checks));
+};
+
+/**
+ * An upper bound of the number of quads matching a pattern: the size of its
+ * most selective index, read without scanning a quad. It is exact when at
+ * most one bound position is selective.
+ *
+ * @internal
+ */
+export const estimate = (self: Dataset, pattern: Pattern): number =>
   Option.match(matching(self, pattern), {
-    onNone: (): Iterable<Term.Quad> => [],
-    onSome: ({ source, checks }) =>
-      Array.isReadonlyArrayEmpty(checks)
-        ? HashMap.values(source)
-        : Iterable.filter(HashMap.values(source), passes(checks)),
+    onNone: () => 0,
+    onSome: ({ source }) => HashMap.size(source),
   });
 
 /**

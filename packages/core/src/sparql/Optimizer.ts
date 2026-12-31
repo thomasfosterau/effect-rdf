@@ -7,9 +7,11 @@
  * - **BGP join ordering**: the triple patterns of each BGP are reordered
  *   greedily by estimated selectivity (using `QuadStore.estimate` when the
  *   store provides it, and a static heuristic otherwise), preferring
- *   patterns connected to already-bound variables.
+ *   patterns connected to already-bound variables. The patterns on the right
+ *   of a join or `OPTIONAL` that runs once per left solution, and those of an
+ *   `EXISTS`, start from the variables that solution binds.
  *
- * Patterns inside `EXISTS` are left untouched.
+ * Filters inside `EXISTS` are not pushed down.
  *
  * @since 0.1.0
  */
@@ -22,6 +24,7 @@ import * as Predicate from 'effect/Predicate';
 import * as Term from '../Term.ts';
 import * as Algebra from './Algebra.ts';
 import type * as Ast from './Ast.ts';
+import { bindable, isUnit } from './internal/bindJoin.ts';
 import * as StringMap from './internal/stringMap.ts';
 import type * as Store from './Store.ts';
 
@@ -143,9 +146,22 @@ const staticCost = (triplePattern: Ast.TriplePattern): number =>
   (Option.isNone(constant(triplePattern.object)) ? 10 : 1) *
   (Option.isNone(constant(triplePattern.predicate)) ? 5 : 1);
 
+/** The variables bound before a pattern is matched. */
+type Bound = HashSet.HashSet<string>;
+
+const noneBound: Bound = HashSet.empty();
+
+/** What `orderBgps` knows about the solutions an operator is evaluated with. */
+interface OrderContext extends OptimizerContext {
+  /** Bound by the solution of the enclosing bind join. */
+  readonly bound: Bound;
+  /** Bound by the solution an enclosing `EXISTS` is tested for. */
+  readonly context: Bound;
+}
+
 const orderBgp = (
   patterns: ReadonlyArray<Ast.TriplePattern>,
-  ctx: OptimizerContext,
+  ctx: OrderContext,
 ): Effect.Effect<ReadonlyArray<Ast.TriplePattern>, Store.StoreError> =>
   Effect.gen(function* () {
     if (patterns.length < 2) return patterns;
@@ -173,7 +189,7 @@ const orderBgp = (
       cost,
       vars: patternVariables(triplePattern),
     }));
-    const bound = StringMap.emptySet();
+    const bound = StringMap.setOf(ctx.bound);
     const out: Array<Ast.TriplePattern> = [];
     // Greedily picks the cheapest pattern, preferring those connected to the bound variables.
     while (Array.isArrayNonEmpty(remaining)) {
@@ -195,19 +211,92 @@ const orderBgp = (
     return out;
   });
 
+/** Orders the patterns of every `EXISTS` in an expression evaluated for solutions binding `context`. */
+const orderExists = (
+  expression: Algebra.Expression,
+  ctx: OrderContext,
+  context: Bound,
+): Effect.Effect<Algebra.Expression, Store.StoreError> => {
+  if (!Algebra.containsExists(expression)) return Effect.succeed(expression);
+  const inputs: Array<Algebra.Operation> = [];
+  Algebra.mapExpressionPatterns(expression, (operation) => {
+    inputs.push(operation);
+    return operation;
+  });
+  const inner: OrderContext = {
+    ...ctx,
+    bound: noneBound,
+    context: HashSet.union(ctx.context, context),
+  };
+  return Effect.map(
+    Effect.forEach(inputs, (input) => orderBgps(input, inner), { concurrency: 1 }),
+    (ordered) => {
+      let index = 0;
+      return Algebra.mapExpressionPatterns(
+        expression,
+        (operation) => ordered[index++] ?? operation,
+      );
+    },
+  );
+};
+
+/**
+ * Orders both sides of a join. A bindable right side is evaluated once per
+ * left solution, so its patterns start from what the left side binds.
+ */
+const orderSides = <Op extends Algebra.Join | Algebra.LeftJoin>(
+  op: Op,
+  ctx: OrderContext,
+): Effect.Effect<Op, Store.StoreError> =>
+  Effect.gen(function* () {
+    const incoming = isUnit(op.left) ? HashSet.union(ctx.bound, ctx.context) : ctx.bound;
+    const left = yield* orderBgps(op.left, ctx);
+    const right = yield* orderBgps(op.right, {
+      ...ctx,
+      bound: bindable(op.right)
+        ? HashSet.union(incoming, Algebra.certainVariables(op.left))
+        : noneBound,
+    });
+
+    return { ...op, left, right };
+  });
+
 const orderBgps = (
   op: Algebra.Operation,
-  ctx: OptimizerContext,
+  ctx: OrderContext,
 ): Effect.Effect<Algebra.Operation, Store.StoreError> => {
   return Match.value(op).pipe(
     Match.tag('Bgp', (bgp): Effect.Effect<Algebra.Operation, Store.StoreError> =>
       Effect.map(orderBgp(bgp.patterns, ctx), (patterns) => Algebra.bgp(patterns)),
     ),
     Match.tag('Path', 'Values', (options) => Effect.succeed(options)),
+    Match.tag('Join', (join) => orderSides(join, ctx)),
+    Match.tag('LeftJoin', (leftJoin) =>
+      Effect.gen(function* () {
+        const ordered = yield* orderSides(leftJoin, ctx);
+
+        if (ordered.expression === undefined) return ordered;
+        const context = HashSet.union(
+          Algebra.certainVariables(leftJoin.left),
+          Algebra.certainVariables(leftJoin.right),
+        );
+        return { ...ordered, expression: yield* orderExists(ordered.expression, ctx, context) };
+      }),
+    ),
+    Match.tag('Filter', 'Extend', (options) =>
+      Effect.gen(function* () {
+        const input = yield* orderBgps(options.input, { ...ctx, bound: noneBound });
+        const context = Algebra.certainVariables(options.input);
+        const expression = yield* orderExists(options.expression, ctx, context);
+
+        return { ...options, input, expression };
+      }),
+    ),
     Match.tag('Graph', (graph) =>
       Effect.map(
         orderBgps(graph.input, {
           ...ctx,
+          bound: noneBound,
           graph: Term.isNamedNode(graph.name)
             ? { _tag: 'NamedGraph', graph: graph.name }
             : ctx.graph,
@@ -222,7 +311,9 @@ const orderBgps = (
         return operation;
       });
       return Effect.map(
-        Effect.forEach(children, (child) => orderBgps(child, ctx), { concurrency: 1 }),
+        Effect.forEach(children, (child) => orderBgps(child, { ...ctx, bound: noneBound }), {
+          concurrency: 1,
+        }),
         (optimized) => {
           let index = 0;
           return Algebra.mapChildren(options, (operation) => optimized[index++] ?? operation);
@@ -241,4 +332,5 @@ const orderBgps = (
 export const optimize = (
   op: Algebra.Operation,
   ctx: OptimizerContext,
-): Effect.Effect<Algebra.Operation, Store.StoreError> => orderBgps(pushFilters(op), ctx);
+): Effect.Effect<Algebra.Operation, Store.StoreError> =>
+  orderBgps(pushFilters(op), { ...ctx, bound: noneBound, context: noneBound });

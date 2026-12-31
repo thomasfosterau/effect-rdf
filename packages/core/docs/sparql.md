@@ -32,7 +32,8 @@ command and the typed `SparqlApi` `HttpApi` definition are
   Group/aggregation, OrderBy, Project, Distinct, Reduced, Slice, Values,
   Service), S-expression formatting and tree utilities.
 - **`Optimizer`** — semantics-preserving filter pushdown and BGP join
-  ordering by selectivity (using store estimates when available).
+  ordering by selectivity (using store estimates when available), counting the
+  variables that a bind join, an `OPTIONAL` or an `EXISTS` starts from.
 - **`Expression`**, **`Functions`** — every SPARQL 1.1 operator and function
   (string, numeric, date/time, hashes, `RAND`/`NOW`/`UUID`/`STRUUID`/`BNODE`
   with per-query semantics), effective boolean value, XSD casts, the

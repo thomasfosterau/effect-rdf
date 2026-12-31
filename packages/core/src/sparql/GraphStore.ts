@@ -24,6 +24,7 @@ import * as Serialization from '../Serialization.ts';
 import * as Term from '../Term.ts';
 import * as Store from './Store.ts';
 import * as ProtocolErrors from './ProtocolErrors.ts';
+import { encodeBody } from './internal/encodeBody.ts';
 import * as Negotiate from './internal/negotiate.ts';
 import * as Options from './Options.ts';
 import * as Protocol from './Protocol.ts';
@@ -269,7 +270,7 @@ export const handle = (
           const body = serializer.serializeStream(quads, {
             prefixes: PrefixMap.make(options.prefixes),
           });
-          return HttpServerResponse.stream(Stream.encodeText(body), {
+          return HttpServerResponse.stream(encodeBody(body), {
             status: 200,
             headers,
             contentType: charsetUtf8(serializer.format.mediaType),
