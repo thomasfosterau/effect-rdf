@@ -4,7 +4,7 @@
     "unused": 21800
   },
   "@thomasfosterau/effect-rdf/csvw": {
-    "gzip": 35800,
+    "gzip": 40100,
     "unused": 26300
   },
   "@thomasfosterau/effect-rdf/csvw/Csv2Json": {
@@ -16,15 +16,15 @@
     "unused": 26300
   },
   "@thomasfosterau/effect-rdf/csvw/Datatype": {
-    "gzip": 19200,
+    "gzip": 23500,
     "unused": 20900
   },
   "@thomasfosterau/effect-rdf/csvw/Metadata": {
-    "gzip": 23100,
+    "gzip": 27200,
     "unused": 22300
   },
   "@thomasfosterau/effect-rdf/csvw/Processor": {
-    "gzip": 30200,
+    "gzip": 34400,
     "unused": 22400
   },
   "@thomasfosterau/effect-rdf/csvw/Report": {
@@ -32,7 +32,7 @@
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/csvw/Table": {
-    "gzip": 23400,
+    "gzip": 27700,
     "unused": 22300
   },
   "@thomasfosterau/effect-rdf/jsonld": {
@@ -52,8 +52,8 @@
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/n3": {
-    "gzip": 34500,
-    "unused": 53800
+    "gzip": 38700,
+    "unused": 63300
   },
   "@thomasfosterau/effect-rdf/n3/Isomorphism": {
     "gzip": 8300,
@@ -72,8 +72,8 @@
     "unused": 21000
   },
   "@thomasfosterau/effect-rdf/n3/Reasoner": {
-    "gzip": 20200,
-    "unused": 48800
+    "gzip": 24400,
+    "unused": 58400
   },
   "@thomasfosterau/effect-rdf/n3/Vocab": {
     "gzip": 4800,
@@ -140,7 +140,7 @@
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/shacl": {
-    "gzip": 28800,
+    "gzip": 33100,
     "unused": 26700
   },
   "@thomasfosterau/effect-rdf/shacl/Message": {
@@ -148,11 +148,11 @@
     "unused": 13000
   },
   "@thomasfosterau/effect-rdf/shacl/Path": {
-    "gzip": 9800,
+    "gzip": 9700,
     "unused": 19700
   },
   "@thomasfosterau/effect-rdf/shacl/Shapes": {
-    "gzip": 19000,
+    "gzip": 23200,
     "unused": 24300
   },
   "@thomasfosterau/effect-rdf/shacl/Sparql": {
@@ -164,7 +164,7 @@
     "unused": 19700
   },
   "@thomasfosterau/effect-rdf/shacl/Validator": {
-    "gzip": 27100,
+    "gzip": 31200,
     "unused": 26700
   },
   "@thomasfosterau/effect-rdf/shacl/Vocabulary": {
@@ -172,7 +172,7 @@
     "unused": 13000
   },
   "@thomasfosterau/effect-rdf/shex": {
-    "gzip": 43000,
+    "gzip": 47300,
     "unused": 46300
   },
   "@thomasfosterau/effect-rdf/shex/SemAct": {
@@ -196,7 +196,7 @@
     "unused": 24700
   },
   "@thomasfosterau/effect-rdf/shex/ShapeMap": {
-    "gzip": 10200,
+    "gzip": 10100,
     "unused": 20200
   },
   "@thomasfosterau/effect-rdf/shex/Structure": {
@@ -204,11 +204,11 @@
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/shex/Validator": {
-    "gzip": 23600,
+    "gzip": 27700,
     "unused": 26100
   },
   "@thomasfosterau/effect-rdf/sparql": {
-    "gzip": 137400,
+    "gzip": 142400,
     "unused": 155500
   },
   "@thomasfosterau/effect-rdf/sparql/Algebra": {
@@ -232,7 +232,7 @@
     "unused": 119700
   },
   "@thomasfosterau/effect-rdf/sparql/Engine": {
-    "gzip": 53900,
+    "gzip": 58800,
     "unused": 55600
   },
   "@thomasfosterau/effect-rdf/sparql/Errors": {
@@ -240,15 +240,15 @@
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/sparql/Expression": {
-    "gzip": 25900,
+    "gzip": 30200,
     "unused": 18200
   },
   "@thomasfosterau/effect-rdf/sparql/Federation": {
-    "gzip": 122100,
+    "gzip": 127000,
     "unused": 155300
   },
   "@thomasfosterau/effect-rdf/sparql/Functions": {
-    "gzip": 22700,
+    "gzip": 26900,
     "unused": 18200
   },
   "@thomasfosterau/effect-rdf/sparql/Generator": {
@@ -256,11 +256,11 @@
     "unused": 15400
   },
   "@thomasfosterau/effect-rdf/sparql/GraphStore": {
-    "gzip": 37700,
+    "gzip": 37800,
     "unused": 119800
   },
   "@thomasfosterau/effect-rdf/sparql/Optimizer": {
-    "gzip": 6000,
+    "gzip": 6300,
     "unused": 13000
   },
   "@thomasfosterau/effect-rdf/sparql/Options": {
@@ -304,7 +304,7 @@
     "unused": 155300
   },
   "@thomasfosterau/effect-rdf/sparql/SparqlServer": {
-    "gzip": 120600,
+    "gzip": 125600,
     "unused": 155200
   },
   "@thomasfosterau/effect-rdf/sparql/Store": {
@@ -316,7 +316,7 @@
     "unused": 16700
   },
   "@thomasfosterau/effect-rdf/sparql/Testing": {
-    "gzip": 63100,
+    "gzip": 63200,
     "unused": 155200
   },
   "@thomasfosterau/effect-rdf/sparql/Translate": {
@@ -336,11 +336,11 @@
     "unused": 56200
   },
   "@thomasfosterau/effect-rdf/sparql/shacl": {
-    "gzip": 59200,
+    "gzip": 64100,
     "unused": 58600
   },
   "@thomasfosterau/effect-rdf/sparql/shacl/Evaluator": {
-    "gzip": 59100,
+    "gzip": 63900,
     "unused": 58600
   },
   "@thomasfosterau/effect-rdf/sparql/shacl/Query": {
@@ -364,7 +364,7 @@
     "unused": 22600
   },
   "@thomasfosterau/effect-rdf/turtle": {
-    "gzip": 25500,
+    "gzip": 25400,
     "unused": 20500
   },
   "@thomasfosterau/effect-rdf/turtle/Grammar": {
@@ -372,7 +372,7 @@
     "unused": 0
   },
   "@thomasfosterau/effect-rdf/turtle/Manifest": {
-    "gzip": 17000,
+    "gzip": 16900,
     "unused": 20500
   },
   "@thomasfosterau/effect-rdf/turtle/TriG": {

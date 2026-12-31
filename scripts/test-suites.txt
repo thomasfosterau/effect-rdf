@@ -13,3 +13,4 @@ csvw              w3c/csvw                b3f461db0e86a68c019bc1f912e86f3555907e
 veraPDF-corpus    veraPDF/veraPDF-corpus  bb75f4f0073d9350dfd058c0162a367e6fadf25e
 rdfa              rdfa/rdfa.github.io     b388107da8900b6f2a0c42d95ab468e6cf554a4a
 microdata-rdf     w3c/microdata-rdf       f4162846153dea1351194e338caff086830a7d00
+qt4tests          qt4cg/qt4tests          194c9e5b7a49f72a63a0aedb4d686bcd2744ee55

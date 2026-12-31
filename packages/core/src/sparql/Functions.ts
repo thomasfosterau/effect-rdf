@@ -362,13 +362,15 @@ export const builtIns: Partial<Record<Ast.BuiltInName, BuiltIn>> = {
   REPLACE: (args) => {
     const [groundTerm, pattern, replacement] = args;
     const str = stringArg(groundTerm);
-    const re = compileRegex(simpleArg(pattern).value, regexFlags(args, 3));
+    const flags = regexFlags(args, 3);
+    const re = compileRegex(simpleArg(pattern).value, flags);
     if (Regex.test(re, '')) return V.fail('REPLACE pattern matches the empty string');
-    const repl = simpleArg(replacement).value.replace(/\\(\$|\\)|\$/g, (message, esc) =>
-      esc === '$' ? '$$' : esc === '\\' ? '\\' : message,
-    );
+    const template = simpleArg(replacement).value;
+    const parts = flags.includes('q')
+      ? [template]
+      : Result.getOrElse(Regex.parseReplacement(re, template), V.fail);
     const replaced = Regex.replaceAll(re, str.value, (captures) =>
-      Regex.expand(re, repl, str.value, captures),
+      Regex.fill(parts, str.value, captures),
     );
     return V.stringLike(Option.getOrElse(replaced, exhausted), str);
   },

@@ -63,6 +63,17 @@ manifests and data:
   in-process server and every query sent by the client, with results parsed
   from JSON, XML and TSV. Skipped: `sparql11/entailment` and
   `sparql11/service` (below).
+- **Regular expressions** (`test/sparql/RegexConformance.test.ts`): 2,803
+  `fn:matches` and `fn:replace` tests of the [QT4 XPath/XQuery suite](https://github.com/qt4cg/qt4tests)
+  that apply to XPath 3.1, run against `REGEX` and `REPLACE`, which are defined
+  as those functions. No valid pattern gives a wrong answer. Not run: 14 tests
+  listed in the test file with their reasons (one repeats an atom more often
+  than the program size cap allows, the rest use other XPath or XQuery features
+  or XML Schema 1.0 rules) and those only for XPath 4.0. The engine also accepts
+  129 patterns that XPath 3.1 rejects, with their JavaScript meaning: character
+  escapes such as `\x41`, word boundaries, lookahead, named groups, and
+  unescaped brackets and braces. So a POSIX class such as `[[:alpha:]]` is not
+  an error, but does not mean what it does elsewhere.
 - **Federation** (`sparql11/service`): 7 / 7, with one in-process server per
   endpoint (the servers are federated themselves, for nested `SERVICE`).
 
