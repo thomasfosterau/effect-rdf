@@ -112,7 +112,7 @@ export const xsd = Namespace.vocabulary('http://www.w3.org/2001/XMLSchema#', [
 ]);
 
 /**
- * The OWL 2 vocabulary (commonly used terms).
+ * The OWL 2 vocabulary.
  *
  * @since 0.1.0
  * @category vocabularies
@@ -146,6 +146,57 @@ export const owl = Namespace.vocabulary('http://www.w3.org/2002/07/owl#', [
   'complementOf',
   'oneOf',
   'NamedIndividual',
+  'AllDifferent',
+  'AllDisjointClasses',
+  'AllDisjointProperties',
+  'Annotation',
+  'AsymmetricProperty',
+  'Axiom',
+  'DataRange',
+  'DeprecatedClass',
+  'DeprecatedProperty',
+  'IrreflexiveProperty',
+  'NegativePropertyAssertion',
+  'OntologyProperty',
+  'ReflexiveProperty',
+  'annotatedProperty',
+  'annotatedSource',
+  'annotatedTarget',
+  'assertionProperty',
+  'backwardCompatibleWith',
+  'bottomDataProperty',
+  'bottomObjectProperty',
+  'cardinality',
+  'datatypeComplementOf',
+  'deprecated',
+  'disjointUnionOf',
+  'disjointWith',
+  'distinctMembers',
+  'hasKey',
+  'hasSelf',
+  'incompatibleWith',
+  'maxCardinality',
+  'maxQualifiedCardinality',
+  'members',
+  'minCardinality',
+  'minQualifiedCardinality',
+  'onClass',
+  'onDataRange',
+  'onDatatype',
+  'onProperties',
+  'priorVersion',
+  'propertyChainAxiom',
+  'propertyDisjointWith',
+  'qualifiedCardinality',
+  'rational',
+  'real',
+  'sourceIndividual',
+  'targetIndividual',
+  'targetValue',
+  'topDataProperty',
+  'topObjectProperty',
+  'versionInfo',
+  'withRestrictions',
 ]);
 
 /**

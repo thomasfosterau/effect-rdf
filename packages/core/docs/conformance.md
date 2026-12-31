@@ -52,14 +52,15 @@ manifests and data:
 
 - **Syntax**: 574 / 574 (SPARQL 1.0, 1.1 query and update, 1.2) — every
   positive test also round-trips through `Generator.print`.
-- **Evaluation**: 745 / 745 runnable query, update and CSV/TSV result tests
+- **Evaluation**: 771 / 771 runnable query, update and CSV/TSV result tests
   (SPARQL 1.0, 1.1, 1.2). Result sets are compared up to blank node renaming
   (numeric literals by value); ordered results check the `ORDER BY` keys.
-  The engine has no entailment regimes; the 40 `sparql11/entailment` tests that
-  hold under RDF, RDFS or D entailment query the data's `Rdfs.closure`.
-  Skipped (37): the other 30 `sparql11/entailment` tests (26 OWL, and 4 RIF
-  whose rule documents the suite does not include) and `sparql11/service` (7; federation needs remote endpoints,
-  so these run over HTTP below).
+  The 40 `sparql11/entailment` tests that hold under RDF, RDFS or D entailment
+  query the data's `Rdfs.closure`. The 47 that hold under OWL 2 Direct Semantics,
+  26 of them under nothing weaker, query it through `/sparql/owl`'s `OwlStore`.
+  Skipped (11): 4 RIF tests, whose rule documents the suite does not include,
+  and `sparql11/service` (7; federation needs remote endpoints, so these run
+  over HTTP below).
 - **Evaluation over HTTP** (`test/sparql/HttpEvalConformance.test.ts`): 705 / 705
   runnable tests pass with each test's data loaded into an
   in-process server and every query sent by the client, with results parsed
@@ -97,6 +98,11 @@ They live in `@thomasfosterau/effect-sparql-node`'s tests
 - **Skipped**: `http-rdf-update` — deprecated (`dawg:Deprecated`, superseded
   by `graph-store-protocol`), its requests are prose-only and depend on state
   it never creates.
+
+**OWL** (`/owl`): the W3C OWL 2 test cases are not run. Besides the SPARQL entailment tests above,
+`test/owl/Differential.test.ts` compares the reasoner with a brute-force search of small models on
+random ontologies, and each list it gives (instances, superclasses, values, …) with asking about
+every candidate in turn.
 
 **SHACL-SPARQL** (`/sparql/shacl`): the W3C SHACL test suite (`.test-suites/data-shapes`, or
 `$RDF_TEST_SUITES`): all **22 / 22** SHACL-SPARQL tests (`sparql/`: node,

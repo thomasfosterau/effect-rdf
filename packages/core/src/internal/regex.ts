@@ -32,6 +32,7 @@
 import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
+import * as Order from 'effect/Order';
 import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import { blockOf } from './unicodeBlocks.ts';
@@ -1409,3 +1410,62 @@ export const fill = (replacement: Replacement, input: string, captures: Captures
       Predicate.isString(part) ? part : Option.getOrElse(group(input, captures, part), () => ''),
     )
     .join('');
+
+// -----------------------------------------------------------------------------
+// Automata
+// -----------------------------------------------------------------------------
+
+/**
+ * A pattern as an automaton that reads one code point at a time and must match
+ * the whole input. A state is the ascending offsets of the live instructions.
+ *
+ * @internal
+ */
+export interface Automaton {
+  readonly start: ReadonlyArray<number>;
+  readonly step: (state: ReadonlyArray<number>, cp: number) => ReadonlyArray<number>;
+  readonly accepts: (state: ReadonlyArray<number>) => boolean;
+  /** Tells code points apart: two with the same answers lead to the same states. */
+  readonly tests: ReadonlyArray<CharPredicate>;
+}
+
+/**
+ * The automaton of a pattern; `None` if it uses an assertion, a lookahead or a
+ * back-reference.
+ *
+ * @internal
+ */
+export const automaton = (re: Regex): Option.Option<Automaton> => {
+  const { code } = re;
+  const ops = code.filter((_, at) => at % WIDTH === 0);
+  if (!re.linear || ops.some((op) => op === ASSERT)) return Option.none();
+  const closure = (from: ReadonlyArray<number>): ReadonlyArray<number> => {
+    const seen = new Uint8Array(code.length);
+    const live: Array<number> = [];
+    const stack = Array.copy(from);
+    for (;;) {
+      const pc = stack.pop();
+      if (pc === undefined) break;
+      if (seen[pc] === 1) continue;
+      seen[pc] = 1;
+      const op = code[pc];
+      if (op === JMP || op === SPLIT) stack.push(code[pc + 1] ?? 0);
+      if (op === SPLIT) stack.push(code[pc + 2] ?? 0);
+      else if (op === SAVE || op === MARK || op === CHECK) stack.push(pc + WIDTH);
+      else if (op !== JMP) live.push(pc);
+    }
+    return Array.sort(live, Order.Number);
+  };
+  const literals = code.flatMap((op, at) =>
+    at % WIDTH === 0 && op === CHAR ? [code[at + 1] ?? 0] : [],
+  );
+  return Option.some({
+    start: closure([0]),
+    step: (state, cp) => closure(state.filter((pc) => accepts(re, pc, cp)).map((pc) => pc + WIDTH)),
+    accepts: (state) => state.some((pc) => code[pc] === MATCH),
+    tests: [
+      ...re.predicates,
+      ...Array.dedupe(literals).map((cp) => (other: number) => other === cp),
+    ],
+  });
+};

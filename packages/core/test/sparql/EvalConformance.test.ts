@@ -16,6 +16,7 @@ import { Dataset, Isomorphism, Rdfs, Term } from '@thomasfosterau/effect-rdf';
 import * as Ast from '../../src/sparql/Ast.ts';
 import type { Bindings } from '../../src/sparql/Bindings.ts';
 import * as Engine from '../../src/sparql/Engine.ts';
+import * as OwlStore from '../../src/sparql/owl/OwlStore.ts';
 import * as Parser from '../../src/sparql/Parser.ts';
 import * as Results from '../../src/sparql/Results.ts';
 import * as Store from '../../src/sparql/Store.ts';
@@ -43,9 +44,19 @@ const SKIPPED_DIRECTORIES = {
   'sparql11/service-description': 'Service descriptions belong to the HTTP server package',
 } satisfies Readonly<Record<string, string>>;
 
-/** Whether the test holds under a regime `Rdfs.closure` computes. */
-const isRdfsTest = (testCase: TestCase): boolean =>
-  testCase.entailmentRegimes.some((regime) => ['RDF', 'RDFS', 'D'].includes(regime));
+/** How the engine can be made to answer under an entailment regime. */
+type Regime = 'Simple' | 'RDFS' | 'OWL';
+
+/** The regimes that can be tried of those the test holds under. */
+const regimesOf = ({ entailmentRegimes }: TestCase): ReadonlyArray<Regime> => {
+  if (Array.isReadonlyArrayEmpty(entailmentRegimes)) return ['Simple'];
+  return [
+    ...(entailmentRegimes.some((regime) => ['RDF', 'RDFS', 'D'].includes(regime))
+      ? (['RDFS'] as const)
+      : []),
+    ...(entailmentRegimes.includes('OWL-Direct') ? (['OWL'] as const) : []),
+  ];
+};
 
 const EVAL_TYPES = MutableHashSet.make(
   'QueryEvaluationTest',
@@ -76,7 +87,7 @@ const skipReason = (testCase: TestCase): Option.Option<string> => {
       ([, reason]) => reason,
     ),
     () =>
-      Array.isReadonlyArrayNonEmpty(testCase.entailmentRegimes) && !isRdfsTest(testCase)
+      Array.isReadonlyArrayEmpty(regimesOf(testCase))
         ? Option.some(`Entailment under ${testCase.entailmentRegimes.join(', ')} is not supported`)
         : Record.get(skipped, testCase.id),
   );
@@ -168,16 +179,17 @@ const expectSameSolutions = (
   );
 };
 
-const runQueryTest = (testCase: TestCase, optimize = true) =>
+const runQueryTest = (testCase: TestCase, regime: Regime, optimize: boolean) =>
   Effect.gen(function* () {
     const text = fs.readFileSync(queryFile(testCase), 'utf8');
     const baseIri = pathToFileURL(queryFile(testCase)).href;
     const query = yield* Parser.parseQuery(text, { baseIri });
     const asserted = loadDataset(testCase);
-    // The engine has no entailment regimes: these query the graph's RDFS closure.
-    const loaded = isRdfsTest(testCase) ? Rdfs.closure(asserted, { full: true }) : asserted;
+    // RDFS entailment is had by querying the graph's closure.
+    const loaded = regime === 'RDFS' ? Rdfs.closure(asserted, { full: true }) : asserted;
     const initial = Dataset.addAll(loaded, datasetClauseQuads(query, loaded));
-    const store = yield* Store.makeMemory(initial);
+    const memory = yield* Store.makeMemory(initial);
+    const store = regime === 'OWL' ? yield* OwlStore.make(memory) : memory;
     const engine = Engine.make(store, { baseIri, optimize });
     const result = yield* engine.query(query);
     const expected = readExpected(expectedResultFile(testCase));
@@ -277,14 +289,23 @@ describe.skipIf(!exists)('SPARQL evaluation conformance', () => {
   it.live.each(
     runnable
       .filter((testCase) => testCase.type !== 'UpdateEvaluationTest')
-      .map((testCase) => [label(testCase), testCase] as const),
+      .flatMap((testCase) =>
+        regimesOf(testCase).map(
+          (regime) =>
+            [
+              regime === 'Simple' ? label(testCase) : `${label(testCase)} (${regime})`,
+              testCase,
+              regime,
+            ] as const,
+        ),
+      ),
   )(
     '%s',
-    ([, testCase]) =>
+    ([, testCase, regime]) =>
       Effect.gen(function* () {
-        yield* runQueryTest(testCase);
+        yield* runQueryTest(testCase, regime, true);
         // The optimizer must not change results.
-        yield* runQueryTest(testCase, false);
+        yield* runQueryTest(testCase, regime, false);
       }),
     20_000,
   );

@@ -20,6 +20,7 @@ import { EvaluationError } from '../Errors.ts';
 import * as Expression from '../Expression.ts';
 import type * as Store from '../Store.ts';
 import { bindable, isUnit } from './bindJoin.ts';
+import { bindQuad, ground, type GroundPattern, groundPattern, unify } from './patterns.ts';
 import * as StringMap from './stringMap.ts';
 import * as V from './values.ts';
 
@@ -54,62 +55,6 @@ type S = Stream.Stream<Bindings, Err>;
 // Pattern matching
 // -----------------------------------------------------------------------------
 
-type PatternTerm = Ast.TermPattern | Term.Term;
-
-/**
- * Substitutes bound variables: the ground term, or `None` while a variable
- * is unbound. Plain branches rather than `Match`: it runs for every term of
- * every triple pattern per solution.
- */
-const ground = (patternTerm: PatternTerm, bindings: Bindings): Option.Option<Term.GroundTerm> => {
-  if (Term.isVariable(patternTerm))
-    return Option.fromUndefinedOr(bindings.map.get(patternTerm.value));
-  if (Term.isTriple(patternTerm)) {
-    const firstOption = ground(patternTerm.subject, bindings);
-    if (Option.isNone(firstOption)) return firstOption;
-    const secondOption = ground(patternTerm.predicate, bindings);
-    if (Option.isNone(secondOption)) return secondOption;
-    const thirdOption = ground(patternTerm.object, bindings);
-    if (Option.isNone(thirdOption)) return thirdOption;
-    // Unchanged components keep the triple pattern ground; otherwise substitution keeps each
-    // position's kind.
-    return patternTerm.subject === firstOption.value &&
-      patternTerm.predicate === secondOption.value &&
-      patternTerm.object === thirdOption.value
-      ? Option.some(patternTerm)
-      : Option.some(
-          Term.triple<any, any, any>(firstOption.value, secondOption.value, thirdOption.value),
-        );
-  }
-  return Term.isDefaultGraph(patternTerm) ? Option.none() : Option.some(patternTerm);
-};
-
-/**
- * Unifies a pattern term with a value, extending `map`; false on mismatch.
- * Plain branches rather than `Match`: it runs for every matched quad.
- */
-const unify = (
-  patternTerm: PatternTerm,
-  value: Term.GroundTerm,
-  map: Map<string, Term.GroundTerm>,
-): boolean => {
-  if (Term.isVariable(patternTerm)) {
-    const bound = map.get(patternTerm.value);
-    if (bound !== undefined) return bound.key === value.key;
-    map.set(patternTerm.value, value);
-    return true;
-  }
-  if (Term.isTriple(patternTerm)) {
-    return (
-      Term.isTriple(value) &&
-      unify(patternTerm.subject, value.subject, map) &&
-      unify(patternTerm.predicate, value.predicate, map) &&
-      unify(patternTerm.object, value.object, map)
-    );
-  }
-  return patternTerm.key === value.key;
-};
-
 const dedupeTriples = (quads: Stream.Stream<Term.Quad, Store.StoreError>) =>
   Stream.suspend(() => {
     const seen = StringMap.emptySet();
@@ -121,12 +66,47 @@ const dedupeTriples = (quads: Stream.Stream<Term.Quad, Store.StoreError>) =>
     });
   });
 
+/** The triples that match, by the store's own way of matching basic graph patterns. */
+const matchEntailed = (
+  evaluate: NonNullable<Store.QuadStoreShape['basicGraphPattern']>,
+  env: Env,
+  pattern: Omit<Store.QuadPattern, 'graph'>,
+): Stream.Stream<Term.Quad, Store.StoreError> =>
+  Stream.suspend(() => {
+    const {
+      subject: from = Term.variable('subject'),
+      predicate: by = Term.variable('predicate'),
+      object: to = Term.variable('object'),
+    } = pattern;
+    if (Term.isLiteral(from) || !(Term.isVariable(by) || Term.isNamedNode(by))) return Stream.empty;
+    return evaluate([{ _tag: 'TriplePattern', subject: from, predicate: by, object: to }], {
+      dataset: env.dataset,
+      activeGraph: env.graph,
+      bindings: B.empty,
+    });
+  }).pipe(
+    Stream.filterMap(({ map }) => {
+      const subject = pattern.subject ?? map.get('subject');
+      const predicate = pattern.predicate ?? map.get('predicate');
+      const object = pattern.object ?? map.get('object');
+      return subject !== undefined &&
+        predicate !== undefined &&
+        object !== undefined &&
+        Term.isSubject(subject) &&
+        Term.isNamedNode(predicate)
+        ? Result.succeed(Term.quad(subject, predicate, object))
+        : Result.failVoid;
+    }),
+  );
+
 /** Matches a quad pattern (without graph) in the active graph. */
 export const matchQuads = (
   env: Env,
   pattern: Omit<Store.QuadPattern, 'graph'>,
 ): Stream.Stream<Term.Quad, Store.StoreError> => {
   const active = env.graph;
+  const entailed = env.store.basicGraphPattern;
+  if (entailed !== undefined) return matchEntailed(entailed, env, pattern);
   if (Predicate.isTagged(active, 'NamedGraph')) {
     return env.store.match({ ...pattern, graph: active.graph });
   }
@@ -142,48 +122,6 @@ const concatAll = <A, X>(streams: ReadonlyArray<Stream.Stream<A, X>>): Stream.St
   Array.isReadonlyArrayEmpty(streams)
     ? Stream.empty
     : streams.reduce((accumulated, stream) => Stream.concat(accumulated, stream));
-
-interface GroundPattern {
-  readonly pattern: Ast.TriplePattern;
-  readonly quad: Omit<Store.QuadPattern, 'graph'>;
-  readonly unifyS: boolean;
-  readonly unifyP: boolean;
-  readonly unifyO: boolean;
-}
-
-const groundPattern = (pattern: Ast.TriplePattern, bindings: Bindings): GroundPattern => {
-  const firstOption = ground(pattern.subject, bindings);
-  const secondOption = ground(pattern.predicate, bindings);
-  const thirdOption = ground(pattern.object, bindings);
-  return {
-    pattern,
-    quad: {
-      subject: Option.getOrUndefined(firstOption),
-      predicate: Option.getOrUndefined(secondOption),
-      object: Option.getOrUndefined(thirdOption),
-    },
-    unifyS: Option.isNone(firstOption),
-    unifyP: Option.isNone(secondOption),
-    unifyO: Option.isNone(thirdOption),
-  };
-};
-
-/** Extends `b` with a matching quad's terms, or fails where a variable repeats with another value. */
-const bindQuad = (
-  group: GroundPattern,
-  bindings: Bindings,
-  quad: Term.Quad,
-): Result.Result<Bindings, undefined> => {
-  const map = StringMap.copy(bindings.map);
-  if (
-    (!group.unifyS || unify(group.pattern.subject, quad.subject, map)) &&
-    (!group.unifyP || unify(group.pattern.predicate, quad.predicate, map)) &&
-    (!group.unifyO || unify(group.pattern.object, quad.object, map))
-  ) {
-    return Result.succeed(new B.Bindings(map));
-  }
-  return Result.fail(undefined);
-};
 
 const matchTriple = (pattern: Ast.TriplePattern, env: Env, bindings: Bindings): S => {
   const groundPatternResult = groundPattern(pattern, bindings);
@@ -270,6 +208,9 @@ const yieldPerChunk = (stream: S, chunkSize: number): S =>
   );
 
 const evalBgp = (patterns: ReadonlyArray<Ast.TriplePattern>, env: Env, initial: Bindings): S => {
+  const entailed = env.store.basicGraphPattern;
+  if (entailed !== undefined && Array.isReadonlyArrayNonEmpty(patterns))
+    return entailed(patterns, { dataset: env.dataset, activeGraph: env.graph, bindings: initial });
   const snapshot = env.store.snapshotMatcher;
   const graph = singleGraph(env);
   if (snapshot !== undefined && Option.isSome(graph) && Array.isReadonlyArrayNonEmpty(patterns)) {
@@ -308,10 +249,10 @@ const collect = (
   env: Env,
   pattern: Omit<Store.QuadPattern, 'graph'>,
 ): E<ReadonlyArray<Term.Quad>> => {
-  const snapshot = env.store.snapshotMatcher;
+  const { snapshotMatcher: snapshot, basicGraphPattern } = env.store;
   const graph = singleGraph(env);
   // Without a stream: a path closure collects the matches of every node it reaches.
-  return snapshot !== undefined && Option.isSome(graph)
+  return snapshot !== undefined && basicGraphPattern === undefined && Option.isSome(graph)
     ? Effect.map(snapshot, (match) =>
         globalThis.Array.from(match({ ...pattern, graph: graph.value })),
       )
