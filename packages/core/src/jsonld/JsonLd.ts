@@ -288,7 +288,8 @@ const resolveInput = (
         .pipe(
           Effect.mapError((error) =>
             error.code === 'loading document failed' ||
-            error.code === 'multiple context link headers'
+            error.code === 'multiple context link headers' ||
+            error.code === 'invalid script element'
               ? error
               : JsonLdError.make('loading document failed', error.message),
           ),

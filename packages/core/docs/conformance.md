@@ -16,7 +16,7 @@ RDF results are compared with `Isomorphism.isomorphic`, JSON results structurall
 
 **SHACL**: the W3C SHACL test suite (`.test-suites/data-shapes`): all 98 SHACL Core tests pass. The 22 SHACL-SPARQL tests (`sparql/`) need a SPARQL evaluator; they run in `@thomasfosterau/effect-rdf/sparql`'s suite, where all 22 pass, and all 98 Core tests pass with the evaluator installed.
 
-**RDFS entailment** (root, `Rdfs.closure`): `test/rdfs/conformance.test.ts` runs the W3C RDF 1.1 Semantics tests (`rdf-tests/rdf/rdf11/rdf-mt`) whose regime is RDFS against `closure(…, { full: true })`: all 11 that need no recognised datatypes and expect a graph pass. Not run: the 11 that need D-entailment (`mf:recognizedDatatypes`) and the 2 inconsistency tests (`mf:result false`); the closure implements neither.
+**RDF Semantics** (root, `Rdfs.closure`): `test/rdfs/conformance.test.ts` runs the W3C RDF 1.1 and RDF 1.2 Semantics tests (`rdf-tests/rdf/rdf11/rdf-mt`, `rdf-tests/rdf/rdf12/rdf-semantics`) that need no recognised datatypes and expect a graph; under the RDF and RDFS regimes the action is closed with `closure(…, { full: true })` first. All 23 RDF 1.1 tests pass, and 18 of 20 RDF 1.2 tests: `triple-terms-propositions` and `reifies-range` are skipped, since the closure has no `rdfs:Proposition` rules. Not run: the tests that need D-entailment (`mf:recognizedDatatypes`) and the inconsistency tests (`mf:result false`); the closure implements neither.
 
 **N-Triples and N-Quads** (`/ntriples`): The full W3C rdf11 / rdf12 N-Triples and N-Quads suites pass (syntax and canonicalisation): `test/ntriples/conformance.test.ts`.
 
@@ -28,7 +28,7 @@ negative syntax and evaluation tests. Every positive test is additionally
 round-tripped through the serializer (and, where RDF-compatible, through a
 core dataset). See the test file for the documented skip list.
 
-**JSON-LD** (`/jsonld`): The W3C JSON-LD 1.1 expand, compact, flatten, toRdf, fromRdf, remote-doc and framing suites pass (`test/jsonld/`); the only tests skipped are JSON-LD 1.0-only ones and the ones that need generalized RDF.
+**JSON-LD** (`/jsonld`): The W3C JSON-LD 1.1 expand, compact, flatten, toRdf, fromRdf, remote-doc and framing suites pass (`test/jsonld/`); the only tests skipped are JSON-LD 1.0-only ones and the ones that need generalized RDF. Of the 50 tests of the HTML script extraction manifest, 42 pass; the 8 skipped are listed in the test file: four need an HTML `<base>` element resolved against the `base` option, three need a single flattened node kept in `@graph`, and `tr006` contradicts `te006`.
 
 **RDF/XML** (`/rdfxml`): Every test of the W3C RDF 1.1 and RDF 1.2 RDF/XML suites passes (`test/rdfxml/Conformance.test.ts`), including `rdf:version`, base direction via `its:dir`, triple terms and annotations.
 
@@ -50,14 +50,16 @@ manifests and data:
 
 - **Syntax**: 574 / 574 (SPARQL 1.0, 1.1 query and update, 1.2) — every
   positive test also round-trips through `Generator.print`.
-- **Evaluation**: 707 / 707 runnable query, update and CSV/TSV result tests
+- **Evaluation**: 744 / 744 runnable query, update and CSV/TSV result tests
   (SPARQL 1.0, 1.1, 1.2). Result sets are compared up to blank node renaming
   (numeric literals by value); ordered results check the `ORDER BY` keys.
-  Skipped (77): `sparql11/entailment` (70; entailment regimes are not
-  supported) and `sparql11/service` (7; federation needs remote endpoints,
+  The engine has no entailment regimes; the 39 `sparql11/entailment` tests that
+  hold under RDF or RDFS entailment query the data's `Rdfs.closure`.
+  Skipped (38): the other 31 `sparql11/entailment` tests (OWL, RIF and D
+  entailment) and `sparql11/service` (7; federation needs remote endpoints,
   so these run over HTTP below).
-- **Evaluation over HTTP** (`test/sparql/HttpEvalConformance.test.ts`): the same
-  707 / 707 runnable tests pass with each test's data loaded into an
+- **Evaluation over HTTP** (`test/sparql/HttpEvalConformance.test.ts`): 705 / 705
+  runnable tests pass with each test's data loaded into an
   in-process server and every query sent by the client, with results parsed
   from JSON, XML and TSV. Skipped: `sparql11/entailment` and
   `sparql11/service` (below).
@@ -96,9 +98,8 @@ with the evaluator installed.
 - The W3C SPARQL 1.0/1.1/1.2 evaluation tests run against SQLite (a fresh
   database per test) **and against PostgreSQL** (PGlite, PostgreSQL compiled
   to WASM, through a small `SqlClient` adapter in `test/sparql/sql/support/pglite.ts`):
-  707/707 runnable query, update and result-format tests pass on both (the
-  same 77 entailment and federation tests as the in-memory store are
-  skipped). More than half of the queries run entirely as one SQL statement.
+  705/705 runnable query, update and result-format tests pass on both (the 70
+  entailment and 7 federation tests are skipped). More than half of the queries run entirely as one SQL statement.
 - Differential tests compare the SQL store with the in-memory store on
   random queries over random datasets (including data that forces the
   exactness fallbacks).

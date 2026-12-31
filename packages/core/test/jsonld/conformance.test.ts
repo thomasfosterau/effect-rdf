@@ -26,8 +26,21 @@ const DIR = path.join(SUITES, 'json-ld-api', 'tests');
 const BASE = 'https://w3c.github.io/json-ld-api/tests/';
 const exists = fs.existsSync(path.join(DIR, 'expand-manifest.jsonld'));
 
+const HTML_BASE = 'the `base` option replaces the HTML <base> element instead of resolving it';
+const SINGLE_NODE_GRAPH = 'flattening to a single node compacts without the expected @graph';
+
 /** Tests deliberately skipped, with the reason. */
-const SKIP: globalThis.Record<string, string> = {};
+const SKIP: globalThis.Record<string, string> = {
+  'html#te020': HTML_BASE,
+  'html#te021': HTML_BASE,
+  'html#tr020': HTML_BASE,
+  'html#tr021': HTML_BASE,
+  'html#tf001': SINGLE_NODE_GRAPH,
+  'html#tf002': SINGLE_NODE_GRAPH,
+  'html#tf004': SINGLE_NODE_GRAPH,
+  'html#tr006':
+    'expects an empty graph where html#te006, on the same input, expects "loading document failed"',
+};
 
 interface TestEntry {
   readonly '@id': string;
@@ -135,27 +148,26 @@ const jsonResult = (actual: Json, test: TestEntry) => {
   return { ok: jsonLdEqual(actual, expected), actual };
 };
 
-runManifest('expand', 'expand-manifest.jsonld', (test, options) =>
+type Run = Parameters<typeof runManifest>[2];
+
+const runExpand: Run = (test, options) =>
   Effect.map(JsonLd.expand(BASE + test.input, options), (jsonObjectValues) =>
     jsonResult(jsonObjectValues, test),
-  ),
-);
+  );
 
-runManifest('compact', 'compact-manifest.jsonld', (test, options) =>
+const runCompact: Run = (test, options) =>
   Effect.map(
     JsonLd.compact(BASE + test.input, test.context ? readJson(test.context) : {}, options),
     (jsonObjectValue) => jsonResult(jsonObjectValue, test),
-  ),
-);
+  );
 
-runManifest('flatten', 'flatten-manifest.jsonld', (test, options) =>
+const runFlatten: Run = (test, options) =>
   Effect.map(
     JsonLd.flatten(BASE + test.input, test.context ? readJson(test.context) : undefined, options),
     (value) => jsonResult(value, test),
-  ),
-);
+  );
 
-runManifest('toRdf', 'toRdf-manifest.jsonld', (test, options) =>
+const runToRdf: Run = (test, options) =>
   Effect.map(JsonLd.toRdf(BASE + test.input, options), (actual) => {
     if (test.expect === undefined) return { ok: true, actual: Dataset.toNQuads(actual) };
     const expected = Dataset.fromIterable(
@@ -165,8 +177,21 @@ runManifest('toRdf', 'toRdf-manifest.jsonld', (test, options) =>
       ok: Isomorphism.isomorphic(actual, expected),
       actual: Dataset.toNQuads(actual),
     };
-  }),
-);
+  });
+
+runManifest('expand', 'expand-manifest.jsonld', runExpand);
+runManifest('compact', 'compact-manifest.jsonld', runCompact);
+runManifest('flatten', 'flatten-manifest.jsonld', runFlatten);
+runManifest('toRdf', 'toRdf-manifest.jsonld', runToRdf);
+
+// The HTML manifest mixes algorithms; each entry's type names its own.
+runManifest('html', 'html-manifest.jsonld', (test, options) => {
+  const types = test['@type'];
+  if (types.includes('jld:CompactTest')) return runCompact(test, options);
+  if (types.includes('jld:FlattenTest')) return runFlatten(test, options);
+  if (types.includes('jld:ToRDFTest')) return runToRdf(test, options);
+  return runExpand(test, options);
+});
 
 runManifest('fromRdf', 'fromRdf-manifest.jsonld', (test, options) =>
   Effect.suspend(() => {
@@ -177,11 +202,7 @@ runManifest('fromRdf', 'fromRdf-manifest.jsonld', (test, options) =>
   }),
 );
 
-runManifest('remote-doc', 'remote-doc-manifest.jsonld', (test, options) =>
-  Effect.map(JsonLd.expand(BASE + test.input, options), (jsonObjectValues) =>
-    jsonResult(jsonObjectValues, test),
-  ),
-);
+runManifest('remote-doc', 'remote-doc-manifest.jsonld', runExpand);
 
 afterAll(() => {
   if (!exists) return;
