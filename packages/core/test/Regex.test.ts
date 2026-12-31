@@ -147,10 +147,22 @@ describe('Regex (the linear-time engine)', () => {
       });
     });
 
-    it('keeps the last iteration of a group, where the JavaScript engine resets inner groups', () => {
-      // `((a)|(b))+` on "ab": ECMAScript clears group 2 when the second iteration takes the
-      // other branch; XPath (and this engine, in both dialects) keeps what it last matched.
-      expect(groupsOf(compiled('((a)|(b))+', 'ecma'), 'ab')).toEqual(['ab', 'b', 'a', 'b']);
+    it('unsets the groups inside a loop at each iteration', () => {
+      [
+        '((a)|(b))+',
+        '(?:(a)|b)*',
+        '(?:(a)|b){2}',
+        '^(?:(.)?a\\1)+$',
+        '(z)((a+)?(b+)?(c))*',
+      ].forEach((pattern) => {
+        const native = new RegExp(pattern, 'u');
+        ['ab', 'ba', 'babadad', 'zaacbbbcac'].forEach((input) => {
+          const expected = native.exec(input);
+          expect(groupsOf(compiled(pattern, 'ecma'), input), `/${pattern}/ on "${input}"`).toEqual(
+            expected === null ? null : globalThis.Array.from(expected),
+          );
+        });
+      });
     });
   });
 
@@ -182,7 +194,6 @@ describe('Regex (the linear-time engine)', () => {
       expect(xpath('^[a-]+$', '-a')).toBe(true);
       expect(xpath('^[a\\-z]+$', 'a-z')).toBe(true);
       expect(xpath('^[a\\-z]+$', 'b')).toBe(false);
-      expect(xpath('^[]]$', ']')).toBe(true);
       expect(xpath('^[\\p{L}-[\\p{Lu}]]$', 'a')).toBe(true);
       expect(xpath('^[\\p{L}-[\\p{Lu}]]$', 'A')).toBe(false);
     });
@@ -221,6 +232,13 @@ describe('Regex (the linear-time engine)', () => {
       ['(a', 'xpath', 'unterminated group'],
       ['a)', 'xpath', 'unmatched )'],
       ['*a', 'xpath', 'nothing to repeat'],
+      ['a**', 'xpath', 'nothing to repeat'],
+      ['a{2}{3}', 'ecma', 'nothing to repeat'],
+      ['{1}a', 'xpath', 'nothing to repeat'],
+      ['[]]', 'xpath', 'empty character class'],
+      ['(a\\1)', 'xpath', 'back-reference inside group 1'],
+      ['(?<x>a\\k<x>)', 'xpath', 'back-reference inside group 1'],
+      ['(?<x>a)(?<x>b)', 'xpath', 'duplicate group name x'],
       ['a{3,2}', 'xpath', 'out of order'],
       ['[a', 'xpath', 'unterminated character class'],
       ['[a', 'ecma', 'unterminated character class'],
@@ -368,6 +386,28 @@ describe('Regex (the linear-time engine)', () => {
       expect(replace('$$1')).toBe('$1 $1');
       expect(replace('$3$10$0')).toBe('$3a0$0 $3c0$0');
       expect(replace('$20')).toBe('b0 d0');
+    });
+
+    it('parses XPath replacement strings', () => {
+      const re = compiled('(\\w)(\\w)', 'xpath');
+      const replace = (template: string) =>
+        Result.map(Regex.parseReplacement(re, template), (parts) =>
+          Option.getOrUndefined(
+            Regex.replaceAll(re, 'ab', (captures) => Regex.fill(parts, 'ab', captures)),
+          ),
+        );
+      expect(replace('$2$1-$0')).toEqual(Result.succeed('ba-ab'));
+      expect(replace('$20')).toEqual(Result.succeed('b0'));
+      expect(replace('[$3]')).toEqual(Result.succeed('[]'));
+      expect(replace('\\$1\\\\')).toEqual(Result.succeed('$1\\'));
+      ['$', '$x', '\\', '\\n'].forEach((template) => {
+        expect(Result.isFailure(replace(template)), template).toBe(true);
+      });
+    });
+
+    it('charges a loop for the groups it unsets', () => {
+      const re = compiled(`^(?:${'(a)?'.repeat(500)})*\\1b`, 'xpath');
+      expect(Regex.search(re, 'a'.repeat(5000))).toBe(Regex.EXHAUSTED);
     });
 
     it('advances past an empty match by one code point', () => {
