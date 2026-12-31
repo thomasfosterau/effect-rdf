@@ -26,15 +26,21 @@ type Handler = (
 ) => Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError>;
 
 const respond =
-  (body: string, init: { status?: number; contentType?: string } = {}): Handler =>
+  (
+    body: string | Stream.Stream<string, HttpClientError.HttpClientError>,
+    init: { status?: number; contentType?: string } = {},
+  ): Handler =>
   (request) =>
     Effect.succeed(
       HttpClientResponse.fromWeb(
         request,
-        new Response(body, {
-          status: init.status ?? 200,
-          headers: init.contentType === undefined ? {} : { 'content-type': init.contentType },
-        }),
+        new Response(
+          Predicate.isString(body) ? body : Stream.toReadableStream(Stream.encodeText(body)),
+          {
+            status: init.status ?? 200,
+            headers: init.contentType === undefined ? {} : { 'content-type': init.contentType },
+          },
+        ),
       ),
     );
 
@@ -148,18 +154,6 @@ describe('SparqlClient errors', () => {
         ),
       );
       expect(turtle._tag).toBe('MalformedResponseError');
-      const notBoolean = yield* withMock(
-        respond('{"head":{"vars":[]},"results":{"bindings":[]}}', { contentType: JSON_RESULTS }),
-        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
-          Effect.flip(sparqlClientShape.ask('ASK {}')),
-        ),
-      );
-      expect(notBoolean._tag).toBe('MalformedResponseError');
-      const notSolutions = yield* withMock(
-        respond('{"head":{},"boolean":true}', { contentType: JSON_RESULTS }),
-        Effect.flip(selectAll),
-      );
-      expect(notSolutions._tag).toBe('MalformedResponseError');
       const noLocation = yield* withMock(
         respond('', { status: 201 }),
         Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
@@ -168,6 +162,102 @@ describe('SparqlClient errors', () => {
       );
       expect(noLocation._tag).toBe('MalformedResponseError');
     }),
+  );
+
+  it.effect('validates the rest of an ASK response after receiving the boolean', () =>
+    Effect.gen(function* () {
+      const error = yield* withMock(
+        respond(Stream.make('{"head":{},"boolean":true}', '!'), { contentType: JSON_RESULTS }),
+        Effect.flip(SparqlClient.ask('ASK {}')),
+      );
+      expect(error).toMatchObject({ _tag: 'MalformedResponseError', contentType: JSON_RESULTS });
+
+      const value = yield* withMock(
+        respond(Stream.make('{"boolean":false,', '"head":{}}'), { contentType: JSON_RESULTS }),
+        SparqlClient.ask('ASK {}'),
+      );
+      expect(value).toBe(false);
+    }),
+  );
+
+  it.effect('propagates a body read failure after an ASK boolean without retrying', () => {
+    let attempts = 0;
+    return withMock(
+      (request) => {
+        attempts++;
+        const failure = new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({ request, description: 'connection lost' }),
+        });
+        const body = Stream.concat(
+          Stream.succeed('{"head":{},"boolean":true}'),
+          Stream.fail(failure),
+        );
+        return respond(body, { contentType: JSON_RESULTS })(request);
+      },
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(SparqlClient.ask('ASK {}'));
+        expect(error).toMatchObject({
+          _tag: 'MalformedResponseError',
+          contentType: JSON_RESULTS,
+          cause: { _tag: 'HttpClientError', reason: { _tag: 'DecodeError' } },
+        });
+        expect(attempts).toBe(1);
+      }),
+      { retry: Schedule.recurs(1), retryWhile: () => true },
+    );
+  });
+
+  it.effect('rejects a missing results body and the wrong query form', () =>
+    Effect.gen(function* () {
+      const malformed = { _tag: 'MalformedResponseError', contentType: JSON_RESULTS };
+      const missing = yield* withMock(
+        respond('{"head":{}}', { contentType: JSON_RESULTS }),
+        Effect.flip(Stream.runDrain(SparqlClient.select('SELECT * {}'))),
+      );
+      expect(missing).toMatchObject(malformed);
+      const notBoolean = yield* withMock(
+        respond('{"head":{"vars":[]},"results":{"bindings":[]}}', { contentType: JSON_RESULTS }),
+        Effect.flip(SparqlClient.ask('ASK {}')),
+      );
+      expect(notBoolean).toMatchObject(malformed);
+      yield* withMock(
+        respond('{"head":{},"boolean":false}', { contentType: JSON_RESULTS }),
+        Effect.gen(function* () {
+          const client = yield* SparqlClient.SparqlClient;
+          const streamed = yield* Effect.flip(Stream.runDrain(client.select('SELECT * {}')));
+          expect(streamed).toMatchObject(malformed);
+          expect(yield* Effect.flip(client.selectAll('SELECT * {}'))).toMatchObject(malformed);
+        }),
+      );
+    }),
+  );
+
+  it.effect('keeps projected variables in order for an empty SELECT with the head last', () =>
+    withMock(
+      respond(Stream.make('{"results":{"bindings":[]},', '"head":{"vars":["z","a"]}}'), {
+        contentType: JSON_RESULTS,
+      }),
+      Effect.gen(function* () {
+        const client = yield* SparqlClient.SparqlClient;
+        expect(yield* client.selectAll('SELECT ?z ?a {}')).toEqual({
+          _tag: 'ResultSet',
+          variables: ['z', 'a'],
+          bindings: [],
+        });
+      }),
+    ),
+  );
+
+  it.effect('streams SELECT rows before validating later chunks', () =>
+    withMock(
+      respond(Stream.make('{"head":{"vars":[]},"results":{"bindings":[{}', ']}}!'), {
+        contentType: JSON_RESULTS,
+      }),
+      Effect.gen(function* () {
+        const first = yield* Stream.runHead(SparqlClient.select('SELECT * {}'));
+        expect(yield* Effect.fromOption(first)).toEqual({});
+      }),
+    ),
   );
 
   it.effect('rejects unsupported media types', () =>

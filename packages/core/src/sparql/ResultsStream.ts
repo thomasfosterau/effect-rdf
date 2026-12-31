@@ -94,9 +94,7 @@ const runSyncParse = (
 
 const decodeJsonString = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.String));
 const decodeRow = Schema.decodeUnknownResult(Schema.Record(Schema.String, Results.JsonTermSchema));
-const decodeHead = Schema.decodeUnknownResult(
-  Schema.Struct({ vars: Schema.optional(Schema.Array(Schema.String)) }),
-);
+const decodeHead = Schema.decodeUnknownResult(Results.JsonResultsSchema.fields.head);
 
 interface Frame {
   readonly type: 'object' | 'array';
@@ -133,36 +131,45 @@ export const json = (): Incremental => {
   let stringIsKey = false;
   let keyRaw = '';
   let primitive = false;
-  let capturing = false;
-  let capture: CaptureKind = 'head';
+  let capture = Option.none<CaptureKind>();
   let captureDepth = 0;
   let captureBuf = '';
   let captureStart = -1;
   let done = false;
   let sawHead = false;
-  let sawBody = false;
+  let bodyState: 'missing' | 'boolean' | 'results' | 'bindings' = 'missing';
   // The chunk being scanned and the events it completes.
   let chunk = '';
   let out: Array<ResultEvent> = [];
 
-  /** Whether a value starting here is one to capture, and which. */
-  const interesting = (): Option.Option<CaptureKind> => {
+  const rootMember = (key: string, index: number): Option.Option<CaptureKind> => {
+    if (key === 'head') {
+      if (sawHead) fail('json', 'Duplicate "head"');
+      return Option.some('head');
+    }
+    if (key !== 'boolean' && key !== 'results') return Option.none();
+    if (bodyState !== 'missing') fail('json', 'Expected exactly one of "boolean" or "results"');
+    bodyState = key;
+    if (key === 'boolean') return Option.some('boolean');
+    if (chunk[index] !== '{') fail('json', '"results" must be an object');
+    return Option.none();
+  };
+
+  /** Check the envelope as each value starts, even when the bindings array has no rows. */
+  const captureAt = (index: number): Option.Option<CaptureKind> => {
     const top = stack[stack.length - 1];
-    if (top === undefined) return Option.none();
-    if (stack.length === 1 && top.type === 'object') {
-      if (top.key === 'head') return Option.some('head');
-      if (top.key === 'boolean') return Option.some('boolean');
+    if (top === undefined) {
+      if (chunk[index] !== '{') fail('json', 'Expected a JSON object');
       return Option.none();
     }
-    if (
-      stack.length === 3 &&
-      top.type === 'array' &&
-      stack[0]?.key === 'results' &&
-      stack[1]?.type === 'object' &&
-      stack[1].key === 'bindings'
-    ) {
-      return Option.some('binding');
+    if (stack.length === 1) return rootMember(top.key, index);
+    if (stack[0]?.key !== 'results') return Option.none();
+    if (stack.length === 2 && top.key === 'bindings') {
+      if (bodyState === 'bindings') fail('json', 'Duplicate "bindings"');
+      if (chunk[index] !== '[') fail('json', '"bindings" must be an array');
+      bodyState = 'bindings';
     }
+    if (stack.length === 3 && stack[1]?.key === 'bindings') return Option.some('binding');
     return Option.none();
   };
 
@@ -177,12 +184,10 @@ export const json = (): Incremental => {
       out.push(variablesEvent(head.success.vars ?? []));
     } else if (kind === 'boolean') {
       if (!Predicate.isBoolean(value)) fail('json', '"boolean" must be true or false');
-      sawBody = true;
       out.push({ _tag: 'Boolean', value });
     } else {
       const row = decodeRow(value);
       if (Result.isFailure(row)) fail('json', `Invalid binding: ${row.failure.message}`);
-      sawBody = true;
       out.push({
         _tag: 'Solution',
         bindings: B.fromEntries(
@@ -197,19 +202,18 @@ export const json = (): Incremental => {
 
   /** Emits the captured value if it ends (exclusively) at `end` of the chunk. */
   const finish = (end: number) => {
-    if (!capturing || stack.length !== captureDepth) return;
+    if (Option.isNone(capture) || stack.length !== captureDepth) return;
     const text = captureBuf + chunk.slice(captureStart, end);
-    capturing = false;
+    const kind = capture.value;
+    capture = Option.none();
     captureBuf = '';
     captureStart = -1;
-    emit(capture, text);
+    emit(kind, text);
   };
   const valueStart = (index: number) => {
-    if (capturing) return;
-    const kind = interesting();
-    if (Option.isSome(kind)) {
-      capturing = true;
-      capture = kind.value;
+    if (Option.isSome(capture)) return;
+    capture = captureAt(index);
+    if (Option.isSome(capture)) {
       captureDepth = stack.length;
       captureStart = index;
       captureBuf = '';
@@ -310,7 +314,6 @@ export const json = (): Incremental => {
         if (stringIsKey) keyRaw += '\\';
       }
     } else {
-      if (Array.isReadonlyArrayEmpty(stack)) fail('json', 'Expected a JSON object');
       if (!primitive) {
         primitive = true;
         valueStart(index);
@@ -321,7 +324,7 @@ export const json = (): Incremental => {
   const push = (text: string): ReadonlyArray<ResultEvent> => {
     out = [];
     chunk = text;
-    if (capturing) captureStart = 0;
+    if (Option.isSome(capture)) captureStart = 0;
     const from = inString && chunk !== '' ? continueString() : 0;
     if (from < chunk.length) {
       // `replace` drives the scan: one callback per token, nothing is kept.
@@ -333,7 +336,7 @@ export const json = (): Incremental => {
         },
       );
     }
-    if (capturing) {
+    if (Option.isSome(capture)) {
       captureBuf += chunk.slice(captureStart);
       captureStart = 0;
     }
@@ -345,7 +348,9 @@ export const json = (): Incremental => {
     push,
     end: () => {
       if (!done || inString) fail('json', 'Unexpected end of document');
-      if (!sawHead && !sawBody) fail('json', 'Missing "head"');
+      if (!sawHead) fail('json', 'Missing "head"');
+      if (bodyState === 'missing') fail('json', 'Missing "boolean" or "results"');
+      if (bodyState === 'results') fail('json', 'Missing "bindings"');
       return [];
     },
   };
@@ -741,35 +746,14 @@ export const run = <E, R>(
  */
 export const parserFor = (
   mediaType: string,
-): Option.Option<{ readonly make: () => Incremental; readonly format: string }> => {
-  const codec = Results.codecFor(mediaType);
-  if (Option.isNone(codec)) return Option.none();
-  return Match.value(codec).pipe(
-    Match.when(
-      ({ value }) => value === Results.Json,
-      () => Option.some({ make: json, format: 'json' }),
-    ),
-    Match.when(
-      ({ value }) => value === Results.Xml,
-      () => Option.some({ make: xml, format: 'xml' }),
-    ),
-    Match.when(
-      ({ value }) => value === Results.Tsv,
-      () => Option.some({ make: tsv, format: 'tsv' }),
-    ),
-    Match.when(
-      ({ value }) => value === Results.Csv,
-      () => Option.some({ make: csv, format: 'csv' }),
-    ),
-    Match.orElse((found) => {
-      const value = found.value;
-      return Option.some({
-        make: () => buffered(value),
-        format: value.format.extensions[0] ?? 'csv',
-      });
-    }),
-  );
-};
+): Option.Option<{ readonly make: () => Incremental; readonly format: string }> =>
+  Option.map(Results.codecFor(mediaType), (codec) => {
+    if (codec === Results.Json) return { make: json, format: 'json' };
+    if (codec === Results.Xml) return { make: xml, format: 'xml' };
+    if (codec === Results.Tsv) return { make: tsv, format: 'tsv' };
+    if (codec === Results.Csv) return { make: csv, format: 'csv' };
+    return { make: () => buffered(codec), format: codec.format.extensions[0] ?? 'csv' };
+  });
 
 /**
  * Parses a results document of the given media type incrementally.

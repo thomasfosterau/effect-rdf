@@ -1,12 +1,52 @@
-import { describe, it } from '@effect/vitest';
+import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { Term } from '@thomasfosterau/effect-rdf';
 import { Xml } from '../../src/rdfxml/index.ts';
 import * as Bindings from '../../src/sparql/Bindings.ts';
 import * as Results from '../../src/sparql/Results.ts';
+
+describe('SPARQL Results JSON', () => {
+  const decode = Schema.decodeUnknownResult(Results.JsonResultsSchema);
+  const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+  [
+    { head: {} },
+    { boolean: false },
+    { results: { bindings: [] } },
+    { head: {}, results: {} },
+    { head: {}, boolean: false, results: { bindings: [] } },
+    { head: {}, results: { bindings: [] }, boolean: true },
+  ].forEach((doc) => {
+    const input = toJson(doc);
+    it.effect(`rejects ${input}`, () =>
+      Effect.gen(function* () {
+        expect(Result.isFailure(decode(doc))).toBe(true);
+        const error = yield* Effect.flip(Results.Json.parse(input));
+        expect(error).toBeInstanceOf(Results.ResultsParseError);
+        expect(error.format).toBe('json');
+      }),
+    );
+  });
+
+  it.effect('accepts false and empty bindings without counting extension members', () =>
+    Effect.gen(function* () {
+      const ask = { boolean: false, head: {}, extra: 1 };
+      const select = { head: { vars: ['x'] }, results: { bindings: [] } };
+      expect(decode(ask)).toEqual(Result.succeed({ boolean: false, head: {} }));
+      expect(decode(select)).toEqual(Result.succeed(select));
+      expect(yield* Results.Json.parse(toJson(ask))).toEqual({ _tag: 'Boolean', value: false });
+      expect(yield* Results.Json.parse(toJson(select))).toEqual({
+        _tag: 'ResultSet',
+        variables: ['x'],
+        bindings: [],
+      });
+    }),
+  );
+});
 
 // Variable names: valid SPARQL VARNAMEs, some of them unusual.
 const VARIABLES = ['s', 'o', 'x1', '_', 'é', 'a_b', '\u{1d11e}', '1st'];

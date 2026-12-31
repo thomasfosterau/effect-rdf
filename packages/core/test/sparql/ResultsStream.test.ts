@@ -43,12 +43,13 @@ const chunked = (text: string, size: number): Stream.Stream<string> =>
     ),
   );
 
-const collect = (mediaType: string, text: string, size: number) =>
-  Stream.runCollect(
-    Option.getOrElse(ResultsStream.parse(mediaType, chunked(text, size)), () =>
-      assert.fail(`Unsupported media type ${mediaType}`),
-    ),
+const parse = (mediaType: string, input: Stream.Stream<string>) =>
+  Option.getOrElse(ResultsStream.parse(mediaType, input), () =>
+    assert.fail(`Unsupported media type ${mediaType}`),
   );
+
+const collect = (mediaType: string, text: string, size: number) =>
+  Stream.runCollect(parse(mediaType, chunked(text, size)));
 
 const solutions = (events: ReadonlyArray<ResultsStream.ResultEvent>) =>
   events.flatMap((event) => (Predicate.isTagged(event, 'Solution') ? [event.bindings] : []));
@@ -136,6 +137,82 @@ describe('ResultsStream', () => {
     expect(xml.push('teral></binding></result></results></sparql>')).toHaveLength(1);
     expect(xml.end()).toEqual([]);
   });
+
+  [1, 1024].forEach((size) => {
+    it.effect(`distinguishes zero JSON solutions, one empty solution and false (${size})`, () =>
+      Effect.gen(function* () {
+        const mediaType = Results.Json.format.mediaType;
+        const empty = yield* collect(mediaType, '{"head":{},"results":{"bindings":[]}}', size);
+        expect(empty).toEqual([{ _tag: 'Variables', variables: [] }]);
+
+        const single = yield* collect(
+          mediaType,
+          '{"extra":{"head":{},"boolean":true},"results":{"extra":{"bindings":[{}]},"bindings":[{}]},"head":{"vars":["z","a"]}}',
+          size,
+        );
+        expect(single).toEqual([
+          { _tag: 'Solution', bindings: Bindings.empty },
+          { _tag: 'Variables', variables: ['z', 'a'] },
+        ]);
+
+        const ask = yield* collect(mediaType, '{"boolean":false,"head":{}}', size);
+        expect(ask).toEqual([
+          { _tag: 'Boolean', value: false },
+          { _tag: 'Variables', variables: [] },
+        ]);
+      }),
+    );
+
+    it.effect(`rejects missing, malformed and duplicate JSON results members (${size})`, () =>
+      Effect.forEach(
+        [
+          '[{"head":{},"boolean":false}]',
+          '{"head":{}}',
+          '{"results":{"bindings":[{}]}}',
+          '{"boolean":false}',
+          '{"head":{"link":[1]},"boolean":true}',
+          '{"head":{},"boolean":"false"}',
+          '{"head":{},"results":[]}',
+          '{"head":{},"results":{}}',
+          '{"head":{},"results":{"bindings":{}}}',
+          '{"head":{},"results":{"bindings":[null]}}',
+          '{"head":{},"results":{"bindings":[]},"boolean":false}',
+          '{"head":{},"boolean":false,"results":{"bindings":[{}]}}',
+          '{"head":{},"extra":{"boolean":true,"results":{"bindings":[]}}}',
+          '{"extra":{"head":{}},"boolean":true}',
+          '{"head":{},"results":{"extra":{"bindings":[]}}}',
+          '{"head":{},"he\\u0061d":{},"boolean":true}',
+          '{"head":{},"boolean":true,"boolean":false}',
+          '{"head":{},"results":{"bindings":[]},"results":{"bindings":[]}}',
+          '{"head":{},"results":{"bindings":[{}],"bindings":[]}}',
+        ],
+        Effect.fnUntraced(function* (text) {
+          const error = yield* Effect.flip(collect(Results.Json.format.mediaType, text, size));
+          expect(error, text).toBeInstanceOf(Results.ResultsParseError);
+          expect(error.format, text).toBe('json');
+        }),
+        { concurrency: 1, discard: true },
+      ),
+    );
+  });
+
+  it.effect('delivers JSON solutions before a later chunk fails', () =>
+    Effect.gen(function* () {
+      const input = Stream.concat(
+        Stream.succeed('{"head":{},"results":{"bindings":[{}'),
+        Stream.succeed(']}} trailing'),
+      );
+      const seen: Array<string> = [];
+      const error = yield* Effect.flip(
+        Stream.runForEach(parse(Results.Json.format.mediaType, input), (event) =>
+          Effect.sync(() => seen.push(event._tag)),
+        ),
+      );
+      expect(seen).toEqual(['Variables', 'Solution']);
+      expect(error).toBeInstanceOf(Results.ResultsParseError);
+      expect(error.format).toBe('json');
+    }),
+  );
 
   it.effect('accepts members in any order and unknown members', () =>
     Effect.gen(function* () {
