@@ -25,12 +25,12 @@ import * as Iri from '../../Iri.ts';
 import * as Term from '../../Term.ts';
 import { rdf, xsd } from '../../Vocab.ts';
 import * as Lexical from '../../ntriples/Lexical.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
-import * as Str from 'effect/String';
+import * as String from 'effect/String';
 import * as Grammar from '../Grammar.ts';
 
 /** @internal */
@@ -189,7 +189,7 @@ class Builder {
     this.graph = this.runGraph;
     this.inGraph = this.runInGraph;
     this.base = this.runBase;
-    Arr.forEach(Arr.reverse(this.runPrefixes), (binding) => this.restorePrefix(binding));
+    Array.forEach(Array.reverse(this.runPrefixes), (binding) => this.restorePrefix(binding));
     this.runPrefixes.length = 0;
   }
 
@@ -210,8 +210,8 @@ class Builder {
     frame.triple = noTriple;
   }
 
-  emit(s: Term.Subject, p: Term.Predicate, o: Term.Object): void {
-    this.out.push(new Term.Quad(s, p, o, this.graph));
+  emit(subject: Term.Subject, predicate: Term.Predicate, options: Term.Object): void {
+    this.out.push(new Term.Quad(subject, predicate, options, this.graph));
   }
 
   fresh(): Term.BlankNode {
@@ -259,7 +259,7 @@ class Builder {
 }
 
 /** The builder of the parser running the grammar. */
-let b: Builder = new Builder({
+let other: Builder = new Builder({
   trig: false,
   baseIri: Option.none(),
   blankNodePrefix: '',
@@ -274,7 +274,7 @@ const lit = Token.literal;
 const skip = Grammar.skip;
 
 /** Runs `f` at the current offset, consuming nothing (never skipped by the compiler). */
-const act = (f: (pos: number) => void): P<number> => Parser.tap(Parser.location, f);
+const act = (transform: (pos: number) => void): P<number> => Parser.tap(Parser.location, transform);
 
 /** Throws `message` at the current offset. */
 const failHere = <A = never>(message: string): P<A> =>
@@ -288,7 +288,7 @@ const failWith = <A = never>(diagnose: (input: string, pos: number) => Stop): P<
     throw diagnose(state.input, state.pos);
   });
 
-const at = (s: string): P<unknown> => Parser.peek(lit(s));
+const at = (text: string): P<unknown> => Parser.peek(lit(text));
 
 const nameChar = Token.oneOf([Grammar.pnChars, ':']);
 const notName = Parser.not(nameChar);
@@ -319,12 +319,12 @@ const scan = (
   start: number,
   step: (i: number) => number | Option.Option<Stop>,
 ): Option.Option<Stop> => {
-  let i = start;
+  let currentStart = start;
   let error = Option.none<Stop>();
   for (;;) {
-    const next = step(i);
+    const next = step(currentStart);
     if (Predicate.isNumber(next)) {
-      i = next;
+      currentStart = next;
       continue;
     }
     error = next;
@@ -338,45 +338,47 @@ const fail = (message: string, pos: number): Option.Option<Stop> =>
 
 /** The error in the IRI at `start`, or `None`; `end` bounds an IRI that matched. */
 const iriError = (input: string, start: number, end = input.length): Option.Option<Stop> =>
-  scan(start + 1, (i) => {
-    if (i >= end) return end === input.length ? fail('Unterminated IRI', start) : Option.none();
-    const c = input.charCodeAt(i);
-    if (c === C_GT) return Option.none();
-    if (c === C_BACKSLASH) {
-      const decoded = Lexical.decodeUchar(input, i);
-      if (isDecodeError(decoded)) return fail(decoded.message, i);
+  scan(start + 1, (total) => {
+    if (total >= end) return end === input.length ? fail('Unterminated IRI', start) : Option.none();
+    const code = input.charCodeAt(total);
+    if (code === C_GT) return Option.none();
+    if (code === C_BACKSLASH) {
+      const decoded = Lexical.decodeUchar(input, total);
+      if (isDecodeError(decoded)) return fail(decoded.message, total);
       if (!Lexical.isIriChar(decoded.value.codePointAt(0) ?? 0)) {
-        return fail('Escaped character is not allowed in an IRI', i);
+        return fail('Escaped character is not allowed in an IRI', total);
       }
-      return i + decoded.length;
+      return total + decoded.length;
     }
-    if (!Lexical.isIriChar(c)) return fail('Invalid character in IRI', i);
-    return i + 1;
+    if (!Lexical.isIriChar(code)) return fail('Invalid character in IRI', total);
+    return total + 1;
   });
 
 /** The error in the string at `start`, or `None`; `end` bounds a string that matched. */
 const stringError = (input: string, start: number, end = input.length): Option.Option<Stop> => {
-  const q = input.charCodeAt(start);
-  const long = input.charCodeAt(start + 1) === q && input.charCodeAt(start + 2) === q;
-  if (!long && input.charCodeAt(start + 1) === q) return Option.none();
-  return scan(start + (long ? 3 : 1), (i) => {
-    if (i >= end) {
+  const code = input.charCodeAt(start);
+  const long = input.charCodeAt(start + 1) === code && input.charCodeAt(start + 2) === code;
+  if (!long && input.charCodeAt(start + 1) === code) return Option.none();
+  return scan(start + (long ? 3 : 1), (total) => {
+    if (total >= end) {
       return end === input.length ? fail('Unterminated string literal', start) : Option.none();
     }
-    const c = input.charCodeAt(i);
-    if (c === q) {
+    const value = input.charCodeAt(total);
+    if (value === code) {
       if (!long) return Option.none();
-      if (input.charCodeAt(i + 1) === q && input.charCodeAt(i + 2) === q) return Option.none();
-      return i + 1;
+      if (input.charCodeAt(total + 1) === code && input.charCodeAt(total + 2) === code)
+        return Option.none();
+      return total + 1;
     }
-    if (c === C_BACKSLASH) {
-      if (Option.isSome(Lexical.decodeEchar(input.charCodeAt(i + 1)))) return i + 2;
-      const decoded = Lexical.decodeUchar(input, i);
-      if (isDecodeError(decoded)) return fail(decoded.message, i);
-      return i + decoded.length;
+    if (value === C_BACKSLASH) {
+      if (Option.isSome(Lexical.decodeEchar(input.charCodeAt(total + 1)))) return total + 2;
+      const decoded = Lexical.decodeUchar(input, total);
+      if (isDecodeError(decoded)) return fail(decoded.message, total);
+      return total + decoded.length;
     }
-    if (!long && (c === 0x0a || c === 0x0d)) return fail('Line break in string literal', i);
-    return i + 1;
+    if (!long && (value === 0x0a || value === 0x0d))
+      return fail('Line break in string literal', total);
+    return total + 1;
   });
 };
 
@@ -392,36 +394,36 @@ const diagnosis =
 /** `IRIREF` (at a `<`), resolved against the base. */
 const iri: P<Term.NamedNode> = Parser.preceded(
   act((pos) => {
-    b.iriStart = pos;
+    other.iriStart = pos;
   }),
   Parser.terminated(
     Parser.alt(Parser.backtrack(Grammar.iriRef), failWith(diagnosis(iriError, 'Invalid IRI'))),
     act((pos) => {
-      b.iriEnd = pos;
+      other.iriEnd = pos;
     }),
   ),
 ).pipe(
   Parser.map((value) => {
-    const start = b.iriStart;
+    const start = other.iriStart;
     // Escapes (which shorten the value) may decode to characters an IRI cannot contain
-    if (b.iriEnd - start - 2 !== value.length) {
-      const error = iriError(b.input, start, b.iriEnd);
+    if (other.iriEnd - start - 2 !== value.length) {
+      const error = iriError(other.input, start, other.iriEnd);
       if (Option.isSome(error)) throw error.value;
     }
-    if (Option.isNone(b.base)) {
+    if (Option.isNone(other.base)) {
       if (!Lexical.isAbsoluteIri(value)) {
         throw new Stop(`Relative IRI <${value}> cannot be resolved without a base IRI`, start);
       }
       return new Term.NamedNode(value);
     }
-    return new Term.NamedNode(Iri.resolve(value, b.base.value));
+    return new Term.NamedNode(Iri.resolve(value, other.base.value));
   }),
 );
 
 /** Fails when a prefix name is followed by a dot (which `PN_PREFIX` cannot end with). */
 const noTrailingDot: P<void> = Parser.make<void>((state) => {
   if (state.input.charCodeAt(state.pos) === C_DOT) {
-    throw new Stop('A prefix name must not end with "."', state.pos - b.prefix.length);
+    throw new Stop('A prefix name must not end with "."', state.pos - other.prefix.length);
   }
   return undefined;
 });
@@ -430,7 +432,7 @@ const noTrailingDot: P<void> = Parser.make<void>((state) => {
 const prefixLabel: P<string> = Parser.alt(
   Parser.terminated(
     Parser.tap(Grammar.pnPrefix, (prefix) => {
-      b.prefix = prefix;
+      other.prefix = prefix;
     }),
     noTrailingDot,
   ),
@@ -441,20 +443,20 @@ const prefixLabel: P<string> = Parser.alt(
 /** Fails on the escapes that end a local name early: `%` or `\` (after any dots). */
 const localTail: P<void> = Parser.make<void>((state) => {
   const input = state.input;
-  const i = skipDots(input, state.pos);
-  const c = input.charCodeAt(i);
-  if (c === C_PERCENT) throw new Stop('Invalid percent escape', i);
-  if (c === C_BACKSLASH) throw new Stop('Invalid escape in local name', i);
+  const index = skipDots(input, state.pos);
+  const code = input.charCodeAt(index);
+  if (code === C_PERCENT) throw new Stop('Invalid percent escape', index);
+  if (code === C_BACKSLASH) throw new Stop('Invalid escape in local name', index);
   return undefined;
 });
 
 const prefixedName: P<Term.NamedNode> = Parser.preceded(
   Parser.seq(
     act((pos) => {
-      b.nameStart = pos;
+      other.nameStart = pos;
     }),
     Parser.tap(prefixLabel, (prefix) => {
-      b.prefix = prefix;
+      other.prefix = prefix;
     }),
   ),
   Parser.alt(
@@ -463,13 +465,14 @@ const prefixedName: P<Term.NamedNode> = Parser.preceded(
       Parser.terminated(Parser.alt(Grammar.pnLocal, Parser.succeed('')), localTail),
     ).pipe(
       Parser.map((local) => {
-        const ns = MutableHashMap.get(b.prefixes, b.prefix);
-        if (Option.isNone(ns)) throw new Stop(`Undefined prefix "${b.prefix}:"`, b.nameStart);
+        const ns = MutableHashMap.get(other.prefixes, other.prefix);
+        if (Option.isNone(ns))
+          throw new Stop(`Undefined prefix "${other.prefix}:"`, other.nameStart);
         return new Term.NamedNode(ns.value + local);
       }),
     ),
     Parser.make<Term.NamedNode>(() => {
-      throw new Stop('Expected a prefixed name', b.nameStart);
+      throw new Stop('Expected a prefixed name', other.nameStart);
     }),
   ),
 );
@@ -479,12 +482,12 @@ const blankNode: P<Term.BlankNode> = Parser.alt(
   Parser.preceded(lit('_:'), failHere<string>('Invalid blank node label')),
 ).pipe(
   Parser.map((label) => {
-    const found = MutableHashMap.get(b.labels, label);
+    const found = MutableHashMap.get(other.labels, label);
     if (Option.isSome(found)) return found.value;
     const node = new Term.BlankNode(
-      b.options.blankNodePrefix + (label.startsWith('_') ? `_${label}` : label),
+      other.options.blankNodePrefix + (label.startsWith('_') ? `_${label}` : label),
     );
-    MutableHashMap.set(b.labels, label, node);
+    MutableHashMap.set(other.labels, label, node);
     return node;
   }),
 );
@@ -500,7 +503,7 @@ const resource: P<Term.NamedNode | Term.BlankNode> = Parser.alt(
 /** Any of the four string forms (at a quote), returning the value. */
 const string: P<string> = Parser.preceded(
   act((pos) => {
-    b.stringStart = pos;
+    other.stringStart = pos;
   }),
   Parser.terminated(
     Parser.alt(
@@ -508,18 +511,19 @@ const string: P<string> = Parser.preceded(
       failWith(diagnosis(stringError, 'Invalid string literal')),
     ),
     act((pos) => {
-      b.stringEnd = pos;
+      other.stringEnd = pos;
     }),
   ),
 ).pipe(
   Parser.map((value) => {
     // Numeric escapes (which shorten the value) may encode surrogates, which the terminal accepts
-    const input = b.input;
-    const start = b.stringStart;
-    const q = input.charCodeAt(start);
-    const quotes = input.charCodeAt(start + 1) === q && input.charCodeAt(start + 2) === q ? 6 : 2;
-    if (b.stringEnd - start - quotes !== value.length) {
-      const error = stringError(input, start, b.stringEnd);
+    const input = other.input;
+    const start = other.stringStart;
+    const code = input.charCodeAt(start);
+    const quotes =
+      input.charCodeAt(start + 1) === code && input.charCodeAt(start + 2) === code ? 6 : 2;
+    if (other.stringEnd - start - quotes !== value.length) {
+      const error = stringError(input, start, other.stringEnd);
       if (Option.isSome(error)) throw error.value;
     }
     return value;
@@ -536,32 +540,32 @@ const languageTag: P<Lexical.LanguageTag> = Parser.preceded(
   lit('@'),
   Parser.preceded(
     act((pos) => {
-      b.tagStart = pos;
+      other.tagStart = pos;
     }),
     Token.takeWhile([Grammar.alphanumeric, '-']),
   ),
 ).pipe(
   Parser.map((text) => {
     const tag = Lexical.parseLanguageTag(text);
-    if (Option.isNone(tag)) throw new Stop('Invalid language tag', b.tagStart);
+    if (Option.isNone(tag)) throw new Stop('Invalid language tag', other.tagStart);
     return tag.value;
   }),
 );
 
 /** The literal read, with a language tag or datatype. */
 const annotatedLiteral = (annotation: Lexical.LanguageTag | Term.NamedNode): Term.Literal => {
-  const result = Lexical.makeLiteral(b.literalValue, annotation);
-  if (Predicate.isString(result)) throw new Stop(result, b.literalStart);
+  const result = Lexical.makeLiteral(other.literalValue, annotation);
+  if (Predicate.isString(result)) throw new Stop(result, other.literalStart);
   return result;
 };
 
 const rdfLiteral: P<Term.Literal> = Parser.preceded(
   Parser.seq(
     act((pos) => {
-      b.literalStart = pos;
+      other.literalStart = pos;
     }),
     Parser.tap(string, (value) => {
-      b.literalValue = value;
+      other.literalValue = value;
     }),
     skip,
   ),
@@ -571,7 +575,7 @@ const rdfLiteral: P<Term.Literal> = Parser.preceded(
       Parser.alt(lit('^^'), Parser.preceded(at('^'), failHere("Expected '^^'"))),
       Parser.preceded(skip, datatype),
     ).pipe(Parser.map(annotatedLiteral)),
-    Parser.make<Term.Literal>(() => Term.literal(b.literalValue)),
+    Parser.make<Term.Literal>(() => Term.literal(other.literalValue)),
   ),
 );
 
@@ -599,7 +603,7 @@ const simpleObject: P<Term.Object> = Parser.alt(
 );
 
 const anon: P<Term.BlankNode> = Parser.seq(lit('['), Token.takeWhile(' \t\r\n'), lit(']')).pipe(
-  Parser.map(() => b.fresh()),
+  Parser.map(() => other.fresh()),
 );
 
 /** `iri | BlankNode`, including `[]`. */
@@ -657,7 +661,7 @@ const tripleTermDef: P<Term.Triple> = Parser.seq(
   Parser.preceded(skip, verb),
   Parser.preceded(skip, innerObject(false)),
   Parser.preceded(skip, Parser.alt(lit(')>>'), failHere("Expected ')>>'"))),
-).pipe(Parser.map(([s, p, o]) => new Term.Triple(s, p, o)));
+).pipe(Parser.map(([node, namedNode, options]) => new Term.Triple(node, namedNode, options)));
 
 const startsReifierId: P<unknown> = Parser.peek(
   Parser.alt(
@@ -693,20 +697,20 @@ const reifiedTripleDef: P<Term.NamedNode | Term.BlankNode> = Parser.seq(
   ),
   Parser.alt(lit('>>'), failHere("Expected '>>'")),
 ).pipe(
-  Parser.map(([s, p, o, r]) => {
-    const reifier = Option.getOrElse(Option.flatten(r), () => b.fresh());
-    b.emit(reifier, rdf.reifies, new Term.Triple(s, p, o));
+  Parser.map(([node, namedNode, options, option]) => {
+    const reifier = Option.getOrElse(Option.flatten(option), () => other.fresh());
+    other.emit(reifier, rdf.reifies, new Term.Triple(node, namedNode, options));
     return reifier;
   }),
 );
 
 const blankNodePropertyList: P<Term.BlankNode> = Parser.seq(
-  Parser.tap(lit('[').pipe(Parser.map(() => b.fresh())), (node) => b.push(node)),
+  Parser.tap(lit('[').pipe(Parser.map(() => other.fresh())), (node) => other.push(node)),
   Parser.preceded(skip, predicateObjectList),
   Parser.preceded(skip, Parser.alt(lit(']'), failHere("Expected ']'"))),
 ).pipe(
   Parser.tap(() => {
-    b.depth--;
+    other.depth--;
   }),
   Parser.map(([node]) => node),
 );
@@ -724,13 +728,13 @@ const collection: P<Term.NamedNode | Term.BlankNode> = Parser.preceded(
   ),
 ).pipe(
   Parser.map((items) => {
-    if (Arr.isReadonlyArrayEmpty(items)) return rdf.nil;
+    if (Array.isReadonlyArrayEmpty(items)) return rdf.nil;
     // Each cell is labelled before the next: `( a b )` is `_:c0 first a ; rest _:c1`, …
-    const head = b.fresh();
-    Arr.reduce<Term.Object, Term.NamedNode | Term.BlankNode>(items, head, (cell, item, i) => {
-      b.emit(cell, rdf.first, item);
-      const next = i + 1 < items.length ? b.fresh() : rdf.nil;
-      b.emit(cell, rdf.rest, next);
+    const head = other.fresh();
+    Array.reduce<Term.Object, Term.NamedNode | Term.BlankNode>(items, head, (cell, item, index) => {
+      other.emit(cell, rdf.first, item);
+      const next = index + 1 < items.length ? other.fresh() : rdf.nil;
+      other.emit(cell, rdf.rest, next);
       return next;
     });
     return head;
@@ -742,7 +746,7 @@ const collection: P<Term.NamedNode | Term.BlankNode> = Parser.preceded(
  * rules, and leaves inlined into the recursive productions would make their
  * stack frames (and so the nesting the parser supports) much larger.
  */
-const rule = <A>(p: P<A>): P<A> => Parser.suspend(() => p);
+const rule = <A>(parser: P<A>): P<A> => Parser.suspend(() => parser);
 
 const objectDef: P<Term.Object> = Parser.alt(
   Parser.preceded(at('<<('), tripleTerm),
@@ -760,12 +764,12 @@ const objectDef: P<Term.Object> = Parser.alt(
 // Predicate-object lists
 // -----------------------------------------------------------------------------
 
-const freshNode: P<Term.BlankNode> = Parser.make<Term.BlankNode>(() => b.fresh());
+const freshNode: P<Term.BlankNode> = Parser.make<Term.BlankNode>(() => other.fresh());
 
-const emitObject: P<Term.Object> = Parser.tap(object, (o) => {
-  const frame = b.frame();
-  b.emit(frame.subject, frame.predicate, o);
-  frame.object = o;
+const emitObject: P<Term.Object> = Parser.tap(object, (options) => {
+  const frame = other.frame();
+  other.emit(frame.subject, frame.predicate, options);
+  frame.object = options;
   frame.reifier = noReifier;
   frame.triple = noTriple;
 });
@@ -779,7 +783,7 @@ const frameTriple = (frame: Frame): Term.Triple => {
 };
 
 const reifies = (frame: Frame, reifier: Term.NamedNode | Term.BlankNode): void => {
-  b.emit(reifier, rdf.reifies, frameTriple(frame));
+  other.emit(reifier, rdf.reifies, frameTriple(frame));
 };
 
 // `~ r` names a reifier of the triple; `{| … |}` describes it (a fresh one if none was named).
@@ -790,29 +794,29 @@ const annotation: P<unknown> = Parser.repeat(
       Parser.tap(
         Parser.preceded(Parser.seq(lit('~'), skip), Parser.alt(reifierId, freshNode)),
         (reifier) => {
-          const frame = b.frame();
+          const frame = other.frame();
           reifies(frame, reifier);
           frame.reifier = Option.some(reifier);
         },
       ),
       Parser.seq(
         Parser.tap(lit('{|'), () => {
-          const frame = b.frame();
+          const frame = other.frame();
           if (Option.isSome(frame.reifier)) {
-            b.push(frame.reifier.value);
+            other.push(frame.reifier.value);
             return;
           }
-          const reifier = b.fresh();
+          const reifier = other.fresh();
           frame.reifier = Option.some(reifier);
           reifies(frame, reifier);
-          b.push(reifier);
+          other.push(reifier);
         }),
         Parser.preceded(skip, predicateObjectList),
         Parser.preceded(skip, Parser.alt(lit('|}'), failHere("Expected '|}'"))),
       ).pipe(
         Parser.tap(() => {
-          b.depth--;
-          b.frame().reifier = noReifier;
+          other.depth--;
+          other.frame().reifier = noReifier;
         }),
       ),
     ),
@@ -828,8 +832,8 @@ const objectList: P<unknown> = Parser.seq(
   ),
 );
 
-const setPredicate: P<Term.NamedNode> = Parser.tap(rule(verb), (p) => {
-  b.frame().predicate = p;
+const setPredicate: P<Term.NamedNode> = Parser.tap(rule(verb), (namedNode) => {
+  other.frame().predicate = namedNode;
 });
 
 const startsVerb: P<unknown> = Parser.peek(
@@ -856,11 +860,11 @@ const predicateObjectListDef: P<unknown> = Parser.seq(
 const describing = (subject: P<Term.Subject>, rest: P<unknown>): P<unknown> =>
   Parser.terminated(
     Parser.preceded(
-      Parser.tap(subject, (s) => b.push(s)),
+      Parser.tap(subject, (state) => other.push(state)),
       rest,
     ),
     act(() => {
-      b.depth--;
+      other.depth--;
     }),
   );
 
@@ -900,7 +904,7 @@ const prefixDirective = (turtle: boolean): P<unknown> =>
     turtle ? Parser.preceded(skip, expectDot("'.' after @prefix")) : Parser.succeed(undefined),
   ).pipe(
     Parser.tap(([[, prefix], ref]) => {
-      b.setPrefix(prefix, ref.value);
+      other.setPrefix(prefix, ref.value);
     }),
   );
 
@@ -910,7 +914,7 @@ const baseDirective = (turtle: boolean): P<unknown> =>
     turtle ? Parser.preceded(skip, expectDot("'.' after @base")) : Parser.succeed(undefined),
   ).pipe(
     Parser.tap(([ref]) => {
-      b.base = Option.some(ref.value);
+      other.base = Option.some(ref.value);
     }),
   );
 
@@ -952,19 +956,19 @@ const endOfStatement: P<unknown> = Parser.preceded(
 
 const turtleStatement: P<unknown> = Parser.alt(directive, Parser.seq(triples, endOfStatement));
 
-const pending = (p: P<Term.NamedNode | Term.BlankNode>): P<unknown> =>
-  Parser.tap(p, (node) => {
-    b.pending = node;
+const pending = (parser: P<Term.NamedNode | Term.BlankNode>): P<unknown> =>
+  Parser.tap(parser, (node) => {
+    other.pending = node;
   });
 
 /** A graph block opened with `{` after `pending`, or properties of `pending`. */
 const graphOrProperties: P<unknown> = Parser.preceded(
   skip,
   Parser.alt(
-    Parser.tap(lit('{'), () => b.openGraph(b.pending)),
+    Parser.tap(lit('{'), () => other.openGraph(other.pending)),
     Parser.seq(
       describing(
-        Parser.make<Term.Subject>(() => b.pending),
+        Parser.make<Term.Subject>(() => other.pending),
         predicateObjectList,
       ),
       endOfStatement,
@@ -979,13 +983,13 @@ const graphLabel: P<Term.NamedNode | Term.BlankNode> = Parser.alt(
 
 /** A TriG block outside graphs. */
 const block: P<unknown> = Parser.alt(
-  Parser.tap(lit('{'), () => b.openGraph(Term.defaultGraph)),
+  Parser.tap(lit('{'), () => other.openGraph(Term.defaultGraph)),
   Parser.preceded(
     keyword('graph'),
     Parser.seq(
       pending(Parser.preceded(skip, graphLabel)),
       Parser.preceded(skip, Parser.alt(lit('{'), failHere("Expected '{' after graph name"))),
-    ).pipe(Parser.tap(() => b.openGraph(b.pending))),
+    ).pipe(Parser.tap(() => other.openGraph(other.pending))),
   ),
   Parser.preceded(
     at('['),
@@ -1023,13 +1027,13 @@ const block: P<unknown> = Parser.alt(
 
 /** Whether a TriG graph block is open (consuming nothing). */
 const inGraph: P<void> = Parser.make<void>((state) =>
-  b.inGraph ? undefined : state.backtrack('Verify', ['a graph block']),
+  other.inGraph ? undefined : state.backtrack('Verify', ['a graph block']),
 );
 
 const graphStatement: P<unknown> = Parser.alt(
   Parser.tap(lit('}'), () => {
-    b.inGraph = false;
-    b.graph = b.options.graph;
+    other.inGraph = false;
+    other.graph = other.options.graph;
   }),
   Parser.seq(triples, skip, Parser.alt(lit('.'), at('}'), failHere("Expected '.' or '}'"))),
 );
@@ -1042,7 +1046,7 @@ const trigStatement: P<unknown> = Parser.alt(
 
 /** Records the state at the start of a statement. */
 const beginStatement: P<void> = Parser.make<void>((state) => {
-  b.snapshot(state.pos);
+  other.snapshot(state.pos);
   return undefined;
 });
 
@@ -1051,20 +1055,20 @@ const beginStatement: P<void> = Parser.make<void>((state) => {
  * the statement could still turn out differently.
  */
 const endStatement: P<void> = Parser.make<void>((state) => {
-  if (!b.final) {
+  if (!other.final) {
     const input = state.input;
-    const i = skipDots(input, state.pos);
-    if (i + MARGIN > input.length) return state.backtrack('Verify', ['more input']);
+    const index = skipDots(input, state.pos);
+    if (index + MARGIN > input.length) return state.backtrack('Verify', ['more input']);
   }
-  b.open = false;
-  b.lastEnd = state.pos;
+  other.open = false;
+  other.lastEnd = state.pos;
   return undefined;
 });
 
 /** Starts a run: the compiled run, or the interpreted re-run after it fails. */
 const startRun: P<void> = Parser.make<void>((state) => {
-  b.input = state.input;
-  b.restartRun();
+  other.input = state.input;
+  other.restartRun();
   return undefined;
 });
 
@@ -1094,7 +1098,7 @@ const trigStatements = statements(trigStatement);
 const single = (statement: P<unknown>): P<unknown> =>
   Parser.preceded(
     Parser.make<void>((state) => {
-      b.input = state.input;
+      other.input = state.input;
       return undefined;
     }),
     statement,
@@ -1174,7 +1178,7 @@ export class TurtleParser {
 
   private skipBom(): void {
     if (this.started) return;
-    if (Str.isEmpty(this.input)) return;
+    if (String.isEmpty(this.input)) return;
     this.started = true;
     if (this.input.charCodeAt(0) === 0xfeff) this.pos = 1;
   }
@@ -1198,7 +1202,7 @@ export class TurtleParser {
     const base = this.pos;
     const input = base === 0 ? this.input : this.input.slice(base);
     const builder = this.builder;
-    b = builder;
+    other = builder;
     builder.final = this.final;
     builder.beginRun();
     const outcome = Result.try({
@@ -1220,15 +1224,15 @@ export class TurtleParser {
       },
       // A `Stop` is the expected failure; anything else (a `SyntaxFailure`,
       // a bug) keeps propagating.
-      catch: (e) => {
-        if (e instanceof Stop) return e;
-        throw e;
+      catch: (entry) => {
+        if (entry instanceof Stop) return entry;
+        throw entry;
       },
     });
     if (Result.isFailure(outcome)) {
-      const e = outcome.failure;
+      const failure = outcome.failure;
       builder.rollback();
-      if (this.final) this.fail(e.message, base + e.pos);
+      if (this.final) this.fail(failure.message, base + failure.pos);
       // A statement that fails is usually just cut off: it is retried with more
       // text, and checked when it still fails once its text has doubled (which
       // keeps the interpreted checks linear in the input)
@@ -1264,9 +1268,9 @@ export class TurtleParser {
       },
       // A `Stop` is the expected failure; anything else (a `SyntaxFailure`,
       // a bug) keeps propagating.
-      catch: (e) => {
-        if (e instanceof Stop) return e;
-        throw e;
+      catch: (entry) => {
+        if (entry instanceof Stop) return entry;
+        throw entry;
       },
     });
     if (Result.isFailure(outcome)) {
@@ -1291,10 +1295,10 @@ export class TurtleParser {
 const LINE_BREAK = /\r\n?|\n/g;
 
 const countLines = (text: string): number => {
-  let n = 0;
+  let count = 0;
   LINE_BREAK.lastIndex = 0;
   while (LINE_BREAK.test(text)) {
-    n++;
+    count++;
   }
-  return n;
+  return count;
 };

@@ -30,8 +30,8 @@ export const boolean =
     );
 
 export const dualSetter = <A>(
-  f: (self: Metadata.Metadata, value: A) => Metadata.Metadata,
-): Metadata.Setter<A> => dual(2, f);
+  transform: (self: Metadata.Metadata, value: A) => Metadata.Metadata,
+): Metadata.Setter<A> => dual(2, transform);
 
 export const setter = <A>(iri: string, toValue: (value: A) => Metadata.Value): Metadata.Setter<A> =>
   dualSetter((self: Metadata.Metadata, value: A) => Metadata.set(self, iri, toValue(value)));
@@ -51,8 +51,8 @@ export const setDate = (iri: string): Metadata.Setter<DateTime.DateTime | string
     Metadata.text(DateTime.isDateTime(value) ? DateTime.formatIsoOffset(value) : value),
   );
 
-const isMetadata = (u: unknown): u is Metadata.Metadata =>
-  Predicate.hasProperty(u, 'properties') && Predicate.hasProperty(u, 'about');
+const isMetadata = (input: unknown): input is Metadata.Metadata =>
+  Predicate.hasProperty(input, 'properties') && Predicate.hasProperty(input, 'about');
 
 export const setLocalized = (iri: string): Metadata.LocalizedSetter =>
   dual(

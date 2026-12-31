@@ -15,7 +15,7 @@ import { RDF } from '../Namespaces.ts';
 const isRdf = (el: Xml.Element) => Option.contains(el.namespace, RDF) && el.localName === 'RDF';
 
 const children = (el: Xml.Element): ReadonlyArray<Xml.Element> =>
-  el.children.filter((c): c is Xml.Element => Predicate.isTagged(c, 'Element'));
+  el.children.filter((child): child is Xml.Element => Predicate.isTagged(child, 'Element'));
 
 /**
  * The first `rdf:RDF` element in document order. XMP puts it inside
@@ -27,12 +27,12 @@ const findRdf = (el: Xml.Element): Option.Option<Xml.Element> =>
 
 const FORMAT = 'XMP';
 
-const toParseError = (e: Xml.XmlParseError | Serialization.RdfParseError) =>
+const toParseError = (error: Xml.XmlParseError | Serialization.RdfParseError) =>
   new Serialization.RdfParseError({
     format: FORMAT,
-    message: e.message,
-    line: e.line,
-    column: e.column,
+    message: error.message,
+    line: error.line,
+    column: error.column,
   });
 
 /** Parses the text of an XMP packet (or a document embedding one) to RDF. */

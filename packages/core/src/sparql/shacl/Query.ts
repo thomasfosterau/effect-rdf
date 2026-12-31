@@ -22,7 +22,7 @@
 import { Dataset, Term } from '../../index.ts';
 import { Path, Sparql, Vocabulary } from '../../shacl/index.ts';
 import { Ast, Parser } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as Match from 'effect/Match';
@@ -74,9 +74,9 @@ export const prefixes = (
   shapesGraph: Dataset.Dataset,
   node: Term.NamedNode | Term.BlankNode,
 ): Result.Result<Record.ReadonlyRecord<string, string>, Sparql.SparqlEvaluationError> =>
-  Arr.reduce(
-    Arr.flatMap(prefixNodes(shapesGraph, node), (current) =>
-      Arr.map(
+  Array.reduce(
+    Array.flatMap(prefixNodes(shapesGraph, node), (current) =>
+      Array.map(
         Dataset.objectsOf(shapesGraph, current, sh.declare),
         (declaration) => [current, declaration] as const,
       ),
@@ -96,9 +96,9 @@ const prefixNodes = (
 ): ReadonlyArray<Term.Resource> => {
   const seen = MutableHashSet.empty<string>();
   const visit = (
-    stack: Arr.NonEmptyReadonlyArray<Term.GroundTerm>,
+    stack: Array.NonEmptyReadonlyArray<Term.GroundTerm>,
   ): readonly [Option.Option<Term.Resource>, ReadonlyArray<Term.GroundTerm>] => {
-    const [rest, current] = Arr.unappend(stack);
+    const [rest, current] = Array.unappend(stack);
     if (MutableHashSet.has(seen, current.key) || !Term.isResource(current))
       return [Option.none(), rest];
     MutableHashSet.add(seen, current.key);
@@ -107,9 +107,9 @@ const prefixNodes = (
       [...rest, ...Dataset.objectsOf(shapesGraph, current, owlImports)],
     ];
   };
-  return Arr.getSomes(
-    Arr.unfold(Dataset.objectsOf(shapesGraph, node, sh.prefixes), (stack) =>
-      Arr.isReadonlyArrayNonEmpty(stack) ? Option.some(visit(stack)) : Option.none(),
+  return Array.getSomes(
+    Array.unfold(Dataset.objectsOf(shapesGraph, node, sh.prefixes), (stack) =>
+      Array.isReadonlyArrayNonEmpty(stack) ? Option.some(visit(stack)) : Option.none(),
     ),
   );
 };
@@ -118,10 +118,10 @@ const singleOf = <A extends Term.GroundTerm>(
   values: ReadonlyArray<Term.GroundTerm>,
   refinement: (t: Term.GroundTerm) => t is A,
 ): Option.Option<A> =>
-  values.length === 1 ? Option.filter(Arr.head(values), refinement) : Option.none();
+  values.length === 1 ? Option.filter(Array.head(values), refinement) : Option.none();
 
-const isLiteralOrIri = (t: Term.GroundTerm): t is Term.Literal | Term.NamedNode =>
-  Term.isLiteral(t) || Term.isNamedNode(t);
+const isLiteralOrIri = (groundTerm: Term.GroundTerm): groundTerm is Term.Literal | Term.NamedNode =>
+  Term.isLiteral(groundTerm) || Term.isNamedNode(groundTerm);
 
 /** Adds one `sh:declare` prefix declaration to those read before it. */
 const declare = (
@@ -170,14 +170,15 @@ const noError = (): Option.Option<string> => Option.none();
 
 const visitNothing: Visitor = { pattern: noError, query: noError, variable: noError };
 
-const isSelect = (q: Ast.Query): q is Ast.SelectQuery => Predicate.isTagged(q, 'Select');
+const isSelect = (query: Ast.Query): query is Ast.SelectQuery =>
+  Predicate.isTagged(query, 'Select');
 
-const termVariables = (t: Ast.TermPattern | Term.Term, out: (name: string) => void): void => {
-  if (Predicate.isTagged(t, 'Variable')) out(t.value);
-  else if (Predicate.isTagged(t, 'Triple')) {
-    termVariables(t.subject, out);
-    termVariables(t.predicate, out);
-    termVariables(t.object, out);
+const termVariables = (target: Ast.TermPattern | Term.Term, out: (name: string) => void): void => {
+  if (Predicate.isTagged(target, 'Variable')) out(target.value);
+  else if (Predicate.isTagged(target, 'Triple')) {
+    termVariables(target.subject, out);
+    termVariables(target.predicate, out);
+    termVariables(target.object, out);
   }
 };
 
@@ -185,36 +186,36 @@ const termVariables = (t: Ast.TermPattern | Term.Term, out: (name: string) => vo
 const walk = (root: Ast.Query, visitor: Partial<Visitor>): Option.Option<string> => {
   const visit: Visitor = { ...visitNothing, ...visitor };
   let error = Option.none<string>();
-  const report = (e: Option.Option<string>) => {
-    if (Option.isNone(error)) error = e;
+  const report = (option: Option.Option<string>) => {
+    if (Option.isNone(error)) error = option;
   };
   const variable = (name: string) => report(visit.variable(name));
-  const term = (t: Ast.TermPattern | Term.Term) => termVariables(t, variable);
+  const term = (target: Ast.TermPattern | Term.Term) => termVariables(target, variable);
 
   const expression = (expr: Ast.Expression): void => {
     return Match.value(expr).pipe(
-      Match.tag('Variable', 'Triple', (e) => {
-        term(e);
+      Match.tag('Variable', 'Triple', (entry) => {
+        term(entry);
         return;
       }),
-      Match.tag('Operation', 'FunctionCall', (e) => {
-        e.args.forEach(expression);
+      Match.tag('Operation', 'FunctionCall', (entry) => {
+        entry.args.forEach(expression);
         return;
       }),
-      Match.tag('Aggregate', (e) => {
-        if (e.expression !== '*') expression(e.expression);
+      Match.tag('Aggregate', (aggregateExpression) => {
+        if (aggregateExpression.expression !== '*') expression(aggregateExpression.expression);
         return;
       }),
-      Match.tag('Exists', (e) => {
-        pattern(e.pattern);
+      Match.tag('Exists', (existsExpression) => {
+        pattern(existsExpression.pattern);
         return;
       }),
       Match.orElse(() => undefined),
     );
   };
 
-  const pathTerms = (p: Ast.Path): void => {
-    Match.value(p).pipe(
+  const pathTerms = (path: Ast.Path): void => {
+    Match.value(path).pipe(
       Match.tag('PathLink', 'PathNegated', () => undefined),
       Match.tag('PathSequence', 'PathAlternative', (list) => list.paths.forEach(pathTerms)),
       Match.orElse((unary) => pathTerms(unary.path)),
@@ -224,75 +225,77 @@ const walk = (root: Ast.Query, visitor: Partial<Visitor>): Option.Option<string>
   const pattern = (pat: Ast.Pattern): void => {
     report(visit.pattern(pat));
     return Match.value(pat).pipe(
-      Match.tag('Bgp', (p) => {
-        Arr.forEach(p.triples, (t) => {
-          term(t.subject);
-          if (Predicate.isTagged(t, 'TriplePattern')) term(t.predicate);
-          else pathTerms(t.path);
-          term(t.object);
+      Match.tag('Bgp', (bgpPattern) => {
+        Array.forEach(bgpPattern.triples, (triple) => {
+          term(triple.subject);
+          if (Predicate.isTagged(triple, 'TriplePattern')) term(triple.predicate);
+          else pathTerms(triple.path);
+          term(triple.object);
         });
         return;
       }),
-      Match.tag('Group', (p) => {
-        p.patterns.forEach(pattern);
+      Match.tag('Group', (groupPattern) => {
+        groupPattern.patterns.forEach(pattern);
         return;
       }),
-      Match.tag('Optional', 'Minus', (p) => {
-        pattern(p.pattern);
+      Match.tag('Optional', 'Minus', (part) => {
+        pattern(part.pattern);
         return;
       }),
-      Match.tag('Union', (p) => {
-        p.patterns.forEach(pattern);
+      Match.tag('Union', (unionPattern) => {
+        unionPattern.patterns.forEach(pattern);
         return;
       }),
-      Match.tag('Graph', 'Service', (p) => {
-        term(p.name);
-        pattern(p.pattern);
+      Match.tag('Graph', 'Service', (part) => {
+        term(part.name);
+        pattern(part.pattern);
         return;
       }),
-      Match.tag('Filter', (p) => {
-        expression(p.expression);
+      Match.tag('Filter', (filterPattern) => {
+        expression(filterPattern.expression);
         return;
       }),
-      Match.tag('Bind', (p) => {
-        expression(p.expression);
-        variable(p.variable.value);
+      Match.tag('Bind', (bindPattern) => {
+        expression(bindPattern.expression);
+        variable(bindPattern.variable.value);
         return;
       }),
-      Match.tag('Values', (p) => {
-        p.variables.forEach((v) => variable(v.value));
+      Match.tag('Values', (valuesPattern) => {
+        valuesPattern.variables.forEach((value) => variable(value.value));
         return;
       }),
-      Match.tag('SubSelect', (p) => {
-        query(p.query, true);
+      Match.tag('SubSelect', (subSelectPattern) => {
+        query(subSelectPattern.query, true);
         return;
       }),
       Match.exhaustive,
     );
   };
 
-  const query = (q: Ast.Query, nested: boolean): void => {
-    report(visit.query(q, nested));
-    if (isSelect(q) && q.projection !== '*') {
-      Arr.forEach(q.projection, (p) => {
-        if (Predicate.isTagged(p, 'Variable')) variable(p.value);
+  const query = (value: Ast.Query, nested: boolean): void => {
+    report(visit.query(value, nested));
+    if (isSelect(value) && value.projection !== '*') {
+      Array.forEach(value.projection, (part) => {
+        if (Predicate.isTagged(part, 'Variable')) variable(part.value);
         else {
-          expression(p.expression);
-          variable(p.variable.value);
+          expression(part.expression);
+          variable(part.variable.value);
         }
       });
     }
-    if (Predicate.isTagged(q, 'Construct'))
-      Arr.forEach(q.template, (t) => [t.subject, t.predicate, t.object].forEach(term));
-    if (Predicate.isTagged(q, 'Describe') && q.terms !== '*') q.terms.forEach(term);
-    pattern(q.where);
-    Arr.forEach(q.groupBy, (g) => {
-      expression(g.expression);
-      if (g.variable !== undefined) variable(g.variable.value);
+    if (Predicate.isTagged(value, 'Construct'))
+      Array.forEach(value.template, (triplePattern) =>
+        [triplePattern.subject, triplePattern.predicate, triplePattern.object].forEach(term),
+      );
+    if (Predicate.isTagged(value, 'Describe') && value.terms !== '*') value.terms.forEach(term);
+    pattern(value.where);
+    Array.forEach(value.groupBy, (groupCondition) => {
+      expression(groupCondition.expression);
+      if (groupCondition.variable !== undefined) variable(groupCondition.variable.value);
     });
-    q.having.forEach(expression);
-    Arr.forEach(q.orderBy, (o) => expression(o.expression));
-    if (q.values !== undefined) pattern(q.values);
+    value.having.forEach(expression);
+    Array.forEach(value.orderBy, (orderCondition) => expression(orderCondition.expression));
+    if (value.values !== undefined) pattern(value.values);
   };
 
   query(root, false);
@@ -313,20 +316,20 @@ export const checkPrebinding = (
   query: Ast.Query,
   prebound: Iterable<string>,
 ): Result.Result<Ast.Query, Sparql.SparqlEvaluationError> => {
-  const ordered = Arr.dedupe(Arr.fromIterable(prebound));
+  const ordered = Array.dedupe(Array.fromIterable(prebound));
   const potential = MutableHashSet.fromIterable(ordered);
-  const rebinds = (v: Term.Variable): Option.Option<string> =>
-    MutableHashSet.has(potential, v.value)
-      ? Option.some(`the pre-bound variable ?${v.value} must not be assigned with AS`)
+  const rebinds = (variable: Term.Variable): Option.Option<string> =>
+    MutableHashSet.has(potential, variable.value)
+      ? Option.some(`the pre-bound variable ?${variable.value} must not be assigned with AS`)
       : Option.none();
-  const unprojected = (q: Ast.SelectQuery): Option.Option<string> => {
-    const projected = MutableHashSet.fromIterable(Ast.projectedVariables(q));
+  const unprojected = (selectQuery: Ast.SelectQuery): Option.Option<string> => {
+    const projected = MutableHashSet.fromIterable(Ast.projectedVariables(selectQuery));
     return Option.map(
-      Arr.findFirst(
+      Array.findFirst(
         ordered,
-        (v) => !HashSet.has(optionalPrebound, v) && !MutableHashSet.has(projected, v),
+        (value) => !HashSet.has(optionalPrebound, value) && !MutableHashSet.has(projected, value),
       ),
-      (v) => `sub-queries must project the pre-bound variable ?${v}`,
+      (value) => `sub-queries must project the pre-bound variable ?${value}`,
     );
   };
   const error = walk(query, {
@@ -342,29 +345,31 @@ export const checkPrebinding = (
         Match.tag('Values', () =>
           Option.some('VALUES is not allowed in SHACL-SPARQL queries with pre-bound variables'),
         ),
-        Match.tag('Bind', (p) => rebinds(p.variable)),
+        Match.tag('Bind', (bindPattern) => rebinds(bindPattern.variable)),
         Match.orElse(() => Option.none()),
       );
     },
-    query: (q, nested) => {
-      if (q.values !== undefined)
+    query: (value, nested) => {
+      if (value.values !== undefined)
         return Option.some(
           'VALUES is not allowed in SHACL-SPARQL queries with pre-bound variables',
         );
       const projections =
-        isSelect(q) && q.projection !== '*'
-          ? Arr.filter(q.projection, (p): p is Ast.Projection =>
-              Predicate.isTagged(p, 'Projection'),
+        isSelect(value) && value.projection !== '*'
+          ? Array.filter(value.projection, (part): part is Ast.Projection =>
+              Predicate.isTagged(part, 'Projection'),
             )
           : [];
       return pipe(
-        Arr.findFirst(projections, (p) => rebinds(p.variable)),
+        Array.findFirst(projections, (projection) => rebinds(projection.variable)),
         Option.orElse(() =>
-          Arr.findFirst(q.groupBy, (g) =>
-            g.variable === undefined ? Option.none() : rebinds(g.variable),
+          Array.findFirst(value.groupBy, (groupCondition) =>
+            groupCondition.variable === undefined
+              ? Option.none()
+              : rebinds(groupCondition.variable),
           ),
         ),
-        Option.orElse(() => (nested && isSelect(q) ? unprojected(q) : Option.none())),
+        Option.orElse(() => (nested && isSelect(value) ? unprojected(value) : Option.none())),
       );
     },
   });
@@ -396,65 +401,105 @@ export const toSparqlPath = (path: Path.Path): Ast.Path => {
 
 const PATH = 'PATH';
 
-const isPathLink = (p: Ast.Path): p is Ast.PathLink => Predicate.isTagged(p, 'PathLink');
+const isPathLink = (path: Ast.Path): path is Ast.PathLink => Predicate.isTagged(path, 'PathLink');
 
 const mapGroup = (
-  g: Ast.GroupPattern,
-  f: (t: Ast.TriplePattern | Ast.PathPattern) => Ast.TriplePattern | Ast.PathPattern,
-): Ast.GroupPattern => ({ ...g, patterns: g.patterns.map((p) => mapPattern(p, f)) });
+  groupPattern: Ast.GroupPattern,
+  transform: (t: Ast.TriplePattern | Ast.PathPattern) => Ast.TriplePattern | Ast.PathPattern,
+): Ast.GroupPattern => ({
+  ...groupPattern,
+  patterns: groupPattern.patterns.map((pattern) => mapPattern(pattern, transform)),
+});
 
 const mapExpression = (
   expr: Ast.Expression,
-  f: (t: Ast.TriplePattern | Ast.PathPattern) => Ast.TriplePattern | Ast.PathPattern,
+  transform: (t: Ast.TriplePattern | Ast.PathPattern) => Ast.TriplePattern | Ast.PathPattern,
 ): Ast.Expression => {
   return Match.value(expr).pipe(
-    Match.tag('Operation', (e) => ({ ...e, args: e.args.map((a) => mapExpression(a, f)) })),
-    Match.tag('FunctionCall', (e) => ({ ...e, args: e.args.map((a) => mapExpression(a, f)) })),
-    Match.tag('Aggregate', (e) =>
-      e.expression === '*' ? e : { ...e, expression: mapExpression(e.expression, f) },
+    Match.tag('Operation', (operationExpression) => ({
+      ...operationExpression,
+      args: operationExpression.args.map((arg) => mapExpression(arg, transform)),
+    })),
+    Match.tag('FunctionCall', (functionCallExpression) => ({
+      ...functionCallExpression,
+      args: functionCallExpression.args.map((arg) => mapExpression(arg, transform)),
+    })),
+    Match.tag('Aggregate', (aggregateExpression) =>
+      aggregateExpression.expression === '*'
+        ? aggregateExpression
+        : {
+            ...aggregateExpression,
+            expression: mapExpression(aggregateExpression.expression, transform),
+          },
     ),
-    Match.tag('Exists', (e) => ({ ...e, pattern: mapGroup(e.pattern, f) })),
-    Match.orElse((e) => e),
+    Match.tag('Exists', (existsExpression) => ({
+      ...existsExpression,
+      pattern: mapGroup(existsExpression.pattern, transform),
+    })),
+    Match.orElse((entry) => entry),
   );
 };
 
 const mapPattern = (
   pat: Ast.Pattern,
-  f: (t: Ast.TriplePattern | Ast.PathPattern) => Ast.TriplePattern | Ast.PathPattern,
+  transform: (t: Ast.TriplePattern | Ast.PathPattern) => Ast.TriplePattern | Ast.PathPattern,
 ): Ast.Pattern => {
   return Match.value(pat).pipe(
-    Match.tag('Bgp', (p) => ({ ...p, triples: p.triples.map(f) })),
-    Match.tag('Group', (p) => mapGroup(p, f)),
-    Match.tag('Optional', 'Minus', 'Graph', 'Service', (p) => ({
-      ...p,
-      pattern: mapGroup(p.pattern, f),
+    Match.tag('Bgp', (bgpPattern) => ({
+      ...bgpPattern,
+      triples: bgpPattern.triples.map(transform),
     })),
-    Match.tag('Union', (p) => ({ ...p, patterns: p.patterns.map((g) => mapGroup(g, f)) })),
-    Match.tag('Filter', (p) => ({ ...p, expression: mapExpression(p.expression, f) })),
-    Match.tag('Bind', (p) => ({ ...p, expression: mapExpression(p.expression, f) })),
-    Match.tag('Values', (p) => p),
-    Match.tag('SubSelect', (p) => ({ ...p, query: mapQuery(p.query, f) })),
+    Match.tag('Group', (groupPattern) => mapGroup(groupPattern, transform)),
+    Match.tag('Optional', 'Minus', 'Graph', 'Service', (pattern) => ({
+      ...pattern,
+      pattern: mapGroup(pattern.pattern, transform),
+    })),
+    Match.tag('Union', (unionPattern) => ({
+      ...unionPattern,
+      patterns: unionPattern.patterns.map((pattern) => mapGroup(pattern, transform)),
+    })),
+    Match.tag('Filter', (filterPattern) => ({
+      ...filterPattern,
+      expression: mapExpression(filterPattern.expression, transform),
+    })),
+    Match.tag('Bind', (bindPattern) => ({
+      ...bindPattern,
+      expression: mapExpression(bindPattern.expression, transform),
+    })),
+    Match.tag('Values', (valuesPattern) => valuesPattern),
+    Match.tag('SubSelect', (subSelectPattern) => ({
+      ...subSelectPattern,
+      query: mapQuery(subSelectPattern.query, transform),
+    })),
     Match.exhaustive,
   );
 };
 
 const mapQuery = <Q extends Ast.Query>(
-  q: Q,
-  f: (t: Ast.TriplePattern | Ast.PathPattern) => Ast.TriplePattern | Ast.PathPattern,
+  value: Q,
+  transform: (t: Ast.TriplePattern | Ast.PathPattern) => Ast.TriplePattern | Ast.PathPattern,
 ): Q => {
-  const expression = (e: Ast.Expression) => mapExpression(e, f);
+  const expression = (entry: Ast.Expression) => mapExpression(entry, transform);
   const mapped: Q = {
-    ...q,
-    where: mapGroup(q.where, f),
-    having: q.having.map(expression),
-    orderBy: q.orderBy.map((o) => ({ ...o, expression: expression(o.expression) })),
-    groupBy: q.groupBy.map((g) => ({ ...g, expression: expression(g.expression) })),
+    ...value,
+    where: mapGroup(value.where, transform),
+    having: value.having.map(expression),
+    orderBy: value.orderBy.map((orderCondition) => ({
+      ...orderCondition,
+      expression: expression(orderCondition.expression),
+    })),
+    groupBy: value.groupBy.map((groupCondition) => ({
+      ...groupCondition,
+      expression: expression(groupCondition.expression),
+    })),
   };
-  if (!isSelect(q) || q.projection === '*') return mapped;
+  if (!isSelect(value) || value.projection === '*') return mapped;
   return {
     ...mapped,
-    projection: q.projection.map((p) =>
-      Predicate.isTagged(p, 'Projection') ? { ...p, expression: expression(p.expression) } : p,
+    projection: value.projection.map((part) =>
+      Predicate.isTagged(part, 'Projection')
+        ? { ...part, expression: expression(part.expression) }
+        : part,
     ),
   };
 };
@@ -472,14 +517,14 @@ export const substitutePath = <Q extends Ast.Query>(
   path: Path.Path,
 ): Result.Result<Q, Sparql.SparqlEvaluationError> => {
   const sparqlPath = toSparqlPath(path);
-  const substituted = mapQuery(query, (t) =>
-    Predicate.isTagged(t, 'TriplePattern') &&
-    Predicate.isTagged(t.predicate, 'Variable') &&
-    t.predicate.value === PATH
+  const substituted = mapQuery(query, (pattern) =>
+    Predicate.isTagged(pattern, 'TriplePattern') &&
+    Predicate.isTagged(pattern.predicate, 'Variable') &&
+    pattern.predicate.value === PATH
       ? isPathLink(sparqlPath)
-        ? Ast.triplePattern(t.subject, sparqlPath.iri, t.object)
-        : Ast.pathPattern(t.subject, sparqlPath, t.object)
-      : t,
+        ? Ast.triplePattern(pattern.subject, sparqlPath.iri, pattern.object)
+        : Ast.pathPattern(pattern.subject, sparqlPath, pattern.object)
+      : pattern,
   );
   const error = walk(substituted, {
     variable: (name) =>
@@ -500,7 +545,7 @@ const unprojectedOf = (
   required: ReadonlyArray<string>,
 ): Option.Option<string> => {
   const projected = MutableHashSet.fromIterable(Ast.projectedVariables(query));
-  return Arr.findFirst(required, (v) => !MutableHashSet.has(projected, v));
+  return Array.findFirst(required, (value) => !MutableHashSet.has(projected, value));
 };
 
 /**

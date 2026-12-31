@@ -41,6 +41,7 @@ export const prefetch = <A, E>(
       Effect.catchIf(Cause.isDone, () => Effect.succeed(Option.none<A>())),
       Effect.onError(() => Fiber.interrupt(fiber)),
     );
+
     if (Option.isNone(first)) return Stream.empty;
     // SAFETY: the queue only receives `A` values and `QueryTimeout` or `E` failures; the cast drops
     // the queue's `Done` end-of-stream type.

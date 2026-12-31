@@ -4,7 +4,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
@@ -35,16 +35,16 @@ const decimalDerived = MutableHashSet.fromIterable(
     'unsignedShort',
     'unsignedByte',
     'positiveInteger',
-  ].map((l) => XSD + l),
+  ].map((line) => XSD + line),
 );
 
 /** The string a string facet applies to. */
-const lexicalForm = (n: Term.Term): string =>
-  Term.isLiteral(n) || Term.isNamedNode(n) || Term.isBlankNode(n) ? n.value : n.key;
+const lexicalForm = (term: Term.Term): string =>
+  Term.isLiteral(term) || Term.isNamedNode(term) || Term.isBlankNode(term) ? term.value : term.key;
 
 /** The number of code points (a lone surrogate counts as one, as string iteration does). */
-const codePointLength = (s: string): number =>
-  s.length - (s.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g)?.length ?? 0);
+const codePointLength = (text: string): number =>
+  text.length - (text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g)?.length ?? 0);
 
 interface DecimalParts {
   readonly negative: boolean;
@@ -55,34 +55,35 @@ interface DecimalParts {
 }
 
 const decimalParts = (lexical: string): Option.Option<DecimalParts> => {
-  const m = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(lexical.trim());
-  if (m === null || ((m[2] ?? '') === '' && (m[3] ?? '') === '')) return Option.none();
-  const int = (m[2] ?? '').replace(/^0+/, '');
-  const frac = (m[3] ?? '').replace(/0+$/, '');
-  return Option.some({ negative: m[1] === '-' && (int !== '' || frac !== ''), int, frac });
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(lexical.trim());
+  if (match === null || ((match[2] ?? '') === '' && (match[3] ?? '') === '')) return Option.none();
+  const int = (match[2] ?? '').replace(/^0+/, '');
+  const frac = (match[3] ?? '').replace(/0+$/, '');
+  return Option.some({ negative: match[1] === '-' && (int !== '' || frac !== ''), int, frac });
 };
 
-const compareDecimalParts = (a: DecimalParts, b: DecimalParts): number => {
-  if (a.negative !== b.negative) return a.negative ? -1 : 1;
-  const sign = a.negative ? -1 : 1;
-  if (a.int.length !== b.int.length) return sign * (a.int.length < b.int.length ? -1 : 1);
-  if (a.int !== b.int) return sign * (a.int < b.int ? -1 : 1);
-  const len = Math.max(a.frac.length, b.frac.length);
-  const fa = a.frac.padEnd(len, '0');
-  const fb = b.frac.padEnd(len, '0');
+const compareDecimalParts = (left: DecimalParts, right: DecimalParts): number => {
+  if (left.negative !== right.negative) return left.negative ? -1 : 1;
+  const sign = left.negative ? -1 : 1;
+  if (left.int.length !== right.int.length)
+    return sign * (left.int.length < right.int.length ? -1 : 1);
+  if (left.int !== right.int) return sign * (left.int < right.int ? -1 : 1);
+  const len = Math.max(left.frac.length, right.frac.length);
+  const fa = left.frac.padEnd(len, '0');
+  const fb = right.frac.padEnd(len, '0');
   if (fa === fb) return 0;
   return sign * (fa < fb ? -1 : 1);
 };
 
-const numberToDecimalParts = (n: number): Option.Option<DecimalParts> => {
-  if (!Number.isFinite(n)) return Option.none();
-  const s = String(n);
-  if (/e/i.test(s)) {
+const numberToDecimalParts = (count: number): Option.Option<DecimalParts> => {
+  if (!Number.isFinite(count)) return Option.none();
+  const stringText = String(count);
+  if (/e/i.test(stringText)) {
     // Expand exponent notation exactly.
-    const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(s);
-    if (m === null) return Option.none();
-    const digits = (m[2] ?? '') + (m[3] ?? '');
-    const exp = parseInt(m[4] ?? '', 10) - (m[3] ?? '').length;
+    const match = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(stringText);
+    if (match === null) return Option.none();
+    const digits = (match[2] ?? '') + (match[3] ?? '');
+    const exp = parseInt(match[4] ?? '', 10) - (match[3] ?? '').length;
     const body =
       exp >= 0
         ? digits + '0'.repeat(exp)
@@ -90,9 +91,9 @@ const numberToDecimalParts = (n: number): Option.Option<DecimalParts> => {
             const padded = digits.padStart(-exp + 1, '0');
             return `${padded.slice(0, exp)}.${padded.slice(exp)}`;
           })();
-    return decimalParts(m[1] + body);
+    return decimalParts(match[1] + body);
   }
-  return decimalParts(s);
+  return decimalParts(stringText);
 };
 
 /** Numeric value of a literal for comparison, or undefined if not numeric/invalid. */
@@ -100,53 +101,54 @@ type Numeric =
   | { readonly kind: 'decimal'; readonly parts: DecimalParts }
   | { readonly kind: 'float'; readonly value: number };
 
-const numericValue = (n: Term.Term): Option.Option<Numeric> => {
-  if (!Term.isLiteral(n)) return Option.none();
-  const dt = n.datatype.value;
-  if (!Xsd.isNumericDatatype(dt) || !Xsd.isValidLexical(dt, n.value)) return Option.none();
+const numericValue = (term: Term.Term): Option.Option<Numeric> => {
+  if (!Term.isLiteral(term)) return Option.none();
+  const dt = term.datatype.value;
+  if (!Xsd.isNumericDatatype(dt) || !Xsd.isValidLexical(dt, term.value)) return Option.none();
   if (MutableHashSet.has(decimalDerived, dt)) {
-    return Option.map(decimalParts(n.value), (parts): Numeric => ({ kind: 'decimal', parts }));
+    return Option.map(decimalParts(term.value), (parts): Numeric => ({ kind: 'decimal', parts }));
   }
-  const v = n.value.trim();
+  const trimText = term.value.trim();
   const value =
-    v === 'INF' || v === '+INF'
+    trimText === 'INF' || trimText === '+INF'
       ? Infinity
-      : v === '-INF'
+      : trimText === '-INF'
         ? -Infinity
-        : v === 'NaN'
+        : trimText === 'NaN'
           ? NaN
-          : Number(v);
+          : Number(trimText);
   return Option.some({ kind: 'float', value });
 };
 
 /** Compares a numeric value with a facet; returns NaN when incomparable. */
-const compareWith = (v: Numeric, facet: number): number => {
-  if (v.kind === 'decimal') {
-    const { parts } = v;
+const compareWith = (numeric: Numeric, facet: number): number => {
+  if (numeric.kind === 'decimal') {
+    const { parts } = numeric;
     return Option.match(numberToDecimalParts(facet), {
       onNone: () => (Number.isNaN(facet) ? NaN : facet === Infinity ? -1 : 1),
-      onSome: (f) => compareDecimalParts(parts, f),
+      onSome: (field) => compareDecimalParts(parts, field),
     });
   }
-  if (Number.isNaN(v.value) || Number.isNaN(facet)) return NaN;
-  return v.value < facet ? -1 : v.value > facet ? 1 : 0;
+  if (Number.isNaN(numeric.value) || Number.isNaN(facet)) return NaN;
+  return numeric.value < facet ? -1 : numeric.value > facet ? 1 : 0;
 };
 
-const lowerEq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const lowerEq = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 
 /** Basic language-range filtering (RFC 4647 §3.3.1). */
 const languageMatches = (tag: string, range: string): boolean => {
   if (range === '' || range === '*') return tag !== '';
-  const t = tag.toLowerCase();
-  const r = range.toLowerCase();
-  return t === r || t.startsWith(`${r}-`);
+  const firstLowerCase = tag.toLowerCase();
+  const secondLowerCase = range.toLowerCase();
+  return firstLowerCase === secondLowerCase || firstLowerCase.startsWith(`${secondLowerCase}-`);
 };
 
-const literalEquals = (n: Term.Literal, v: ShExJ.ObjectLiteral): boolean => {
-  if (n.value !== v.value) return false;
-  if (v.language !== undefined) return n.language !== '' && lowerEq(n.language, v.language);
-  if (n.language !== '') return false;
-  return n.datatype.value === (v.type ?? XSD_STRING);
+const literalEquals = (literal: Term.Literal, objectLiteral: ShExJ.ObjectLiteral): boolean => {
+  if (literal.value !== objectLiteral.value) return false;
+  if (objectLiteral.language !== undefined)
+    return literal.language !== '' && lowerEq(literal.language, objectLiteral.language);
+  if (literal.language !== '') return false;
+  return literal.datatype.value === (objectLiteral.type ?? XSD_STRING);
 };
 
 /**
@@ -155,42 +157,58 @@ const literalEquals = (n: Term.Literal, v: ShExJ.ObjectLiteral): boolean => {
  */
 const inStemRange = (value: string, range: ShExJ.IriStemRange | ShExJ.LiteralStemRange): boolean =>
   (!Predicate.isString(range.stem) || value.startsWith(range.stem)) &&
-  !range.exclusions.some((e) => (Predicate.isString(e) ? value === e : value.startsWith(e.stem)));
+  !range.exclusions.some((exclusion) =>
+    Predicate.isString(exclusion) ? value === exclusion : value.startsWith(exclusion.stem),
+  );
 
 // Built once: `valueMatches` runs it for every value set value a node is checked against.
 const stemValueMatches: (
   v: Exclude<ShExJ.ValueSetValue, ShExJ.ObjectValue>,
   n: Term.Term,
 ) => boolean = Match.fn(
-  (v: Exclude<ShExJ.ValueSetValue, ShExJ.ObjectValue>, _n: Term.Term) => v,
+  (value: Exclude<ShExJ.ValueSetValue, ShExJ.ObjectValue>, _n: Term.Term) => value,
 ).pipe(
   Match.withReturnType<boolean>(),
-  Match.when({ type: 'IriStem' }, (v, _v, n) => Term.isNamedNode(n) && n.value.startsWith(v.stem)),
+  Match.when(
+    { type: 'IriStem' },
+    (iriStem, _v, term) => Term.isNamedNode(term) && term.value.startsWith(iriStem.stem),
+  ),
   Match.when(
     { type: 'IriStemRange' },
-    (v, _v, n) => Term.isNamedNode(n) && inStemRange(n.value, v),
+    (iriStemRange, _v, term) => Term.isNamedNode(term) && inStemRange(term.value, iriStemRange),
   ),
   Match.when(
     { type: 'LiteralStem' },
-    (v, _v, n) => Term.isLiteral(n) && n.value.startsWith(v.stem),
+    (literalStem, _v, term) => Term.isLiteral(term) && term.value.startsWith(literalStem.stem),
   ),
   Match.when(
     { type: 'LiteralStemRange' },
-    (v, _v, n) => Term.isLiteral(n) && inStemRange(n.value, v),
+    (literalStemRange, _v, term) =>
+      Term.isLiteral(term) && inStemRange(term.value, literalStemRange),
   ),
   Match.when(
     { type: 'Language' },
-    (v, _v, n) => Term.isLiteral(n) && n.language !== '' && lowerEq(n.language, v.languageTag),
+    (language, _v, term) =>
+      Term.isLiteral(term) && term.language !== '' && lowerEq(term.language, language.languageTag),
   ),
   Match.when(
     { type: 'LanguageStem' },
-    (v, _v, n) => Term.isLiteral(n) && n.language !== '' && languageMatches(n.language, v.stem),
+    (languageStem, _v, term) =>
+      Term.isLiteral(term) &&
+      term.language !== '' &&
+      languageMatches(term.language, languageStem.stem),
   ),
-  Match.when({ type: 'LanguageStemRange' }, (v, _v, n) => {
-    if (!Term.isLiteral(n) || n.language === '') return false;
-    if (Predicate.isString(v.stem) && !languageMatches(n.language, v.stem)) return false;
-    return !v.exclusions.some((e) =>
-      Predicate.isString(e) ? lowerEq(n.language, e) : languageMatches(n.language, e.stem),
+  Match.when({ type: 'LanguageStemRange' }, (languageStemRange, _v, term) => {
+    if (!Term.isLiteral(term) || term.language === '') return false;
+    if (
+      Predicate.isString(languageStemRange.stem) &&
+      !languageMatches(term.language, languageStemRange.stem)
+    )
+      return false;
+    return !languageStemRange.exclusions.some((exclusion) =>
+      Predicate.isString(exclusion)
+        ? lowerEq(term.language, exclusion)
+        : languageMatches(term.language, exclusion.stem),
     );
   }),
   Match.orElse(() => false),
@@ -201,11 +219,13 @@ const stemValueMatches: (
  *
  * @internal
  */
-export const valueMatches = (n: Term.Term, v: ShExJ.ValueSetValue): boolean => {
-  if (Predicate.isString(v)) return Term.isNamedNode(n) && n.value === v;
+export const valueMatches = (term: Term.Term, valueSetValue: ShExJ.ValueSetValue): boolean => {
+  if (Predicate.isString(valueSetValue))
+    return Term.isNamedNode(term) && term.value === valueSetValue;
   // A value without `type`, or with a `value`, is an object literal in ShExJ.
-  if (!('type' in v) || 'value' in v) return Term.isLiteral(n) && literalEquals(n, v);
-  return stemValueMatches(v, n);
+  if (!('type' in valueSetValue) || 'value' in valueSetValue)
+    return Term.isLiteral(term) && literalEquals(term, valueSetValue);
+  return stemValueMatches(valueSetValue, term);
 };
 
 const failure = (cond: boolean, message: () => string): Option.Option<string> =>
@@ -214,17 +234,17 @@ const failure = (cond: boolean, message: () => string): Option.Option<string> =>
 // Built once: `checkNodeConstraint` runs it for every node constraint it evaluates.
 const nodeKindFailure = Match.fn((nc: ShExJ.NodeConstraint, _n: Term.Term) => nc.nodeKind).pipe(
   Match.withReturnType<Option.Option<string>>(),
-  Match.when('iri', (_kind, _nc, n) =>
-    failure(!Term.isNamedNode(n), () => `${n.key} is not an IRI`),
+  Match.when('iri', (_kind, _nc, term) =>
+    failure(!Term.isNamedNode(term), () => `${term.key} is not an IRI`),
   ),
-  Match.when('bnode', (_kind, _nc, n) =>
-    failure(!Term.isBlankNode(n), () => `${n.key} is not a blank node`),
+  Match.when('bnode', (_kind, _nc, term) =>
+    failure(!Term.isBlankNode(term), () => `${term.key} is not a blank node`),
   ),
-  Match.when('literal', (_kind, _nc, n) =>
-    failure(!Term.isLiteral(n), () => `${n.key} is not a literal`),
+  Match.when('literal', (_kind, _nc, term) =>
+    failure(!Term.isLiteral(term), () => `${term.key} is not a literal`),
   ),
-  Match.when('nonliteral', (_kind, _nc, n) =>
-    failure(!Term.isResource(n), () => `${n.key} is not an IRI or blank node`),
+  Match.when('nonliteral', (_kind, _nc, term) =>
+    failure(!Term.isResource(term), () => `${term.key} is not an IRI or blank node`),
   ),
   Match.orElse(() => Option.none()),
 );
@@ -237,75 +257,77 @@ const numericFacets: ReadonlyArray<
     ok: (c: number) => boolean,
   ]
 > = [
-  ['mininclusive', (nc) => Option.fromUndefinedOr(nc.mininclusive), (c) => c >= 0],
-  ['minexclusive', (nc) => Option.fromUndefinedOr(nc.minexclusive), (c) => c > 0],
-  ['maxinclusive', (nc) => Option.fromUndefinedOr(nc.maxinclusive), (c) => c <= 0],
-  ['maxexclusive', (nc) => Option.fromUndefinedOr(nc.maxexclusive), (c) => c < 0],
+  ['mininclusive', (nc) => Option.fromUndefinedOr(nc.mininclusive), (code) => code >= 0],
+  ['minexclusive', (nc) => Option.fromUndefinedOr(nc.minexclusive), (code) => code > 0],
+  ['maxinclusive', (nc) => Option.fromUndefinedOr(nc.maxinclusive), (code) => code <= 0],
+  ['maxexclusive', (nc) => Option.fromUndefinedOr(nc.maxexclusive), (code) => code < 0],
 ];
 
 /** The datatype check of a node constraint with a `datatype`. */
-const datatypeFailure = (n: Term.Term, datatype: string): Option.Option<string> => {
-  if (!Term.isLiteral(n)) return Option.some(`${n.key} is not a literal of datatype <${datatype}>`);
-  const actual = n.language !== '' ? RDF_LANG_STRING : n.datatype.value;
-  if (actual !== datatype && !(n.language !== '' && n.datatype.value === datatype))
-    return Option.some(`${n.key} does not have datatype <${datatype}>`);
+const datatypeFailure = (term: Term.Term, datatype: string): Option.Option<string> => {
+  if (!Term.isLiteral(term))
+    return Option.some(`${term.key} is not a literal of datatype <${datatype}>`);
+  const actual = term.language !== '' ? RDF_LANG_STRING : term.datatype.value;
+  if (actual !== datatype && !(term.language !== '' && term.datatype.value === datatype))
+    return Option.some(`${term.key} does not have datatype <${datatype}>`);
   return failure(
-    n.language === '' &&
-      (!Xsd.isValidLexical(datatype, n.value) ||
-        ((datatype === `${XSD}float` || datatype === `${XSD}double`) && n.value === '+INF')),
-    () => `${n.key} is not a valid <${datatype}>`,
+    term.language === '' &&
+      (!Xsd.isValidLexical(datatype, term.value) ||
+        ((datatype === `${XSD}float` || datatype === `${XSD}double`) && term.value === '+INF')),
+    () => `${term.key} is not a valid <${datatype}>`,
   );
 };
 
 /** The string facets (`length`, `minlength`, `maxlength`, `pattern`). */
-const stringFacetFailure = (n: Term.Term, nc: ShExJ.NodeConstraint): Option.Option<string> => {
-  const lex = lexicalForm(n);
+const stringFacetFailure = (term: Term.Term, nc: ShExJ.NodeConstraint): Option.Option<string> => {
+  const lex = lexicalForm(term);
   const len = codePointLength(lex);
   if (nc.length !== undefined && len !== nc.length)
-    return Option.some(`${n.key} has length ${len}, expected ${nc.length}`);
+    return Option.some(`${term.key} has length ${len}, expected ${nc.length}`);
   if (nc.minlength !== undefined && len < nc.minlength)
-    return Option.some(`${n.key} has length ${len}, expected at least ${nc.minlength}`);
+    return Option.some(`${term.key} has length ${len}, expected at least ${nc.minlength}`);
   if (nc.maxlength !== undefined && len > nc.maxlength)
-    return Option.some(`${n.key} has length ${len}, expected at most ${nc.maxlength}`);
+    return Option.some(`${term.key} has length ${len}, expected at most ${nc.maxlength}`);
   if (nc.pattern === undefined) return Option.none();
   const compiled = Regex.compileCached(nc.pattern, 'xpath', nc.flags ?? '');
   if (Result.isFailure(compiled))
     return Option.some(`invalid pattern /${nc.pattern}/: ${compiled.failure}`);
   return failure(
     !Regex.test(compiled.success, lex),
-    () => `${n.key} does not match /${nc.pattern}/${nc.flags ?? ''}`,
+    () => `${term.key} does not match /${nc.pattern}/${nc.flags ?? ''}`,
   );
 };
 
 /** The numeric range facets, in order: the first one the node violates. */
-const numericFacetFailure = (n: Term.Term, nc: ShExJ.NodeConstraint): Option.Option<string> =>
-  Arr.findFirst(numericFacets, ([facet, limitOf, ok]) =>
+const numericFacetFailure = (term: Term.Term, nc: ShExJ.NodeConstraint): Option.Option<string> =>
+  Array.findFirst(numericFacets, ([facet, limitOf, ok]) =>
     Option.flatMap(limitOf(nc), (limit) =>
-      Option.match(numericValue(n), {
-        onNone: () => Option.some(`${n.key} is not numeric (${facet})`),
-        onSome: (v) =>
-          failure(!ok(compareWith(v, limit)), () => `${n.key} violates ${facet} ${limit}`),
+      Option.match(numericValue(term), {
+        onNone: () => Option.some(`${term.key} is not numeric (${facet})`),
+        onSome: (numeric) =>
+          failure(!ok(compareWith(numeric, limit)), () => `${term.key} violates ${facet} ${limit}`),
       }),
     ),
   );
 
 /** The digits facets (`totaldigits`, `fractiondigits`). */
-const digitsFailure = (n: Term.Term, nc: ShExJ.NodeConstraint): Option.Option<string> => {
+const digitsFailure = (term: Term.Term, nc: ShExJ.NodeConstraint): Option.Option<string> => {
   const parts =
-    Term.isLiteral(n) &&
-    MutableHashSet.has(decimalDerived, n.datatype.value) &&
-    Xsd.isValidLexical(n.datatype.value, n.value)
-      ? decimalParts(n.value)
+    Term.isLiteral(term) &&
+    MutableHashSet.has(decimalDerived, term.datatype.value) &&
+    Xsd.isValidLexical(term.datatype.value, term.value)
+      ? decimalParts(term.value)
       : Option.none();
   return Option.match(parts, {
-    onNone: () => Option.some(`${n.key} is not an xsd:decimal value`),
+    onNone: () => Option.some(`${term.key} is not an xsd:decimal value`),
     onSome: ({ int, frac }) => {
       const total = Math.max(1, int.length + frac.length);
       if (nc.totaldigits !== undefined && total > nc.totaldigits)
-        return Option.some(`${n.key} has ${total} digits, expected at most ${nc.totaldigits}`);
+        return Option.some(`${term.key} has ${total} digits, expected at most ${nc.totaldigits}`);
       return failure(
         nc.fractiondigits !== undefined && frac.length > nc.fractiondigits,
-        () => `${n.key} has ${frac.length} fraction digits, expected at most ${nc.fractiondigits}`,
+        () =>
+          `${term.key} has ${frac.length} fraction digits, expected at most ${nc.fractiondigits}`,
       );
     },
   });
@@ -318,14 +340,14 @@ const digitsFailure = (n: Term.Term, nc: ShExJ.NodeConstraint): Option.Option<st
  * @internal
  */
 export const checkNodeConstraint = (
-  n: Term.Term,
+  term: Term.Term,
   nc: ShExJ.NodeConstraint,
 ): Option.Option<string> => {
-  const kindFailure = nodeKindFailure(nc, n);
+  const kindFailure = nodeKindFailure(nc, term);
   if (Option.isSome(kindFailure)) return kindFailure;
   if (nc.datatype !== undefined) {
-    const f = datatypeFailure(n, nc.datatype);
-    if (Option.isSome(f)) return f;
+    const option = datatypeFailure(term, nc.datatype);
+    if (Option.isSome(option)) return option;
   }
   if (
     nc.length !== undefined ||
@@ -333,17 +355,17 @@ export const checkNodeConstraint = (
     nc.maxlength !== undefined ||
     nc.pattern !== undefined
   ) {
-    const f = stringFacetFailure(n, nc);
-    if (Option.isSome(f)) return f;
+    const option = stringFacetFailure(term, nc);
+    if (Option.isSome(option)) return option;
   }
-  const numeric = numericFacetFailure(n, nc);
+  const numeric = numericFacetFailure(term, nc);
   if (Option.isSome(numeric)) return numeric;
   if (nc.totaldigits !== undefined || nc.fractiondigits !== undefined) {
-    const f = digitsFailure(n, nc);
-    if (Option.isSome(f)) return f;
+    const option = digitsFailure(term, nc);
+    if (Option.isSome(option)) return option;
   }
   return failure(
-    nc.values !== undefined && !nc.values.some((v) => valueMatches(n, v)),
-    () => `${n.key} is not in the value set`,
+    nc.values !== undefined && !nc.values.some((value) => valueMatches(term, value)),
+    () => `${term.key} is not in the value set`,
   );
 };

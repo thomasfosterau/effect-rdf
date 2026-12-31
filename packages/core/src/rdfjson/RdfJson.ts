@@ -40,7 +40,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { constVoid } from 'effect/Function';
 import * as Iterable from 'effect/Iterable';
@@ -198,11 +198,11 @@ export const LiteralValue: Schema.Codec<LiteralValue> = Schema.Struct({
 })
   .check(
     Schema.makeFilter(
-      (l) =>
-        l.lang !== undefined &&
-        l.datatype !== undefined &&
-        l.datatype !== RDF_LANG_STRING &&
-        l.datatype !== RDF_DIR_LANG_STRING
+      (literal) =>
+        literal.lang !== undefined &&
+        literal.datatype !== undefined &&
+        literal.datatype !== RDF_LANG_STRING &&
+        literal.datatype !== RDF_DIR_LANG_STRING
           ? { path: ['datatype'], issue: '"datatype" cannot be combined with "lang"' }
           : undefined,
       {
@@ -212,8 +212,8 @@ export const LiteralValue: Schema.Codec<LiteralValue> = Schema.Struct({
       },
     ),
     Schema.makeFilter(
-      (l) =>
-        l.direction !== undefined && l.lang === undefined
+      (literal) =>
+        literal.direction !== undefined && literal.lang === undefined
           ? { path: ['direction'], issue: '"direction" requires "lang"' }
           : undefined,
       {
@@ -279,8 +279,8 @@ export const StrictObjectValue: Schema.Codec<UriValue | BlankNodeValue | Literal
     BlankNodeValue,
     LiteralValue.check(
       Schema.makeFilter(
-        (l) =>
-          l.direction !== undefined
+        (literalValue) =>
+          literalValue.direction !== undefined
             ? {
                 path: ['direction'],
                 issue: '"direction" is an RDF 1.2 extension (disabled in strict mode)',
@@ -372,36 +372,40 @@ export const toDataset = (document: Document, options?: ToDatasetOptions): Datas
   // Built once per document: `objectTerm` runs for every object value.
   const objectTerm: (v: ObjectValue) => Term.Object = Match.type<ObjectValue>().pipe(
     Match.withReturnType<Term.Object>(),
-    Match.when({ type: 'uri' }, (v) => new Term.NamedNode(v.value)),
-    Match.when({ type: 'bnode' }, (v) => blank(v.value)),
-    Match.when({ type: 'literal' }, (v) => {
-      if (v.lang !== undefined) {
+    Match.when({ type: 'uri' }, (uri) => new Term.NamedNode(uri.value)),
+    Match.when({ type: 'bnode' }, (bnode) => blank(bnode.value)),
+    Match.when({ type: 'literal' }, (literal) => {
+      if (literal.lang !== undefined) {
         return Term.literal(
-          v.value,
-          v.direction !== undefined ? { language: v.lang, direction: v.direction } : v.lang,
+          literal.value,
+          literal.direction !== undefined
+            ? { language: literal.lang, direction: literal.direction }
+            : literal.lang,
         );
       }
-      return Term.literal(v.value, new Term.NamedNode(v.datatype ?? XSD_STRING));
+      return Term.literal(literal.value, new Term.NamedNode(literal.datatype ?? XSD_STRING));
     }),
     Match.when(
       { type: 'triple' },
-      (v) =>
+      (triple) =>
         new Term.Triple(
-          v.value.subject.type === 'uri'
-            ? new Term.NamedNode(v.value.subject.value)
-            : blank(v.value.subject.value),
-          new Term.NamedNode(v.value.predicate.value),
-          objectTerm(v.value.object),
+          triple.value.subject.type === 'uri'
+            ? new Term.NamedNode(triple.value.subject.value)
+            : blank(triple.value.subject.value),
+          new Term.NamedNode(triple.value.predicate.value),
+          objectTerm(triple.value.object),
         ),
     ),
     Match.exhaustive,
   );
-  return Dataset.mutate(Dataset.empty, (b) =>
-    Arr.forEach(Record.toEntries(document), ([s, predicates]) => {
-      const subject = subjectTerm(s);
-      Arr.forEach(Record.toEntries(predicates), ([p, objects]) => {
-        const predicate = new Term.NamedNode(p);
-        Arr.forEach(objects, (o) => b.add(new Term.Quad(subject, predicate, objectTerm(o), graph)));
+  return Dataset.mutate(Dataset.empty, (builder) =>
+    Array.forEach(Record.toEntries(document), ([text, predicates]) => {
+      const subject = subjectTerm(text);
+      Array.forEach(Record.toEntries(predicates), ([path, objects]) => {
+        const predicate = new Term.NamedNode(path);
+        Array.forEach(objects, (objectValue) =>
+          builder.add(new Term.Quad(subject, predicate, objectTerm(objectValue), graph)),
+        );
       });
     }),
   );
@@ -437,53 +441,62 @@ class SerializeFailure {
 // Subject, predicate, object only — not `Term.QuadOrder`, which sorts by graph first: RDF/JSON
 // has no graphs, so quads from every graph interleave by their triple.
 const quadOrder: Order.Order<Term.Quad> = Order.combineAll([
-  Order.mapInput(Term.Order, (q: Term.Quad) => q.subject),
-  Order.mapInput(Term.Order, (q: Term.Quad) => q.predicate),
-  Order.mapInput(Term.Order, (q: Term.Quad) => q.object),
+  Order.mapInput(Term.Order, (quad: Term.Quad) => quad.subject),
+  Order.mapInput(Term.Order, (quad: Term.Quad) => quad.predicate),
+  Order.mapInput(Term.Order, (quad: Term.Quad) => quad.object),
 ]);
 
 const failSerialize = (message: string): never => {
   throw new SerializeFailure(message);
 };
 
-const resourceValue = (t: Term.NamedNode | Term.BlankNode): UriValue | BlankNodeValue =>
-  Term.isNamedNode(t) ? { type: 'uri', value: t.value } : { type: 'bnode', value: `_:${t.value}` };
+const resourceValue = (node: Term.NamedNode | Term.BlankNode): UriValue | BlankNodeValue =>
+  Term.isNamedNode(node)
+    ? { type: 'uri', value: node.value }
+    : { type: 'bnode', value: `_:${node.value}` };
 
 const fromQuadsUnsafe = (quads: Iterable<Term.Quad>, options: FromQuadsOptions): Document => {
   const extensions = options.extensions ?? false;
   // Built once per serialisation: `objectValue` runs for every object term.
   const objectValue: (t: Term.Object) => ObjectValue = Match.type<Term.Object>().pipe(
     Match.withReturnType<ObjectValue>(),
-    Match.tag('NamedNode', 'BlankNode', (t) => resourceValue(t)),
-    Match.tag('Literal', (t) => {
-      if (t.language !== '') {
-        if (Option.isNone(t.direction))
-          return { type: 'literal', value: t.value, lang: t.language };
+    Match.tag('NamedNode', 'BlankNode', (node) => resourceValue(node)),
+    Match.tag('Literal', (literal) => {
+      if (literal.language !== '') {
+        if (Option.isNone(literal.direction))
+          return { type: 'literal', value: literal.value, lang: literal.language };
         if (!extensions) {
           failSerialize(
-            `The literal ${t.key} has a base direction, which requires the RDF/JSON extensions`,
+            `The literal ${literal.key} has a base direction, which requires the RDF/JSON extensions`,
           );
         }
-        return { type: 'literal', value: t.value, lang: t.language, direction: t.direction.value };
+        return {
+          type: 'literal',
+          value: literal.value,
+          lang: literal.language,
+          direction: literal.direction.value,
+        };
       }
-      return t.datatype.value === XSD_STRING
-        ? { type: 'literal', value: t.value }
-        : { type: 'literal', value: t.value, datatype: t.datatype.value };
+      return literal.datatype.value === XSD_STRING
+        ? { type: 'literal', value: literal.value }
+        : { type: 'literal', value: literal.value, datatype: literal.datatype.value };
     }),
-    Match.tag('Triple', (t) => {
+    Match.tag('Triple', (triple) => {
       if (!extensions) {
-        failSerialize(`The triple term ${t.key} requires the RDF/JSON extensions`);
+        failSerialize(`The triple term ${triple.key} requires the RDF/JSON extensions`);
       }
-      const subject = t.subject;
+      const subject = triple.subject;
       if (Term.isTriple(subject)) {
-        throw new SerializeFailure(`Triple terms cannot have triple terms as subjects: ${t.key}`);
+        throw new SerializeFailure(
+          `Triple terms cannot have triple terms as subjects: ${triple.key}`,
+        );
       }
       return {
         type: 'triple',
         value: {
           subject: resourceValue(subject),
-          predicate: { type: 'uri', value: t.predicate.value },
-          object: objectValue(t.object),
+          predicate: { type: 'uri', value: triple.predicate.value },
+          object: objectValue(triple.object),
         },
       };
     }),
@@ -491,22 +504,22 @@ const fromQuadsUnsafe = (quads: Iterable<Term.Quad>, options: FromQuadsOptions):
   );
   const merge = options.mergeGraphs ?? false;
   const seen = MutableHashSet.empty<string>();
-  const sorted = Arr.sort(quads, quadOrder);
+  const sorted = Array.sort(quads, quadOrder);
   const document: { [subject: string]: { [predicate: string]: Array<ObjectValue> } } = {};
-  Arr.forEach(sorted, (q) => {
-    if (!Term.isDefaultGraph(q.graph) && !merge) {
-      failSerialize(`RDF/JSON cannot represent named graphs (found graph ${q.graph.key})`);
+  Array.forEach(sorted, (quad) => {
+    if (!Term.isDefaultGraph(quad.graph) && !merge) {
+      failSerialize(`RDF/JSON cannot represent named graphs (found graph ${quad.graph.key})`);
     }
-    const tripleKey = `${q.subject.key} ${q.predicate.key} ${q.object.key}`;
+    const tripleKey = `${quad.subject.key} ${quad.predicate.key} ${quad.object.key}`;
     if (MutableHashSet.has(seen, tripleKey)) return;
     MutableHashSet.add(seen, tripleKey);
-    const subject = q.subject;
+    const subject = quad.subject;
     if (Term.isTriple(subject)) {
       throw new SerializeFailure('RDF/JSON cannot represent triple terms as subjects');
     }
-    const s = Term.isNamedNode(subject) ? subject.value : `_:${subject.value}`;
-    const predicates = (document[s] ??= {});
-    (predicates[q.predicate.value] ??= []).push(objectValue(q.object));
+    const value = Term.isNamedNode(subject) ? subject.value : `_:${subject.value}`;
+    const predicates = (document[value] ??= {});
+    (predicates[quad.predicate.value] ??= []).push(objectValue(quad.object));
   });
   return document;
 };
@@ -524,11 +537,11 @@ export const fromQuads = (
   Effect.try({
     try: () => fromQuadsUnsafe(quads, options ?? {}),
     // Anything but a `SerializeFailure` is a bug: rethrown, it becomes a defect.
-    catch: (e) => {
-      if (e instanceof SerializeFailure) {
-        return new Serialization.RdfSerializeError({ format: FORMAT_NAME, message: e.message });
+    catch: (entry) => {
+      if (entry instanceof SerializeFailure) {
+        return new Serialization.RdfSerializeError({ format: FORMAT_NAME, message: entry.message });
       }
-      throw e;
+      throw entry;
     },
   });
 
@@ -552,7 +565,9 @@ export const makeDatasetSchema = (
           ),
         encode: (dataset: Dataset.Dataset) =>
           fromQuads(dataset, options).pipe(
-            Effect.mapError((e) => new SchemaIssue.InvalidValue({ message: e.message }, dataset)),
+            Effect.mapError(
+              (error) => new SchemaIssue.InvalidValue({ message: error.message }, dataset),
+            ),
           ),
       }),
     ),
@@ -607,75 +622,75 @@ export interface ParseOptions extends Serialization.ParseOptions {
  * always report one). Only used once `JSON.parse` has failed.
  */
 const jsonErrorOffset = (input: string): number => {
-  let i = 0;
+  let index = 0;
   const ws = () => {
-    WHITESPACE.lastIndex = i;
-    i += WHITESPACE.exec(input)?.[0].length ?? 0;
+    WHITESPACE.lastIndex = index;
+    index += WHITESPACE.exec(input)?.[0].length ?? 0;
   };
   const fail = (): never => {
-    throw i;
+    throw index;
   };
   const string = () => {
     // The longest well-formed prefix of the string; it fails where it stops
     // unless a closing quote follows.
-    STRING_PREFIX.lastIndex = i;
-    i += STRING_PREFIX.exec(input)?.[0].length ?? 0;
-    if (input[i] !== '"') fail();
-    i++;
+    STRING_PREFIX.lastIndex = index;
+    index += STRING_PREFIX.exec(input)?.[0].length ?? 0;
+    if (input[index] !== '"') fail();
+    index++;
   };
   const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
   /** The members of an object or the items of an array, up to the closing `end`. */
   const elements = (end: string, element: () => void) => {
-    i++;
+    index++;
     ws();
-    if (input[i] === end) {
-      i++;
+    if (input[index] === end) {
+      index++;
       return;
     }
     repeat(() => {
       element();
       ws();
-      if (input[i] === ',') {
-        i++;
+      if (input[index] === ',') {
+        index++;
         return true;
       }
-      if (input[i] !== end) fail();
-      i++;
+      if (input[index] !== end) fail();
+      index++;
       return false;
     });
   };
   const member = () => {
     ws();
-    if (input[i] !== '"') fail();
+    if (input[index] !== '"') fail();
     string();
     ws();
-    if (input[i] !== ':') fail();
-    i++;
+    if (input[index] !== ':') fail();
+    index++;
     value();
   };
   const value = (): void => {
     ws();
-    const c = input[i];
-    if (c === '{') elements('}', member);
-    else if (c === '[') elements(']', value);
-    else if (c === '"') string();
-    else if (input.startsWith('true', i)) i += 4;
-    else if (input.startsWith('false', i)) i += 5;
-    else if (input.startsWith('null', i)) i += 4;
+    const inputEntry = input[index];
+    if (inputEntry === '{') elements('}', member);
+    else if (inputEntry === '[') elements(']', value);
+    else if (inputEntry === '"') string();
+    else if (input.startsWith('true', index)) index += 4;
+    else if (input.startsWith('false', index)) index += 5;
+    else if (input.startsWith('null', index)) index += 4;
     else {
-      NUMBER.lastIndex = i;
-      const m = NUMBER.exec(input);
-      if (m === null) fail();
-      else i += m[0].length;
+      NUMBER.lastIndex = index;
+      const match = NUMBER.exec(input);
+      if (match === null) fail();
+      else index += match[0].length;
     }
   };
   const scan = () => {
     value();
     ws();
-    return i;
+    return index;
   };
   // `fail` throws at the offending offset, which is `i`.
-  return Result.getOrElse(Result.try(scan), () => i);
+  return Result.getOrElse(Result.try(scan), () => index);
 };
 
 const WHITESPACE = /[ \t\n\r]*/y;
@@ -718,10 +733,10 @@ export const parse = (
   Effect.gen(function* () {
     const json = yield* Effect.fromResult(parseJson(input)).pipe(
       Effect.mapError(
-        (e) =>
+        (error) =>
           new Serialization.RdfParseError({
             format: FORMAT_NAME,
-            message: `Invalid JSON: ${e.message}`,
+            message: `Invalid JSON: ${error.message}`,
             ...jsonErrorPosition(input),
           }),
       ),
@@ -730,10 +745,11 @@ export const parse = (
       options?.strict === true ? StrictDocument : Document,
     )(json).pipe(
       Effect.mapError(
-        (e) => new Serialization.RdfParseError({ format: FORMAT_NAME, message: e.message }),
+        (error) => new Serialization.RdfParseError({ format: FORMAT_NAME, message: error.message }),
       ),
     );
     const blankNodePrefix = yield* Serialization.blankNodePrefix(options);
+
     return {
       dataset: toDataset(document, { ...options, blankNodePrefix }),
       prefixes: PrefixMap.empty,
@@ -768,7 +784,8 @@ export const serialize = (
         document,
       ).pipe(
         Effect.mapError(
-          (e) => new Serialization.RdfSerializeError({ format: FORMAT_NAME, message: e.message }),
+          (error) =>
+            new Serialization.RdfSerializeError({ format: FORMAT_NAME, message: error.message }),
         ),
       ),
     ),

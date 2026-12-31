@@ -42,13 +42,15 @@ interface Entry {
 }
 
 /** The IRI of a manifest term (entries, actions, results and option names are IRIs). */
-const iriOf = (t: Model.N3Term): string =>
-  Term.isNamedNode(t) ? t.value : assert.fail(`Expected an IRI in the manifest, found ${t.key}`);
+const iriOf = (n3Term: Model.N3Term): string =>
+  Term.isNamedNode(n3Term)
+    ? n3Term.value
+    : assert.fail(`Expected an IRI in the manifest, found ${n3Term.key}`);
 
 /** The IRI of the first of the terms. */
 const firstIri = (ts: ReadonlyArray<Model.N3Term>): string => {
-  const [t] = ts;
-  return t === undefined ? assert.fail('Missing manifest value') : iriOf(t);
+  const [n3Term] = ts;
+  return n3Term === undefined ? assert.fail('Missing manifest value') : iriOf(n3Term);
 };
 
 const parseFile = (iri: string) =>
@@ -59,39 +61,49 @@ const parseFile = (iri: string) =>
 const readManifest = (): ReadonlyArray<Entry> => {
   const iri = `${BASE}N3Tests/manifest-reasoner.ttl`;
   const statements = parseFile(iri).formula.statements;
-  const objects = (s: Model.N3Term, p: string) =>
+  const objects = (n3Term: Model.N3Term, text: string) =>
     statements
-      .filter((t) => t.subject.key === s.key && t.predicate.key === `<${p}>`)
-      .map((t) => t.object);
+      .filter(
+        (statement) =>
+          statement.subject.key === n3Term.key && statement.predicate.key === `<${text}>`,
+      )
+      .map((statement) => statement.object);
   const entries = objects(new Term.NamedNode(iri), `${MF}entries`)[0];
   if (!Model.isCollection(entries)) return [];
-  return entries.items.map((e) => {
+  return entries.items.map((item) => {
     const options = MutableHashSet.empty<string>();
-    objects(e, `${TEST}options`).forEach((o) => {
+    objects(item, `${TEST}options`).forEach((n3Term) => {
       statements
-        .filter((t) => t.subject.key === o.key && t.object.key.startsWith('"true"'))
-        .forEach((t) => MutableHashSet.add(options, iriOf(t.predicate).slice(TEST.length)));
+        .filter(
+          (statement) =>
+            statement.subject.key === n3Term.key && statement.object.key.startsWith('"true"'),
+        )
+        .forEach((statement) =>
+          MutableHashSet.add(options, iriOf(statement.predicate).slice(TEST.length)),
+        );
     });
-    const id = iriOf(e);
+    const id = iriOf(item);
     return {
       id: id.slice(id.lastIndexOf('#') + 1),
-      action: firstIri(objects(e, `${MF}action`)),
-      result: firstIri(objects(e, `${MF}result`)),
+      action: firstIri(objects(item, `${MF}action`)),
+      result: firstIri(objects(item, `${MF}result`)),
       options,
-      rejected: objects(e, `${RDFT}approval`).some((a) => a.key === `<${RDFT}Rejected>`),
+      rejected: objects(item, `${RDFT}approval`).some(
+        (n3Term) => n3Term.key === `<${RDFT}Rejected>`,
+      ),
     };
   });
 };
 
-const hasFormula = (t: Model.N3Term | Model.Statement): boolean =>
-  Model.isFormula(t) ||
-  (Model.isCollection(t) && t.items.some(hasFormula)) ||
-  (Model.isStatement(t) &&
-    (hasFormula(t.subject) || hasFormula(t.predicate) || hasFormula(t.object)));
+const hasFormula = (target: Model.N3Term | Model.Statement): boolean =>
+  Model.isFormula(target) ||
+  (Model.isCollection(target) && target.items.some(hasFormula)) ||
+  (Model.isStatement(target) &&
+    (hasFormula(target.subject) || hasFormula(target.predicate) || hasFormula(target.object)));
 
 /** Canonicalises numeric literals, so `0.0e0` and `0.0E0` compare equal. */
-const canonical = (f: Model.Formula): Model.Formula =>
-  Model.mapTerms(f, (t) => (Term.isLiteral(t) ? Xsd.canonicalize(t) : t));
+const canonical = (formula: Model.Formula): Model.Formula =>
+  Model.mapTerms(formula, (target) => (Term.isLiteral(target) ? Xsd.canonicalize(target) : target));
 
 /** Runs a reasoner test; returns an error message, or `None` when it passes. */
 const run = (entry: Entry): Option.Option<string> =>
@@ -99,7 +111,7 @@ const run = (entry: Entry): Option.Option<string> =>
     Result.try(() => runUnsafe(entry)),
     {
       onSuccess: (message) => message,
-      onFailure: (e) => Option.some(String(e)),
+      onFailure: (value) => Option.some(String(value)),
     },
   );
 
@@ -113,7 +125,9 @@ const runUnsafe = (entry: Entry): Option.Option<string> => {
     ? exit.value.inferred
     : exit.value.closure;
   if (MutableHashSet.has(entry.options, 'data')) {
-    closure = Model.formula(closure.statements.filter((s) => Model.isGround(s) && !hasFormula(s)));
+    closure = Model.formula(
+      closure.statements.filter((statement) => Model.isGround(statement) && !hasFormula(statement)),
+    );
   }
   const expected = canonical(parseFile(entry.result).formula);
   closure = canonical(closure);
@@ -147,11 +161,14 @@ const unsupported: Reasons = {
 const entries = exists ? readManifest() : [];
 
 describe.skipIf(!exists)('N3 reasoner test suite', () => {
-  it.each(entries.filter((e) => unsupported[e.id] === undefined))('$id', (entry) => {
+  it.each(entries.filter((entry) => unsupported[entry.id] === undefined))('$id', (entry) => {
     expect(Option.getOrUndefined(run(entry))).toBeUndefined();
   });
 
-  it.each(entries.filter((e) => unsupported[e.id] !== undefined))('$id (unsupported)', (entry) => {
-    expect(Option.isSome(run(entry))).toBe(true);
-  });
+  it.each(entries.filter((entry) => unsupported[entry.id] !== undefined))(
+    '$id (unsupported)',
+    (entry) => {
+      expect(Option.isSome(run(entry))).toBe(true);
+    },
+  );
 });

@@ -14,8 +14,8 @@ import { Microdata } from '@thomasfosterau/effect-rdf/structured';
 import { Turtle } from '@thomasfosterau/effect-rdf/turtle';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
-import * as P from 'effect/Predicate';
-import * as R from 'effect/Record';
+import * as Predicate from 'effect/Predicate';
+import * as Record from 'effect/Record';
 import * as Schema from 'effect/Schema';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -58,16 +58,16 @@ const RegistryFile = Schema.fromJsonString(
 );
 
 const readRegistry = (file: string): Microdata.Registry =>
-  R.fromEntries(
-    R.toEntries(Schema.decodeSync(RegistryFile)(fs.readFileSync(file, 'utf8'))).flatMap(
-      ([prefix, entry]) => (P.isString(entry) ? [] : [[prefix, entry]]),
+  Record.fromEntries(
+    Record.toEntries(Schema.decodeSync(RegistryFile)(fs.readFileSync(file, 'utf8'))).flatMap(
+      ([prefix, entry]) => (Predicate.isString(entry) ? [] : [[prefix, entry]]),
     ),
   );
 
 const cases = exists
   ? Schema.decodeSync(Manifest)(fs.readFileSync(path.join(tests, 'manifest.jsonld'), 'utf8'))[
       '@graph'
-    ].flatMap((m) => m.entries)
+    ].flatMap((match) => match.entries)
   : [];
 const registry: Microdata.Registry = exists
   ? {
@@ -81,7 +81,7 @@ describe.skipIf(!exists)('Microdata to RDF test suite', () => {
     expect(readRegistry(path.join(root, 'ns', 'md.json'))).toStrictEqual(Microdata.defaultRegistry);
   });
 
-  it.effect.each(cases.filter((test) => P.isUndefined(test.result)))(
+  it.effect.each(cases.filter((test) => Predicate.isUndefined(test.result)))(
     '$name: $comment (fails)',
     (test) =>
       Effect.gen(function* () {
@@ -94,7 +94,9 @@ describe.skipIf(!exists)('Microdata to RDF test suite', () => {
   );
 
   it.effect.each(
-    cases.flatMap((test) => (P.isString(test.result) ? [{ ...test, result: test.result }] : [])),
+    cases.flatMap((test) =>
+      Predicate.isString(test.result) ? [{ ...test, result: test.result }] : [],
+    ),
   )('$name: $comment', (test) =>
     Effect.gen(function* () {
       const input = fs.readFileSync(path.join(tests, test.action), 'utf8');

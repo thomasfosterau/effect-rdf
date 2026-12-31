@@ -6,7 +6,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import { dual } from 'effect/Function';
 import * as Iterable from 'effect/Iterable';
 import * as HashMap from 'effect/HashMap';
@@ -21,33 +21,33 @@ import * as Term from './Term.ts';
 /** Blank node labels, by blank node label. */
 type Labels = MutableHashMap.MutableHashMap<string, string>;
 
-const fnv = (s: string): string => {
+const fnv = (text: string): string => {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ code, 0x5bd1e995);
   }
   return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
 };
 
-/** Appends the blank nodes of `t` (and of the triple terms inside it) to `out`, each once. */
-const collectBlankNodes = (t: Term.Term, out: Array<string>): void => {
-  if (Term.isBlankNode(t)) {
-    if (!out.includes(t.value)) out.push(t.value);
-  } else if (Term.isTriple(t)) {
-    collectBlankNodes(t.subject, out);
-    collectBlankNodes(t.object, out);
+/** Appends the blank nodes of `term` (and of the triple terms inside it) to `out`, each once. */
+const collectBlankNodes = (term: Term.Term, out: Array<string>): void => {
+  if (Term.isBlankNode(term)) {
+    if (!out.includes(term.value)) out.push(term.value);
+  } else if (Term.isTriple(term)) {
+    collectBlankNodes(term.subject, out);
+    collectBlankNodes(term.object, out);
   }
 };
 
 /** The distinct blank nodes of a quad, in order of first occurrence. */
-const quadBlankNodes = (q: Term.Quad): ReadonlyArray<string> => {
+const quadBlankNodes = (quad: Term.Quad): ReadonlyArray<string> => {
   const out: Array<string> = [];
-  collectBlankNodes(q.subject, out);
-  collectBlankNodes(q.object, out);
-  collectBlankNodes(q.graph, out);
+  collectBlankNodes(quad.subject, out);
+  collectBlankNodes(quad.object, out);
+  collectBlankNodes(quad.graph, out);
   return out;
 };
 
@@ -63,40 +63,40 @@ const labelOf = (labels: Labels, node: string): string =>
 type Template = ReadonlyArray<string | number>;
 
 const compile = (
-  t: Term.Term,
+  term: Term.Term,
   self: string,
   index: MutableHashMap.MutableHashMap<string, number>,
   out: Array<string | number>,
 ): void => {
-  if (Term.isBlankNode(t)) {
-    if (t.value === self) out.push('@self');
-    else out.push(Option.getOrElse(MutableHashMap.get(index, t.value), () => '@'));
-  } else if (Term.isTriple(t)) {
+  if (Term.isBlankNode(term)) {
+    if (term.value === self) out.push('@self');
+    else out.push(Option.getOrElse(MutableHashMap.get(index, term.value), () => '@'));
+  } else if (Term.isTriple(term)) {
     out.push('<<');
-    compile(t.subject, self, index, out);
-    out.push(` ${t.predicate.key} `);
-    compile(t.object, self, index, out);
+    compile(term.subject, self, index, out);
+    out.push(` ${term.predicate.key} `);
+    compile(term.object, self, index, out);
     out.push('>>');
-  } else out.push(t.key);
+  } else out.push(term.key);
 };
 
 const template = (
-  q: Term.Quad,
+  quad: Term.Quad,
   self: string,
   index: MutableHashMap.MutableHashMap<string, number>,
 ): Template => {
   const out: Array<string | number> = [];
-  compile(q.subject, self, index, out);
-  out.push(` ${q.predicate.key} `);
-  compile(q.object, self, index, out);
+  compile(quad.subject, self, index, out);
+  out.push(` ${quad.predicate.key} `);
+  compile(quad.object, self, index, out);
   out.push(' ');
-  compile(q.graph, self, index, out);
+  compile(quad.graph, self, index, out);
   return out;
 };
 
 /** A template with the blank nodes' labels filled in. */
-const render = (t: Template, labels: ReadonlyArray<string>): string =>
-  t.map((part) => (Predicate.isString(part) ? part : `@${labels[part] ?? ''}`)).join('');
+const render = (target: Template, labels: ReadonlyArray<string>): string =>
+  target.map((part) => (Predicate.isString(part) ? part : `@${labels[part] ?? ''}`)).join('');
 
 interface Partition {
   readonly nodes: ReadonlyArray<string>;
@@ -105,32 +105,36 @@ interface Partition {
 }
 
 /** The quads a blank node occurs in. */
-const quadsOf = (p: Partition, node: string): ReadonlyArray<Term.Quad> =>
-  Option.getOrElse(MutableHashMap.get(p.byNode, node), () => []);
+const quadsOf = (partition: Partition, node: string): ReadonlyArray<Term.Quad> =>
+  Option.getOrElse(MutableHashMap.get(partition.byNode, node), () => []);
 
 const refine = (quads: ReadonlyArray<Term.Quad>): Partition => {
   const byNode = MutableHashMap.empty<string, Array<Term.Quad>>();
-  quads.forEach((q) => {
-    quadBlankNodes(q).forEach((b) => {
-      const list = MutableHashMap.get(byNode, b);
-      if (Option.isSome(list)) list.value.push(q);
-      else MutableHashMap.set(byNode, b, [q]);
+  quads.forEach((quad) => {
+    quadBlankNodes(quad).forEach((quadBlankNode) => {
+      const list = MutableHashMap.get(byNode, quadBlankNode);
+      if (Option.isSome(list)) list.value.push(quad);
+      else MutableHashMap.set(byNode, quadBlankNode, [quad]);
     });
   });
-  const nodes = Arr.fromIterable(MutableHashMap.keys(byNode));
-  const index = MutableHashMap.fromIterable(nodes.map((n, i) => [n, i] as const));
-  const templates = nodes.map((n) =>
-    Option.getOrElse(MutableHashMap.get(byNode, n), () => []).map((q) => template(q, n, index)),
+  const nodes = Array.fromIterable(MutableHashMap.keys(byNode));
+  const index = MutableHashMap.fromIterable(
+    nodes.map((node, position) => [node, position] as const),
+  );
+  const templates = nodes.map((node) =>
+    Option.getOrElse(MutableHashMap.get(byNode, node), () => []).map((quad) =>
+      template(quad, node, index),
+    ),
   );
   let labels: ReadonlyArray<string> = nodes.map(() => '');
   let classes = 1;
   // Refine until the number of classes stops growing (at most one round per node)
   for (let round = 0; round <= nodes.length; round++) {
     const current = labels;
-    const next = templates.map((ts, i) =>
+    const next = templates.map((ts, position) =>
       fnv(
-        `${current[i] ?? ''}|${Arr.sort(
-          ts.map((t) => render(t, current)),
+        `${current[position] ?? ''}|${Array.sort(
+          ts.map((target) => render(target, current)),
           Order.String,
         ).join('\n')}`,
       ),
@@ -143,29 +147,33 @@ const refine = (quads: ReadonlyArray<Term.Quad>): Partition => {
   const final = labels;
   return {
     nodes,
-    labels: MutableHashMap.fromIterable(nodes.map((n, i) => [n, final[i] ?? ''] as const)),
+    labels: MutableHashMap.fromIterable(
+      nodes.map((node, position) => [node, final[position] ?? ''] as const),
+    ),
     byNode,
   };
 };
 
 /** `q` with its blank nodes renamed by `mapping` (those it does not map are kept). */
-const renameBlankNodes = (q: Term.Quad, mapping: Labels): Term.Quad =>
-  Term.mapTerms(q, (t) =>
-    Term.isBlankNode(t)
-      ? new Term.BlankNode(Option.getOrElse(MutableHashMap.get(mapping, t.value), () => t.value))
-      : t,
+const renameBlankNodes = (quad: Term.Quad, mapping: Labels): Term.Quad =>
+  Term.mapTerms(quad, (target) =>
+    Term.isBlankNode(target)
+      ? new Term.BlankNode(
+          Option.getOrElse(MutableHashMap.get(mapping, target.value), () => target.value),
+        )
+      : target,
   );
 
-const rename = (q: Term.Quad, mapping: Labels): string => renameBlankNodes(q, mapping).key;
+const rename = (quad: Term.Quad, mapping: Labels): string => renameBlankNodes(quad, mapping).key;
 
 /** The blank nodes of a partition grouped by label, in order. */
-const groupsOf = (p: Partition): MutableHashMap.MutableHashMap<string, Array<string>> => {
+const groupsOf = (partition: Partition): MutableHashMap.MutableHashMap<string, Array<string>> => {
   const groups = MutableHashMap.empty<string, Array<string>>();
-  p.nodes.forEach((n) => {
-    const l = labelOf(p.labels, n);
-    const group = MutableHashMap.get(groups, l);
-    if (Option.isSome(group)) group.value.push(n);
-    else MutableHashMap.set(groups, l, [n]);
+  partition.nodes.forEach((node) => {
+    const labelOfText = labelOf(partition.labels, node);
+    const group = MutableHashMap.get(groups, labelOfText);
+    if (Option.isSome(group)) group.value.push(node);
+    else MutableHashMap.set(groups, labelOfText, [node]);
   });
   return groups;
 };
@@ -198,61 +206,67 @@ export const bijection = (
 ): Option.Option<HashMap.HashMap<string, string>> => {
   if (self.size !== that.size) return Option.none();
   const aBlank: Array<Term.Quad> = [];
-  const groundMissing = Iterable.some(self, (q) => {
-    if (!Term.hasBlankNodes(q)) return !Dataset.has(that, q);
-    aBlank.push(q);
+  const groundMissing = Iterable.some(self, (quad) => {
+    if (!Term.hasBlankNodes(quad)) return !Dataset.has(that, quad);
+    aBlank.push(quad);
     return false;
   });
   if (groundMissing) return Option.none();
-  const bBlank = Arr.filter(Arr.fromIterable(that), (q) => Term.hasBlankNodes(q));
+  const bBlank = Array.filter(Array.fromIterable(that), (quad) => Term.hasBlankNodes(quad));
   if (aBlank.length !== bBlank.length) return Option.none();
-  if (Arr.isReadonlyArrayEmpty(aBlank)) return Option.some(toHashMap(MutableHashMap.empty()));
+  if (Array.isReadonlyArrayEmpty(aBlank)) return Option.some(toHashMap(MutableHashMap.empty()));
 
-  const a = refine(aBlank);
-  const b = refine(bBlank);
-  if (a.nodes.length !== b.nodes.length) return Option.none();
+  const firstPartition = refine(aBlank);
+  const secondPartition = refine(bBlank);
+  if (firstPartition.nodes.length !== secondPartition.nodes.length) return Option.none();
 
-  const groupsB = groupsOf(b);
-  const groupsA = groupsOf(a);
+  const groupsB = groupsOf(secondPartition);
+  const groupsA = groupsOf(firstPartition);
   const sameClasses = !Iterable.some(
     groupsA,
-    ([l, g]) => !Option.exists(MutableHashMap.get(groupsB, l), (gb) => gb.length === g.length),
+    ([line, gradients]) =>
+      !Option.exists(MutableHashMap.get(groupsB, line), (gb) => gb.length === gradients.length),
   );
   if (!sameClasses) return Option.none();
 
-  const target = MutableHashSet.fromIterable(bBlank.map((q) => q.key));
+  const target = MutableHashSet.fromIterable(bBlank.map((quad) => quad.key));
   const mapping: Labels = MutableHashMap.empty();
   const used = MutableHashSet.empty<string>();
   // Assign unambiguous nodes first, then search the rest smallest class first.
-  const order = Arr.sort(
-    a.nodes,
-    Order.mapInput(Order.Number, (x: string) => classOf(groupsA, a.labels, x).length),
+  const order = Array.sort(
+    firstPartition.nodes,
+    Order.mapInput(
+      Order.Number,
+      (text: string) => classOf(groupsA, firstPartition.labels, text).length,
+    ),
   );
 
   const consistent = (node: string): boolean =>
-    !quadsOf(a, node).some((q) => {
-      const complete = quadBlankNodes(q).every((x) => MutableHashMap.has(mapping, x));
-      return complete && !MutableHashSet.has(target, rename(q, mapping));
+    !quadsOf(firstPartition, node).some((quad) => {
+      const complete = quadBlankNodes(quad).every((quadBlankNode) =>
+        MutableHashMap.has(mapping, quadBlankNode),
+      );
+      return complete && !MutableHashSet.has(target, rename(quad, mapping));
     });
 
   // Iterative depth-first search (graphs can have many thousands of blank nodes).
   const cursors: Array<number> = [0];
   let found = false;
   for (;;) {
-    const i = cursors.length - 1;
-    const node = order[i];
-    if (i < 0 || node === undefined) {
+    const difference = cursors.length - 1;
+    const node = order[difference];
+    if (difference < 0 || node === undefined) {
       // The search is exhausted, or every node is assigned
-      found = i === order.length;
+      found = difference === order.length;
       break;
     }
-    const candidates = classOf(groupsB, a.labels, node);
+    const candidates = classOf(groupsB, firstPartition.labels, node);
     const previous = MutableHashMap.get(mapping, node);
     if (Option.isSome(previous)) {
       MutableHashMap.remove(mapping, node);
       MutableHashSet.remove(used, previous.value);
     }
-    let next = cursors[i] ?? 0;
+    let next = cursors[difference] ?? 0;
     let advanced = false;
     for (;;) {
       const candidate = candidates[next];
@@ -268,7 +282,7 @@ export const bijection = (
       MutableHashMap.remove(mapping, node);
       MutableHashSet.remove(used, candidate);
     }
-    cursors[i] = next;
+    cursors[difference] = next;
     if (advanced) cursors.push(0);
     else cursors.pop();
   }
@@ -300,15 +314,15 @@ export const isomorphic: {
  * @category isomorphism
  */
 export const relabel = (self: Dataset.Dataset, prefix = 'c'): Dataset.Dataset => {
-  const blank = Array.from(self).filter(Term.hasBlankNodes);
-  if (Arr.isReadonlyArrayEmpty(blank)) return self;
+  const blank = globalThis.Array.from(self).filter(Term.hasBlankNodes);
+  if (Array.isReadonlyArrayEmpty(blank)) return self;
   const { nodes, labels } = refine(blank);
-  const sorted = Arr.sort(
+  const sorted = Array.sort(
     nodes,
-    Order.mapInput(Order.String, (x: string) => labelOf(labels, x)),
+    Order.mapInput(Order.String, (text: string) => labelOf(labels, text)),
   );
   const mapping: Labels = MutableHashMap.fromIterable(
-    sorted.map((n, i) => [n, `${prefix}${i}`] as const),
+    sorted.map((name, index) => [name, `${prefix}${index}`] as const),
   );
-  return Dataset.map(self, (q) => renameBlankNodes(q, mapping));
+  return Dataset.map(self, (quad) => renameBlankNodes(quad, mapping));
 };

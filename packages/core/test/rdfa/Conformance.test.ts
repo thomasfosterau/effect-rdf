@@ -66,7 +66,7 @@ const cases = exists
         .replaceAll('"expectedResults"', '"isExpected"'),
     )['@graph'].flatMap((test) =>
       versions
-        .filter((v) => test.versions.includes(v))
+        .filter((version) => test.versions.includes(version))
         .flatMap((version) =>
           hosts
             .filter(({ host }) => test.hostLanguages.includes(host))

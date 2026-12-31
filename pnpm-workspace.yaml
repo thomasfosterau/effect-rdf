@@ -31,7 +31,7 @@ catalog:
   # `vite-plus`.
   '@effect/tsgo': 0.80.0
   '@effect/vitest': 4.2.1
-  '@enfect/oxlint': ^0.10.0
+  '@enfect/oxlint': ^0.15.0
   # effect-rdf-domain's peer; the kernel the RDF encoding reads.
   '@thomasfosterau/effect-domain': ^0.2.0
   '@thomasfosterau/effect-ext': ^0.13.0

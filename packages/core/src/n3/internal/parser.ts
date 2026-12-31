@@ -26,7 +26,7 @@ import * as Iri from '../../Iri.ts';
 import * as PrefixMap from '../../PrefixMap.ts';
 import * as Term from '../../Term.ts';
 import { rdf, xsd } from '../../Vocab.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
@@ -57,33 +57,33 @@ export interface ParserOptions {
 // -----------------------------------------------------------------------------
 
 /** @internal */
-export const isPnCharsBase = (c: number): boolean =>
-  (c >= 0x41 && c <= 0x5a) ||
-  (c >= 0x61 && c <= 0x7a) ||
-  (c >= 0xc0 && c <= 0xd6) ||
-  (c >= 0xd8 && c <= 0xf6) ||
-  (c >= 0xf8 && c <= 0x2ff) ||
-  (c >= 0x370 && c <= 0x37d) ||
-  (c >= 0x37f && c <= 0x1fff) ||
-  (c >= 0x200c && c <= 0x200d) ||
-  (c >= 0x2070 && c <= 0x218f) ||
-  (c >= 0x2c00 && c <= 0x2fef) ||
-  (c >= 0x3001 && c <= 0xd7ff) ||
-  (c >= 0xf900 && c <= 0xfdcf) ||
-  (c >= 0xfdf0 && c <= 0xfffd) ||
-  (c >= 0x10000 && c <= 0xeffff);
+export const isPnCharsBase = (code: number): boolean =>
+  (code >= 0x41 && code <= 0x5a) ||
+  (code >= 0x61 && code <= 0x7a) ||
+  (code >= 0xc0 && code <= 0xd6) ||
+  (code >= 0xd8 && code <= 0xf6) ||
+  (code >= 0xf8 && code <= 0x2ff) ||
+  (code >= 0x370 && code <= 0x37d) ||
+  (code >= 0x37f && code <= 0x1fff) ||
+  (code >= 0x200c && code <= 0x200d) ||
+  (code >= 0x2070 && code <= 0x218f) ||
+  (code >= 0x2c00 && code <= 0x2fef) ||
+  (code >= 0x3001 && code <= 0xd7ff) ||
+  (code >= 0xf900 && code <= 0xfdcf) ||
+  (code >= 0xfdf0 && code <= 0xfffd) ||
+  (code >= 0x10000 && code <= 0xeffff);
 
 /** @internal */
-export const isPnCharsU = (c: number): boolean => c === 0x5f || isPnCharsBase(c);
+export const isPnCharsU = (code: number): boolean => code === 0x5f || isPnCharsBase(code);
 
 /** @internal */
-export const isPnChars = (c: number): boolean =>
-  isPnCharsU(c) ||
-  c === 0x2d ||
-  (c >= 0x30 && c <= 0x39) ||
-  c === 0xb7 ||
-  (c >= 0x300 && c <= 0x36f) ||
-  (c >= 0x203f && c <= 0x2040);
+export const isPnChars = (code: number): boolean =>
+  isPnCharsU(code) ||
+  code === 0x2d ||
+  (code >= 0x30 && code <= 0x39) ||
+  code === 0xb7 ||
+  (code >= 0x300 && code <= 0x36f) ||
+  (code >= 0x203f && code <= 0x2040);
 
 // -----------------------------------------------------------------------------
 // IRIs as written
@@ -132,14 +132,14 @@ const ws: P<void> = Parser.asVoid(
   ),
 );
 
-const lit = (s: string): P<string> => Token.literal(s);
+const lit = (text: string): P<string> => Token.literal(text);
 
 const closeBracket: P<string> = Parser.cut(Parser.preceded(ws, Token.literal(']'))).pipe(
   Parser.expected("']'"),
 );
 
-/** `s` after whitespace. */
-const sym = (s: string): P<string> => Parser.preceded(ws, Token.literal(s));
+/** `text` after whitespace. */
+const sym = (text: string): P<string> => Parser.preceded(ws, Token.literal(text));
 
 /** A character that ends a statement, a list of objects or a formula. */
 const endOf = (chars: string): P<unknown> =>
@@ -150,18 +150,21 @@ const atWord: P<string> = Parser.taken(
   Parser.preceded(lit('@'), Token.takeWhile(TurtleGrammar.alpha, { min: 1 })),
 );
 
-const atKeyword = (word: string): P<string> => atWord.pipe(Parser.filter((w) => w === word));
+const atKeyword = (word: string): P<string> => atWord.pipe(Parser.filter((text) => text === word));
 
 /** A `PN_PREFIX` not followed by `:` (a bare word such as `a`, `is`, `true`). */
 const bareWord: P<string> = Parser.terminated(TurtleGrammar.pnPrefix, Parser.not(lit(':')));
 
 /**
- * The bare word `w`, checked by its first character before the word is
+ * The bare word `text`, checked by its first character before the word is
  * read, so that the names tried as keywords on the way to a path are not
  * each scanned as a word first.
  */
-const word = (w: string): P<string> =>
-  Parser.preceded(Parser.peek(lit(w.slice(0, 1))), bareWord.pipe(Parser.filter((x) => x === w)));
+const word = (text: string): P<string> =>
+  Parser.preceded(
+    Parser.peek(lit(text.slice(0, 1))),
+    bareWord.pipe(Parser.filter((item) => item === text)),
+  );
 
 const forbiddenInIri = /[\u0000- <>"{}|^`\\]/u;
 
@@ -181,19 +184,19 @@ const pname: P<IriNode> = Parser.seq(Parser.location, TurtleGrammar.prefixedName
 
 /** Records the offset at which a term starts (`b.at`), for its errors. */
 const mark: P<void> = Parser.make<void>((state) => {
-  b.at = state.pos;
+  builder.at = state.pos;
   return undefined;
 });
 
 /** Records the offset at which an IRI reference ends (`b.end`). */
 const markEnd: P<void> = Parser.make<void>((state) => {
-  b.end = state.pos;
+  builder.end = state.pos;
   return undefined;
 });
 
 /** An IRI reference as a term, made without an intermediate `IriNode`. */
 const iriRefTerm: P<Model.N3Term> = Parser.delimited(mark, TurtleGrammar.iriRef, markEnd).pipe(
-  Parser.map((value) => b.namedRef(value)),
+  Parser.map((value) => builder.namedRef(value)),
 );
 
 /**
@@ -206,7 +209,7 @@ const pnameTerm: P<Model.N3Term> = Parser.preceded(
   Parser.taken(
     Parser.seq(Parser.opt(TurtleGrammar.pnPrefix), lit(':'), Parser.opt(TurtleGrammar.pnLocal)),
   ),
-).pipe(Parser.map((name) => b.namedPName(name)));
+).pipe(Parser.map((name) => builder.namedPName(name)));
 
 /** `iri`: an IRI reference or a prefixed name. */
 const iri: P<IriNode> = Parser.alt(iriRef, pname).pipe(Parser.expected('an IRI'));
@@ -216,10 +219,10 @@ const pol: P<void> = Parser.suspend(() => polDef);
 const statementList = (inFormula: boolean): P<void> =>
   Parser.suspend(() => (inFormula ? formulaStatements : documentStatements));
 
-/** A parser that consumes nothing and runs `f` (on the builder's state). */
-const act = (f: () => void): P<void> =>
+/** A parser that consumes nothing and runs `transform` (on the builder's state). */
+const act = (transform: () => void): P<void> =>
   Parser.make<void>(() => {
-    f();
+    transform();
     return undefined;
   });
 
@@ -234,15 +237,15 @@ const FALSE = Term.literal('false', xsd.boolean);
 const numberStart: P<void> = Parser.make<void>((state) => {
   // SAFETY: the N3 parser runs on string input, never bytes.
   const input = state.input;
-  const isDigit = (k: number) => {
-    const c = input.charCodeAt(k);
-    return c >= 0x30 && c <= 0x39;
+  const isDigit = (position: number) => {
+    const value = input.charCodeAt(position);
+    return value >= 0x30 && value <= 0x39;
   };
-  const c = input.charCodeAt(state.pos);
+  const code = input.charCodeAt(state.pos);
   const ok =
     isDigit(state.pos) ||
-    (c === 0x2e && isDigit(state.pos + 1)) ||
-    ((c === 0x2b || c === 0x2d) &&
+    (code === 0x2e && isDigit(state.pos + 1)) ||
+    ((code === 0x2b || code === 0x2d) &&
       (isDigit(state.pos + 1) ||
         (input.charCodeAt(state.pos + 1) === 0x2e && isDigit(state.pos + 2))));
   return ok ? undefined : state.backtrack('Token', expectedNumber);
@@ -279,7 +282,7 @@ const rdfLiteral: P<Model.N3Term> = Parser.seq(
     ),
     Parser.succeed(plainSuffix),
   ),
-).pipe(Parser.map(([value, { language, datatype }]) => b.literal(value, language, datatype)));
+).pipe(Parser.map(([value, { language, datatype }]) => builder.literal(value, language, datatype)));
 
 const quickVar: P<Model.N3Term> = Parser.preceded(
   lit('?'),
@@ -288,12 +291,12 @@ const quickVar: P<Model.N3Term> = Parser.preceded(
       Parser.seq(Token.oneOf(TurtleGrammar.pnCharsU), Token.takeWhile(TurtleGrammar.pnChars)),
     ),
   ).pipe(Parser.expected('a variable name')),
-).pipe(Parser.map((name) => b.variable(name)));
+).pipe(Parser.map((name) => builder.variable(name)));
 
 const blank: P<Model.N3Term> = Parser.preceded(
   Parser.peek(lit('_:')),
   Parser.cut(TurtleGrammar.blankNodeLabel.pipe(Parser.expected('a blank node label'))),
-).pipe(Parser.map((label) => b.labelledBlank(label)));
+).pipe(Parser.map((label) => builder.labelledBlank(label)));
 
 /**
  * `[ … ]`: an anonymous node, or `[ id <iri> … ]`. A new node is made when
@@ -304,18 +307,18 @@ const bracket: P<Model.N3Term> = Parser.preceded(
   lit('['),
   Parser.cut(
     Parser.alt(
-      sym(']').pipe(Parser.map(() => b.freshBlank())),
+      sym(']').pipe(Parser.map(() => builder.freshBlank())),
       Parser.preceded(
         Parser.tap(
           Parser.preceded(Parser.seq(ws, word('id')), Parser.cut(Parser.preceded(ws, iri))),
-          (id) => b.open(b.named(id)),
+          (id) => builder.open(builder.named(id)),
         ),
         Parser.cut(Parser.terminated(pol, closeBracket)),
-      ).pipe(Parser.map(() => b.close())),
+      ).pipe(Parser.map(() => builder.close())),
       Parser.preceded(
-        act(() => b.open(b.freshBlank())),
+        act(() => builder.open(builder.freshBlank())),
         Parser.terminated(pol, closeBracket),
-      ).pipe(Parser.map(() => b.close())),
+      ).pipe(Parser.map(() => builder.close())),
     ),
   ),
 );
@@ -332,15 +335,15 @@ const formula: P<Model.N3Term> = Parser.preceded(
   lit('{'),
   Parser.cut(
     Parser.delimited(
-      act(() => b.openFormula()),
+      act(() => builder.openFormula()),
       statementList(true),
       Parser.cut(sym('}').pipe(Parser.expected("'}'"))),
     ),
   ),
 ).pipe(
   Parser.map(() => {
-    const f = b.closeFormula();
-    return f.size === 0 ? TRUE : f;
+    const closeFormulaResult = builder.closeFormula();
+    return closeFormulaResult.size === 0 ? TRUE : closeFormulaResult;
   }),
 );
 
@@ -348,14 +351,16 @@ const formula: P<Model.N3Term> = Parser.preceded(
 const TRAILING_DOTS = /\.+$/;
 
 /** ASCII letters (`PN_CHARS_BASE` below 0x80). */
-const isAsciiLetter = (c: number): boolean => (c >= 0x61 && c <= 0x7a) || (c >= 0x41 && c <= 0x5a);
+const isAsciiLetter = (code: number): boolean =>
+  (code >= 0x61 && code <= 0x7a) || (code >= 0x41 && code <= 0x5a);
 
 /** ASCII name characters (`PN_CHARS` below 0x80): letters, digits, `_` and `-`. */
-const isAsciiNameChar = (c: number): boolean =>
-  isAsciiLetter(c) || (c >= 0x30 && c <= 0x39) || c === 0x5f || c === 0x2d;
+const isAsciiNameChar = (code: number): boolean =>
+  isAsciiLetter(code) || (code >= 0x30 && code <= 0x39) || code === 0x5f || code === 0x2d;
 
 /** ASCII local-name characters: name characters, `.` and `:`. */
-const isAsciiLocalChar = (c: number): boolean => isAsciiNameChar(c) || c === 0x2e || c === 0x3a;
+const isAsciiLocalChar = (code: number): boolean =>
+  isAsciiNameChar(code) || code === 0x2e || code === 0x3a;
 
 /** Where the run of characters that `accept` accepts, from `pos`, ends. */
 const scanTo = (accept: (c: number) => boolean, input: string, pos: number): number => {
@@ -380,31 +385,31 @@ const asciiPName: P<Model.N3Term> = Parser.make((state) => {
   if (input.charCodeAt(colon) !== 0x3a) return state.backtrack('Token');
   // A local name does not start with `-` or `.`
   const first = input.charCodeAt(colon + 1);
-  const i =
+  const sum =
     first === 0x2d || first === 0x2e || !(isAsciiNameChar(first) || first === 0x3a)
       ? colon + 1
       : scanTo(isAsciiLocalChar, input, colon + 2);
-  const c = input.charCodeAt(i);
-  if (c === 0x25 || c === 0x5c || c >= 0x80) return state.backtrack('Token');
+  const code = input.charCodeAt(sum);
+  if (code === 0x25 || code === 0x5c || code >= 0x80) return state.backtrack('Token');
   // A dot cannot end a name (it ends the statement)
   const local =
-    input.charCodeAt(i - 1) === 0x2e && i > colon + 1
-      ? input.slice(colon + 1, i).replace(TRAILING_DOTS, '')
-      : input.slice(colon + 1, i);
-  b.at = start;
+    input.charCodeAt(sum - 1) === 0x2e && sum > colon + 1
+      ? input.slice(colon + 1, sum).replace(TRAILING_DOTS, '')
+      : input.slice(colon + 1, sum);
+  builder.at = start;
   state.pos = colon + 1 + local.length;
-  return b.namedPNameParts(input.slice(start, colon), local);
+  return builder.namedPNameParts(input.slice(start, colon), local);
 });
 
 const nameItem: P<Model.N3Term> = Parser.alt(
   Parser.alt(asciiPName, pnameTerm),
   Parser.seq(Parser.location, bareWord).pipe(
-    Parser.map(([at, w]) =>
-      w === 'true'
+    Parser.map(([at, text]) =>
+      text === 'true'
         ? TRUE
-        : w === 'false'
+        : text === 'false'
           ? FALSE
-          : b.error(`Unexpected keyword or undeclared prefix '${w}'`, at),
+          : builder.error(`Unexpected keyword or undeclared prefix '${text}'`, at),
     ),
   ),
 );
@@ -415,7 +420,7 @@ const nameItem: P<Model.N3Term> = Parser.alt(
  * leaf terms out of them keeps their stack frames small, and the nesting
  * depth the parser supports large.
  */
-const rule = <A>(p: P<A>): P<A> => Parser.suspend(() => p);
+const rule = <A>(parser: P<A>): P<A> => Parser.suspend(() => parser);
 
 const leafItem: P<Model.N3Term> = rule(
   Parser.alt(
@@ -437,7 +442,7 @@ const pathItem: P<Model.N3Term> = Parser.preceded(
 
 /** A path: an item, then `!` (forward) and `^` (backward) steps, each applied as it is read. */
 const pathDef: P<Model.N3Term> = Parser.preceded(
-  Parser.tap(pathItem, (head) => b.paths.push(head)),
+  Parser.tap(pathItem, (head) => builder.paths.push(head)),
   Parser.repeat(
     Parser.preceded(
       Parser.tap(
@@ -445,12 +450,12 @@ const pathDef: P<Model.N3Term> = Parser.preceded(
           ws,
           Parser.alt(lit('!'), Parser.terminated(lit('^'), Parser.not(lit('^')))),
         ),
-        (dir) => b.dirs.push(dir),
+        (dir) => builder.dirs.push(dir),
       ),
-      Parser.tap(Parser.cut(pathItem), (step) => b.step(step)),
+      Parser.tap(Parser.cut(pathItem), (step) => builder.step(step)),
     ),
   ),
-).pipe(Parser.map(() => b.endPath()));
+).pipe(Parser.map(() => builder.endPath()));
 
 const fixedVerb: P<Model.N3Term> = rule(
   Parser.alt(
@@ -469,17 +474,17 @@ const verb: P<void> = Parser.preceded(
   ws,
   Parser.asVoid<Model.N3Term, Fail, never, string>(
     Parser.alt(
-      Parser.tap(fixedVerb, (predicate) => b.verb(predicate, false)),
+      Parser.tap(fixedVerb, (predicate) => builder.verb(predicate, false)),
       Parser.tap(
         Parser.preceded(
           Parser.seq(Parser.peek(lit('<-')), Parser.not(iriRef), lit('<-')),
           Parser.cut(path),
         ),
-        (predicate) => b.verb(predicate, true),
+        (predicate) => builder.verb(predicate, true),
       ),
       Parser.tap(
         Parser.preceded(Parser.alt(word('has'), atKeyword('@has')), Parser.cut(path)),
-        (predicate) => b.verb(predicate, false),
+        (predicate) => builder.verb(predicate, false),
       ),
       Parser.preceded(
         Parser.alt(word('is'), atKeyword('@is')),
@@ -491,14 +496,14 @@ const verb: P<void> = Parser.preceded(
             ),
           ),
         ),
-      ).pipe(Parser.tap((predicate) => b.verb(predicate, true))),
-      Parser.tap(path, (predicate) => b.verb(predicate, false)),
+      ).pipe(Parser.tap((predicate) => builder.verb(predicate, true))),
+      Parser.tap(path, (predicate) => builder.verb(predicate, false)),
     ),
   ),
 );
 
 const objectList: P<unknown> = Parser.separated(
-  Parser.tap(path, (object) => b.object(object)),
+  Parser.tap(path, (object) => builder.object(object)),
   sym(','),
   { min: 1 },
 ).pipe(Parser.expected('an object'));
@@ -521,9 +526,9 @@ const polDef: P<void> = Parser.asVoid(
 );
 
 const triples: P<void> = Parser.preceded(
-  Parser.tap(path, (subject) => b.open(subject)),
+  Parser.tap(path, (subject) => builder.open(subject)),
   Parser.alt(Parser.preceded(Parser.peek(endOf('.}')), Parser.succeed(undefined)), pol),
-).pipe(Parser.tap(() => void b.close()));
+).pipe(Parser.tap(() => void builder.close()));
 
 /** The body of `@prefix` / `PREFIX`: `PN_PREFIX? ':' IRIREF`. */
 const prefixBody: P<void> = Parser.asVoid(
@@ -538,7 +543,7 @@ const prefixBody: P<void> = Parser.asVoid(
     Parser.preceded(ws, iriRef),
   ).pipe(
     Parser.tap(([prefix, ref]) =>
-      b.prefix(
+      builder.prefix(
         Option.getOrElse(prefix, () => ''),
         ref,
       ),
@@ -549,7 +554,7 @@ const prefixBody: P<void> = Parser.asVoid(
 const baseBody: P<void> = Parser.asVoid(
   Parser.preceded(ws, iriRef).pipe(
     Parser.tap((ref) => {
-      b.base = Option.some(b.iri(ref));
+      builder.base = Option.some(builder.iri(ref));
     }),
   ),
 );
@@ -559,7 +564,7 @@ const quantifier = (universal: boolean): P<void> =>
     Parser.preceded(Parser.peek(endOf('.}')), Parser.succeed<ReadonlyArray<IriNode>>([])),
     Parser.separated(Parser.preceded(ws, iri), sym(','), { min: 1 }),
   ).pipe(
-    Parser.tap((iris) => b.quantify(universal, iris)),
+    Parser.tap((iris) => builder.quantify(universal, iris)),
     Parser.asVoid,
   );
 
@@ -707,7 +712,7 @@ class Builder {
 
   /** Keeps the first error, returning a stand-in term so that reading can go on. */
   error(message: string, at: number): Model.N3Term {
-    if (Arr.isReadonlyArrayEmpty(this.errors)) this.errors.push({ message, at });
+    if (Array.isReadonlyArrayEmpty(this.errors)) this.errors.push({ message, at });
     return rdf.nil;
   }
 
@@ -875,7 +880,7 @@ class Builder {
   /** `named`, or the variable or blank node it is quantified as. */
   private scoped(named: Term.NamedNode): Model.N3Term {
     // Usually no formula quantifies anything, and there is nothing to look up
-    if (Arr.isReadonlyArrayEmpty(this.scopes)) return named;
+    if (Array.isReadonlyArrayEmpty(this.scopes)) return named;
     const scope = this.scopes.findLast(([, quantified]) => quantified.has(named.value));
     return scope?.[1].get(named.value) ?? named;
   }
@@ -949,10 +954,10 @@ class Builder {
     const base = /^[A-Za-z_][A-Za-z0-9_]*$/.test(local) ? local : 'v';
     let name = base;
     if (this.variables.has(base)) {
-      let i = this.suffixes.get(base) ?? 1;
-      while (this.variables.has(`${base}_${i}`)) i++;
-      this.suffixes.set(base, i);
-      name = `${base}_${i}`;
+      let index = this.suffixes.get(base) ?? 1;
+      while (this.variables.has(`${base}_${index}`)) index++;
+      this.suffixes.set(base, index);
+      name = `${base}_${index}`;
     }
     const node = new Term.Variable(name);
     this.variables.set(name, node);
@@ -961,7 +966,7 @@ class Builder {
 }
 
 /** The builder of the document being parsed (the grammar's callbacks update it). */
-let b: Builder = new Builder('', { baseIri: Option.none(), blankNodePrefix: '' });
+let builder: Builder = new Builder('', { baseIri: Option.none(), blankNodePrefix: '' });
 
 // -----------------------------------------------------------------------------
 // Entry point
@@ -980,25 +985,25 @@ const describe = (input: string, at: number): string =>
 
 /** @internal */
 export const parse = (input: string, options: ParserOptions): Model.Document => {
-  b = new Builder(input, options);
-  b.openFormula();
+  builder = new Builder(input, options);
+  builder.openFormula();
   const result = Parser.parse(document, input);
   if (Result.isFailure(result)) {
     const error = result.failure;
     if (error.cause !== undefined) return failAt(input, error.cause.message, error.cause.at);
     const found = describe(input, error.offset);
-    const expected = error.expected.filter((e) => e !== WHITESPACE);
+    const expected = error.expected.filter((entry) => entry !== WHITESPACE);
     const message =
-      Arr.isReadonlyArrayEmpty(expected) || expected.length > 3
+      Array.isReadonlyArrayEmpty(expected) || expected.length > 3
         ? `Unexpected ${found}`
         : `Expected ${expected.join(' or ')} but found ${found}`;
     return failAt(input, message, error.offset);
   }
-  const error = b.errors.at(0);
+  const error = builder.errors.at(0);
   if (error !== undefined) return failAt(input, error.message, error.at);
   return {
-    formula: b.closeFormula(),
-    prefixes: PrefixMap.make(b.prefixes),
-    baseIri: b.base,
+    formula: builder.closeFormula(),
+    prefixes: PrefixMap.make(builder.prefixes),
+    baseIri: builder.base,
   };
 };

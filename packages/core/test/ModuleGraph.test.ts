@@ -16,8 +16,8 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as Arr from 'effect/Array';
-import * as Str from 'effect/String';
+import * as Array from 'effect/Array';
+import * as String from 'effect/String';
 import { describe, expect, it } from 'vite-plus/test';
 
 const src = path.resolve(import.meta.dirname, '../src');
@@ -26,7 +26,7 @@ const specifier =
 
 /** The specifiers `file` imports or re-exports; doc-comment `@example` imports do not count. */
 const specifiersOf = (file: string) =>
-  Array.from(
+  globalThis.Array.from(
     fs
       .readFileSync(file, 'utf8')
       .split('\n')
@@ -48,7 +48,7 @@ const walk = (entry: string) => {
           .map((spec) => path.resolve(path.dirname(file), spec))
           .reduce<ReadonlyArray<string>>((acc, next) => visit(next, acc), [...seen, file]);
   const files = visit(path.join(src, entry), []);
-  const bare = Arr.dedupe(
+  const bare = Array.dedupe(
     files.flatMap((file) => specifiersOf(file).filter((spec) => !isRelative(spec))),
   );
   return { files, bare };
@@ -84,11 +84,13 @@ const parsing = [
   'turtle',
 ];
 const readingXml = ['rdfa', 'rdfxml', 'sparql', 'sparql/ai', 'sparql/shacl', 'structured', 'xmp'];
-const subpaths = Arr.dedupe([...parsing, ...readingXml]);
+const subpaths = Array.dedupe([...parsing, ...readingXml]);
 const xmlFree = [
   ...flatModules,
   ...['csvw', 'rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
-  ...subpaths.filter((subpath) => !readingXml.includes(subpath)).map((s) => `${s}/index.ts`),
+  ...subpaths
+    .filter((subpath) => !readingXml.includes(subpath))
+    .map((subpath) => `${subpath}/index.ts`),
 ];
 
 // Every entry but `/csvw`'s modules.
@@ -121,13 +123,13 @@ describe('module graph', () => {
   // `/rdfa` reads HTML and XML through effect-xml's `./Html` and `./Xml` entries, never its root barrel.
   it('/rdfa reaches @thomasfosterau/effect-xml through ./Html and ./Xml only', () => {
     expect(
-      Arr.sort(
-        Arr.dedupe(
+      Array.sort(
+        Array.dedupe(
           walk('rdfa/index.ts').bare.filter((spec) =>
             spec.startsWith('@thomasfosterau/effect-xml'),
           ),
         ),
-        Str.Order,
+        String.Order,
       ),
     ).toEqual(['@thomasfosterau/effect-xml/Html', '@thomasfosterau/effect-xml/Xml']);
   });
@@ -167,7 +169,7 @@ describe('module graph', () => {
 
   it('no module imports a Node platform package or a SQL driver', () => {
     const entries = [...flatModules, ...subpaths.map((subpath) => `${subpath}/index.ts`)];
-    const bare = Arr.dedupe(entries.flatMap((entry) => walk(entry).bare));
+    const bare = Array.dedupe(entries.flatMap((entry) => walk(entry).bare));
     expect(
       bare.filter((spec) => /^@effect\/(platform-|sql-)/.test(spec) || spec === 'node:http'),
     ).toEqual([]);

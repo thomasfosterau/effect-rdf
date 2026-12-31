@@ -3,7 +3,7 @@
  * to blank node renaming (by encoding them as RDF graphs and using graph
  * isomorphism), optionally respecting order.
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Iterable from 'effect/Iterable';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
@@ -17,8 +17,10 @@ const RS = 'http://www.w3.org/2001/sw/DataAccess/tests/result-set#';
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 
 /** Numeric literals are compared by value (canonical form). */
-export const normalize = (t: Term.GroundTerm): Term.GroundTerm =>
-  Term.isLiteral(t) && Xsd.isNumericDatatype(t.datatype.value) ? Xsd.canonicalize(t) : t;
+export const normalize = (groundTerm: Term.GroundTerm): Term.GroundTerm =>
+  Term.isLiteral(groundTerm) && Xsd.isNumericDatatype(groundTerm.datatype.value)
+    ? Xsd.canonicalize(groundTerm)
+    : groundTerm;
 
 // Makes every encoded row's blank node label unique.
 let encoded = 0;
@@ -26,11 +28,13 @@ let encoded = 0;
 /** Encodes solutions as a graph: one fresh blank node per row. */
 const encode = (bindings: ReadonlyArray<Bindings>, ordered: boolean): Dataset.Dataset => {
   const quads: Array<Term.Quad> = [];
-  bindings.forEach((b, i) => {
-    const row = Term.blankNode(`row${i}_${encoded++}`);
-    quads.push(Term.quad(row, Term.namedNode('urn:row'), Term.literal(ordered ? String(i) : 'x')));
-    Iterable.forEach(b, ([k, v]) =>
-      quads.push(Term.quad(row, Term.namedNode(`urn:var:${k}`), normalize(v))),
+  bindings.forEach((binding, index) => {
+    const row = Term.blankNode(`row${index}_${encoded++}`);
+    quads.push(
+      Term.quad(row, Term.namedNode('urn:row'), Term.literal(ordered ? String(index) : 'x')),
+    );
+    Iterable.forEach(binding, ([key, value]) =>
+      quads.push(Term.quad(row, Term.namedNode(`urn:var:${key}`), normalize(value))),
     );
   });
   return Dataset.fromIterable(quads);
@@ -38,8 +42,8 @@ const encode = (bindings: ReadonlyArray<Bindings>, ordered: boolean): Dataset.Da
 
 const dedupeBindings = (bs: ReadonlyArray<Bindings>) => {
   const seen = MutableHashMap.empty<string, Bindings>();
-  bs.forEach((b) => MutableHashMap.set(seen, b.key, b));
-  return Array.from(MutableHashMap.values(seen));
+  bs.forEach((bindings) => MutableHashMap.set(seen, bindings.key, bindings));
+  return globalThis.Array.from(MutableHashMap.values(seen));
 };
 
 export const sameResults = (
@@ -58,45 +62,54 @@ export const sameResults = (
 };
 
 /** A literal's value (`rs:resultVariable`, `rs:variable` and `rs:index` values are literals). */
-const literalValue = (t: Option.Option<Term.Term>): string =>
-  Option.match(Option.filter(t, Term.isLiteral), { onNone: () => '', onSome: (l) => l.value });
+const literalValue = (option: Option.Option<Term.Term>): string =>
+  Option.match(Option.filter(option, Term.isLiteral), {
+    onNone: () => '',
+    onSome: (literal) => literal.value,
+  });
 
 /** Reads a result set (or boolean) encoded with the `rs:` vocabulary. */
 export const fromRdf = (quads: ReadonlyArray<Term.Quad>): Option.Option<Results.ParsedResult> => {
   const bySubject = MutableHashMap.empty<string, Array<Term.Quad>>();
-  quads.forEach((q) =>
-    Option.match(MutableHashMap.get(bySubject, q.subject.key), {
-      onNone: () => MutableHashMap.set(bySubject, q.subject.key, [q]),
-      onSome: (l) => l.push(q),
+  quads.forEach((quad) =>
+    Option.match(MutableHashMap.get(bySubject, quad.subject.key), {
+      onNone: () => MutableHashMap.set(bySubject, quad.subject.key, [quad]),
+      onSome: (lower) => lower.push(quad),
     }),
   );
-  const objects = (s: Term.Term, p: string) =>
-    Option.getOrElse(MutableHashMap.get(bySubject, s.key), () => [])
-      .filter((q) => q.predicate.value === p)
-      .map((q) => q.object);
+  const objects = (term: Term.Term, path: string) =>
+    Option.getOrElse(MutableHashMap.get(bySubject, term.key), () => [])
+      .filter((quad) => quad.predicate.value === path)
+      .map((quad) => quad.object);
   const rs = quads.find(
-    (q) => q.predicate.value === `${RDF}type` && q.object.key === `<${RS}ResultSet>`,
+    (quad) => quad.predicate.value === `${RDF}type` && quad.object.key === `<${RS}ResultSet>`,
   )?.subject;
   if (rs === undefined) return Option.none();
   const bool = objects(rs, `${RS}boolean`)[0];
   if (Term.isLiteral(bool)) return Option.some({ _tag: 'Boolean', value: bool.value === 'true' });
-  const variables = objects(rs, `${RS}resultVariable`).map((v) => literalValue(Option.some(v)));
+  const variables = objects(rs, `${RS}resultVariable`).map((value) =>
+    literalValue(Option.some(value)),
+  );
   const solutions = objects(rs, `${RS}solution`).map((sol) => {
     const index = objects(sol, `${RS}index`)[0];
     const bindings = B.fromEntries(
       objects(sol, `${RS}binding`).map(
-        (b) =>
+        (other) =>
           [
-            literalValue(Arr.head(objects(b, `${RS}variable`))),
-            objects(b, `${RS}value`)[0],
+            literalValue(Array.head(objects(other, `${RS}variable`))),
+            objects(other, `${RS}value`)[0],
           ] as const,
       ),
     );
     return { index: index === undefined ? 0 : Number(literalValue(Option.some(index))), bindings };
   });
-  const ordered = Arr.sort(
+  const ordered = Array.sort(
     solutions,
-    Order.mapInput(Order.Number, (s: (typeof solutions)[number]) => s.index),
+    Order.mapInput(Order.Number, (state: (typeof solutions)[number]) => state.index),
   );
-  return Option.some({ _tag: 'ResultSet', variables, bindings: ordered.map((s) => s.bindings) });
+  return Option.some({
+    _tag: 'ResultSet',
+    variables,
+    bindings: ordered.map((state) => state.bindings),
+  });
 };

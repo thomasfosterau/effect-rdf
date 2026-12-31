@@ -8,8 +8,10 @@ import { Dataset, Iri, Isomorphism, LanguageTag, Term, Xsd } from '../src/index.
 const runs = { arbitrary: { runs: 100 } };
 
 const relabel = (ds: Dataset.Dataset, prefix: string): Dataset.Dataset =>
-  Dataset.map(ds, (q) =>
-    Term.mapTerms(q, (t) => (Term.isBlankNode(t) ? Term.blankNode(`${prefix}${t.value}`) : t)),
+  Dataset.map(ds, (quad) =>
+    Term.mapTerms(quad, (target) =>
+      Term.isBlankNode(target) ? Term.blankNode(`${prefix}${target.value}`) : target,
+    ),
   );
 
 describe('Arbitrary', () => {
@@ -22,7 +24,7 @@ describe('Arbitrary', () => {
       });
       expect(ground.every(Term.isGroundTerm)).toBe(true);
       const quads = yield* Arbitrary.sampleEffect(Arbitrary.schema(Term.QuadSchema), { count: 50 });
-      expect(quads.every((q) => Term.isQuad(q) && Term.isWellFormed(q))).toBe(true);
+      expect(quads.every((quad) => Term.isQuad(quad) && Term.isWellFormed(quad))).toBe(true);
       const datasets = yield* Arbitrary.sampleEffect(Arbitrary.schema(Dataset.DatasetSchema), {
         count: 20,
       });
@@ -49,11 +51,13 @@ describe('Arbitrary', () => {
   it.prop(
     'Term.compare is a total order consistent with Equal',
     { a: Term.TermSchema, b: Term.TermSchema, c: Term.TermSchema },
-    ({ a, b, c }) =>
-      Term.compare(a, a) === 0 &&
-      Term.compare(a, b) === -Term.compare(b, a) &&
-      (Term.compare(a, b) === 0) === Equal.equals(a, b) &&
-      (Term.compare(a, b) > 0 || Term.compare(b, c) > 0 || Term.compare(a, c) <= 0),
+    ({ a: firstTerm, b: secondTerm, c: thirdTerm }) =>
+      Term.compare(firstTerm, firstTerm) === 0 &&
+      Term.compare(firstTerm, secondTerm) === -Term.compare(secondTerm, firstTerm) &&
+      (Term.compare(firstTerm, secondTerm) === 0) === Equal.equals(firstTerm, secondTerm) &&
+      (Term.compare(firstTerm, secondTerm) > 0 ||
+        Term.compare(secondTerm, thirdTerm) > 0 ||
+        Term.compare(firstTerm, thirdTerm) <= 0),
     runs,
   );
 

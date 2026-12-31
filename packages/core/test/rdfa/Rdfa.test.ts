@@ -1,13 +1,13 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import { PrefixMap, Term } from '@thomasfosterau/effect-rdf';
 import { Rdfa } from '@thomasfosterau/effect-rdf/rdfa';
 
 const BASE = 'https://example.org/page';
 const objects = (html: string) =>
   Effect.map(Rdfa.parse(html, { baseIri: BASE }), ({ dataset }) =>
-    Arr.map(Arr.fromIterable(dataset), (q) => q.object),
+    Array.map(Array.fromIterable(dataset), (quad) => quad.object),
   );
 
 describe('Rdfa', () => {
@@ -20,7 +20,9 @@ describe('Rdfa', () => {
            <time property="ex:c" datetime="soon"></time>
          </p>`,
       );
-      expect(found.filter(Term.isLiteral).map((o) => [o.value, o.datatype.value])).toEqual([
+      expect(
+        found.filter(Term.isLiteral).map((literal) => [literal.value, literal.datatype.value]),
+      ).toEqual([
         ['2026-12-21', 'http://www.w3.org/2001/XMLSchema#date'],
         ['P1D', 'http://www.w3.org/2001/XMLSchema#duration'],
         ['soon', 'http://www.w3.org/2001/XMLSchema#string'],

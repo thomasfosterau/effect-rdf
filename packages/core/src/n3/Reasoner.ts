@@ -25,7 +25,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
@@ -98,10 +98,10 @@ const FALSE_KEY = Term.literal('false', xsd.boolean).key;
 
 const noGoals: ReadonlyArray<Model.Statement> = [];
 
-const goalsOf = (t: Model.N3Term): Option.Option<ReadonlyArray<Model.Statement>> =>
-  Model.isFormula(t)
-    ? Option.some(t.statements)
-    : t.key === TRUE_KEY
+const goalsOf = (n3Term: Model.N3Term): Option.Option<ReadonlyArray<Model.Statement>> =>
+  Model.isFormula(n3Term)
+    ? Option.some(n3Term.statements)
+    : n3Term.key === TRUE_KEY
       ? Option.some(noGoals)
       : Option.none();
 
@@ -113,37 +113,37 @@ const topBlanks = (
   statements: ReadonlyArray<Model.Statement>,
 ): MutableHashSet.MutableHashSet<string> => {
   const out = MutableHashSet.empty<string>();
-  const go = (t: Model.N3Term) => {
-    if (Guards.isBlankNode(t)) MutableHashSet.add(out, t.value);
-    else if (Model.isCollection(t)) t.items.forEach(go);
+  const go = (n3Term: Model.N3Term) => {
+    if (Guards.isBlankNode(n3Term)) MutableHashSet.add(out, n3Term.value);
+    else if (Model.isCollection(n3Term)) n3Term.items.forEach(go);
   };
-  statements.forEach((s) => {
-    go(s.subject);
-    go(s.predicate);
-    go(s.object);
+  statements.forEach((statement) => {
+    go(statement.subject);
+    go(statement.predicate);
+    go(statement.object);
   });
   return out;
 };
 
 /** Replaces the given blank nodes (outside nested formulas) by variables. */
 const blanksToVariables = (
-  t: Model.N3Term,
+  n3Term: Model.N3Term,
   blanks: MutableHashSet.MutableHashSet<string>,
 ): Model.N3Term =>
-  Guards.isBlankNode(t) && MutableHashSet.has(blanks, t.value)
-    ? new Term.Variable(BLANK_VAR + t.value)
-    : Model.isCollection(t)
-      ? new Model.Collection(t.items.map((x) => blanksToVariables(x, blanks)))
-      : t;
+  Guards.isBlankNode(n3Term) && MutableHashSet.has(blanks, n3Term.value)
+    ? new Term.Variable(BLANK_VAR + n3Term.value)
+    : Model.isCollection(n3Term)
+      ? new Model.Collection(n3Term.items.map((item) => blanksToVariables(item, blanks)))
+      : n3Term;
 
 const statementBlanksToVariables = (
-  s: Model.Statement,
+  statement: Model.Statement,
   blanks: MutableHashSet.MutableHashSet<string>,
 ) =>
   new Model.Statement(
-    blanksToVariables(s.subject, blanks),
-    blanksToVariables(s.predicate, blanks),
-    blanksToVariables(s.object, blanks),
+    blanksToVariables(statement.subject, blanks),
+    blanksToVariables(statement.predicate, blanks),
+    blanksToVariables(statement.object, blanks),
   );
 
 /**
@@ -154,25 +154,25 @@ const statementBlanksToVariables = (
  * @category rules
  */
 export const rules = (formula: Model.Formula): ReadonlyArray<Rule> =>
-  Arr.getSomes(
-    formula.statements.map((s): Option.Option<Rule> => {
-      if (!Guards.isNamedNode(s.predicate)) return Option.none();
-      const forward = s.predicate.value === log.implies.value;
-      const backward = s.predicate.value === log.isImpliedBy.value;
+  Array.getSomes(
+    formula.statements.map((statement): Option.Option<Rule> => {
+      if (!Guards.isNamedNode(statement.predicate)) return Option.none();
+      const forward = statement.predicate.value === log.implies.value;
+      const backward = statement.predicate.value === log.isImpliedBy.value;
       if (!forward && !backward) return Option.none();
-      const premiseTerm = forward ? s.subject : s.object;
-      const conclusion = forward ? s.object : s.subject;
+      const premiseTerm = forward ? statement.subject : statement.object;
+      const conclusion = forward ? statement.object : statement.subject;
       return Option.map(goalsOf(premiseTerm), (premise): Rule => {
         // Blank nodes of the premise are query variables, also in the conclusion.
         const blanks = topBlanks(premise);
         return {
-          premise: premise.map((p) => statementBlanksToVariables(p, blanks)),
+          premise: premise.map((part) => statementBlanksToVariables(part, blanks)),
           conclusion: Model.isFormula(conclusion)
             ? new Model.Formula(
-                conclusion.statements.map((c) => statementBlanksToVariables(c, blanks)),
+                conclusion.statements.map((current) => statementBlanksToVariables(current, blanks)),
               )
             : conclusion,
-          source: s,
+          source: statement,
         };
       });
     }),
@@ -187,9 +187,9 @@ type Bindings = Builtins.Bindings;
 /** The bindings that bind nothing. */
 const noBindings: Bindings = new Map<string, Model.N3Term>();
 
-/** `b` with `name` bound to `value` (a copy: bindings are shared between solutions). */
-const extend = (b: Bindings, name: string, value: Model.N3Term): Bindings => {
-  const next = new Map(b);
+/** `bindings` with `name` bound to `value` (a copy: bindings are shared between solutions). */
+const extend = (bindings: Bindings, name: string, value: Model.N3Term): Bindings => {
+  const next = new Map(bindings);
   next.set(name, value);
   return next;
 };
@@ -201,19 +201,19 @@ class Store {
   readonly keys = MutableHashSet.empty<string>();
   readonly byPredicate = new Map<string, Array<Model.Statement>>();
   constructor(statements: Iterable<Model.Statement> = []) {
-    Arr.fromIterable(statements).forEach((s) => this.add(s));
+    Array.fromIterable(statements).forEach((statement) => this.add(statement));
   }
-  has(s: Model.Statement): boolean {
-    return MutableHashSet.has(this.keys, s.key);
+  has(statement: Model.Statement): boolean {
+    return MutableHashSet.has(this.keys, statement.key);
   }
-  add(s: Model.Statement): boolean {
-    if (this.has(s)) return false;
-    MutableHashSet.add(this.keys, s.key);
-    this.all.push(s);
-    const k = s.predicate.key;
-    const l = this.byPredicate.get(k);
-    if (l === undefined) this.byPredicate.set(k, [s]);
-    else l.push(s);
+  add(statement: Model.Statement): boolean {
+    if (this.has(statement)) return false;
+    MutableHashSet.add(this.keys, statement.key);
+    this.all.push(statement);
+    const key = statement.predicate.key;
+    const statements = this.byPredicate.get(key);
+    if (statements === undefined) this.byPredicate.set(key, [statement]);
+    else statements.push(statement);
     return true;
   }
   /** The statements with the predicate `key`. */
@@ -223,69 +223,84 @@ class Store {
 }
 
 /** The term a variable is bound to, through chains of variables (it recurses once per link). */
-const walk = (t: Model.N3Term, b: Bindings): Model.N3Term => {
-  if (!Guards.isVariable(t)) return t;
-  const next = b.get(t.value);
-  return next === undefined ? t : walk(next, b);
+const walk = (n3Term: Model.N3Term, bindings: Bindings): Model.N3Term => {
+  if (!Guards.isVariable(n3Term)) return n3Term;
+  const next = bindings.get(n3Term.value);
+  return next === undefined ? n3Term : walk(next, bindings);
 };
 
-const resolve = (t: Model.N3Term, b: Bindings): Model.N3Term =>
-  b.size === 0 ? t : Model.substitute(t, b);
+const resolve = (n3Term: Model.N3Term, bindings: Bindings): Model.N3Term =>
+  bindings.size === 0 ? n3Term : Model.substitute(n3Term, bindings);
 
-const unify = (pattern: Model.N3Term, term: Model.N3Term, b: Bindings): Array<Bindings> => {
-  const p = walk(pattern, b);
-  if (Guards.isVariable(p)) {
-    if (Guards.isVariable(term) && term.value === p.value) return [b];
-    return [extend(b, p.value, term)];
+const unify = (pattern: Model.N3Term, term: Model.N3Term, bindings: Bindings): Array<Bindings> => {
+  const n3Term = walk(pattern, bindings);
+  if (Guards.isVariable(n3Term)) {
+    if (Guards.isVariable(term) && term.value === n3Term.value) return [bindings];
+    return [extend(bindings, n3Term.value, term)];
   }
-  const t = Guards.isVariable(term) ? walk(term, b) : term;
-  if (p instanceof Model.Collection) {
-    if (!(t instanceof Model.Collection) || t.items.length !== p.items.length) return [];
-    return p.items.reduce<Array<Bindings>>(
-      (results, item, i) => {
-        const other = t.items[i];
-        return other === undefined ? [] : results.flatMap((r) => unify(item, other, r));
+  const currentTerm = Guards.isVariable(term) ? walk(term, bindings) : term;
+  if (n3Term instanceof Model.Collection) {
+    if (
+      !(currentTerm instanceof Model.Collection) ||
+      currentTerm.items.length !== n3Term.items.length
+    )
+      return [];
+    return n3Term.items.reduce<Array<Bindings>>(
+      (results, item, index) => {
+        const other = currentTerm.items[index];
+        return other === undefined ? [] : results.flatMap((result) => unify(item, other, result));
       },
-      [b],
+      [bindings],
     );
   }
-  if (p instanceof Model.Formula) {
-    if (!(t instanceof Model.Formula) || t.statements.length !== p.statements.length) return [];
-    if (Model.isGround(p)) return p.key === t.key || Isomorphism.isomorphic(p, t) ? [b] : [];
-    return matchFormula(p.statements, t.statements, b);
+  if (n3Term instanceof Model.Formula) {
+    if (
+      !(currentTerm instanceof Model.Formula) ||
+      currentTerm.statements.length !== n3Term.statements.length
+    )
+      return [];
+    if (Model.isGround(n3Term))
+      return n3Term.key === currentTerm.key || Isomorphism.isomorphic(n3Term, currentTerm)
+        ? [bindings]
+        : [];
+    return matchFormula(n3Term.statements, currentTerm.statements, bindings);
   }
-  return p.key === t.key ? [b] : [];
+  return n3Term.key === currentTerm.key ? [bindings] : [];
 };
 
 /** Matches each pattern statement to a distinct statement of `target`. */
 const matchFormula = (
   patterns: ReadonlyArray<Model.Statement>,
   target: ReadonlyArray<Model.Statement>,
-  b: Bindings,
+  bindings: Bindings,
 ): Array<Bindings> => {
   const out: Array<Bindings> = [];
   const used = new Uint8Array(target.length);
-  const go = (i: number, cur: Bindings) => {
-    const p = patterns[i];
-    if (p === undefined) {
+  const go = (index: number, cur: Bindings) => {
+    const pattern = patterns[index];
+    if (pattern === undefined) {
       out.push(cur);
       return;
     }
-    target.forEach((s, j) => {
-      if (used[j] === 1) return;
-      used[j] = 1;
-      unifyStatement(p, s, cur).forEach((r) => go(i + 1, r));
-      used[j] = 0;
+    target.forEach((statement, innerIndex) => {
+      if (used[innerIndex] === 1) return;
+      used[innerIndex] = 1;
+      unifyStatement(pattern, statement, cur).forEach((result) => go(index + 1, result));
+      used[innerIndex] = 0;
     });
   };
-  go(0, b);
+  go(0, bindings);
   return out;
 };
 
-const unifyStatement = (p: Model.Statement, s: Model.Statement, b: Bindings): Array<Bindings> =>
-  unify(p.predicate, s.predicate, b)
-    .flatMap((r) => unify(p.subject, s.subject, r))
-    .flatMap((r) => unify(p.object, s.object, r));
+const unifyStatement = (
+  firstStatement: Model.Statement,
+  secondStatement: Model.Statement,
+  bindings: Bindings,
+): Array<Bindings> =>
+  unify(firstStatement.predicate, secondStatement.predicate, bindings)
+    .flatMap((result) => unify(firstStatement.subject, secondStatement.subject, result))
+    .flatMap((result) => unify(firstStatement.object, secondStatement.object, result));
 
 interface Engine {
   readonly builtins: boolean;
@@ -296,7 +311,7 @@ interface Engine {
 const solve = (
   store: Store,
   goals: ReadonlyArray<Model.Statement>,
-  b: Bindings,
+  other: Bindings,
   engine: Engine,
 ): Array<Bindings> => {
   const out: Array<Bindings> = [];
@@ -306,7 +321,7 @@ const solve = (
       const blanks = topBlanks(scopeGoals);
       return solve(
         new Store(scope.statements),
-        scopeGoals.map((g) => statementBlanksToVariables(g, blanks)),
+        scopeGoals.map((scopeGoal) => statementBlanksToVariables(scopeGoal, blanks)),
         bindings,
         { ...engine, builtins: engine.builtins && builtins },
       );
@@ -315,7 +330,7 @@ const solve = (
     conclusion: engine.conclusion,
   };
   const go = (remaining: ReadonlyArray<Model.Statement>, cur: Bindings, deferred: number) => {
-    if (!Arr.isReadonlyArrayNonEmpty(remaining)) {
+    if (!Array.isReadonlyArrayNonEmpty(remaining)) {
       out.push(cur);
       return;
     }
@@ -335,7 +350,7 @@ const solve = (
         if (deferred < remaining.length) go([...rest, goal], cur, deferred + 1);
         return;
       }
-      results.value.forEach((r) => go(rest, r, 0));
+      results.value.forEach((bindings) => go(rest, bindings, 0));
       return;
     }
     const predicate = walk(goal.predicate, cur);
@@ -349,7 +364,7 @@ const solve = (
     if (
       listPredicate &&
       subject instanceof Model.Collection &&
-      Arr.isReadonlyArrayNonEmpty(subject.items)
+      Array.isReadonlyArrayNonEmpty(subject.items)
     ) {
       // Collections are lists: answer rdf:first / rdf:rest structurally.
       const value =
@@ -358,17 +373,17 @@ const solve = (
           : subject.items.length === 1
             ? rdf.nil
             : new Model.Collection(subject.items.slice(1));
-      unify(goal.object, value, cur).forEach((r) => go(rest, r, 0));
+      unify(goal.object, value, cur).forEach((bindings) => go(rest, bindings, 0));
       return;
     }
     const candidates = Guards.isVariable(predicate)
       ? store.all
       : store.withPredicate(predicate.key);
-    candidates.forEach((s) => {
-      unifyStatement(goal, s, cur).forEach((r) => go(rest, r, 0));
+    candidates.forEach((candidate) => {
+      unifyStatement(goal, candidate, cur).forEach((bindings) => go(rest, bindings, 0));
     });
   };
-  go(goals, b, 0);
+  go(goals, other, 0);
   return out;
 };
 
@@ -376,13 +391,13 @@ const solve = (
 // Forward chaining
 // -----------------------------------------------------------------------------
 
-const hash = (s: string): string => {
+const hash = (text: string): string => {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ code, 0x5bd1e995);
   }
   return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
 };
@@ -394,21 +409,23 @@ class Inconsistency {
   }
 }
 
-const instantiate = (rule: Rule, b: Bindings): ReadonlyArray<Model.Statement> => {
-  const conclusion = walk(rule.conclusion, b);
+const instantiate = (rule: Rule, bindings: Bindings): ReadonlyArray<Model.Statement> => {
+  const conclusion = walk(rule.conclusion, bindings);
   if (conclusion.key === FALSE_KEY) throw new Inconsistency(rule.source);
   // A conclusion bound through a variable is asserted as it is.
   if (conclusion !== rule.conclusion) {
-    return Option.getOrElse(goalsOf(resolve(conclusion, b)), () => noGoals);
+    return Option.getOrElse(goalsOf(resolve(conclusion, bindings)), () => noGoals);
   }
   const goals = goalsOf(conclusion);
   if (Option.isNone(goals)) return noGoals;
   // Fresh blank nodes depend only on the bindings used by the conclusion.
-  const used = MutableHashSet.fromIterable(Model.variables(conclusion).map((v) => v.value));
-  const entries = Arr.fromIterable(b)
-    .filter(([k]) => MutableHashSet.has(used, k))
-    .map(([k, v]) => `${k}=${resolve(v, b).key}`);
-  const signature = Arr.sort(entries, Order.String).join('|');
+  const used = MutableHashSet.fromIterable(
+    Model.variables(conclusion).map((variable) => variable.value),
+  );
+  const entries = Array.fromIterable(bindings)
+    .filter(([key]) => MutableHashSet.has(used, key))
+    .map(([key, value]) => `${key}=${resolve(value, bindings).key}`);
+  const signature = Array.sort(entries, Order.String).join('|');
   const fresh = new Map<string, Term.BlankNode>();
   const skolem = (label: string): Term.BlankNode => {
     const known = fresh.get(label);
@@ -419,18 +436,18 @@ const instantiate = (rule: Rule, b: Bindings): ReadonlyArray<Model.Statement> =>
   };
   // Blank nodes at the top level of the conclusion are instantiated per
   // firing (before the bindings are applied).
-  const top = (t: Model.N3Term): Model.N3Term =>
-    Guards.isBlankNode(t)
-      ? skolem(t.value)
-      : Model.isCollection(t)
-        ? new Model.Collection(t.items.map(top))
-        : t;
+  const top = (n3Term: Model.N3Term): Model.N3Term =>
+    Guards.isBlankNode(n3Term)
+      ? skolem(n3Term.value)
+      : Model.isCollection(n3Term)
+        ? new Model.Collection(n3Term.items.map(top))
+        : n3Term;
   return goals.value.map(
-    (s) =>
+    (statement) =>
       new Model.Statement(
-        resolve(top(s.subject), b),
-        resolve(top(s.predicate), b),
-        resolve(top(s.object), b),
+        resolve(top(statement.subject), bindings),
+        resolve(top(statement.predicate), bindings),
+        resolve(top(statement.object), bindings),
       ),
   );
 };
@@ -454,32 +471,32 @@ const closureOf = (input: Model.Formula, options?: Options, depth = 0): Result =
     builtins: options?.builtins ?? true,
     document: () => {
       if (Option.isSome(snapshot)) return snapshot.value;
-      const f = new Model.Formula(store.all);
-      snapshot = Option.some(f);
-      return f;
+      const formula = new Model.Formula(store.all);
+      snapshot = Option.some(formula);
+      return formula;
     },
-    conclusion: (f) => {
+    conclusion: (formula) => {
       if (depth > 8) throw new LimitExceeded('log:conclusion nested too deeply');
-      return closureOf(f, options, depth + 1).closure;
+      return closureOf(formula, options, depth + 1).closure;
     },
   };
   let result = Option.none<Result>();
-  for (let i = 0; ; i++) {
-    const round = i + 1;
+  for (let index = 0; ; index++) {
+    const round = index + 1;
     if (round > maxRounds) break;
     snapshot = Option.none();
     const fresh: Array<Model.Statement> = [];
     rules(new Model.Formula(store.all)).forEach((rule) => {
-      solve(store, rule.premise, noBindings, engine).forEach((b) => {
-        instantiate(rule, b).forEach((s) => {
-          if (!store.has(s)) fresh.push(s);
+      solve(store, rule.premise, noBindings, engine).forEach((bindings) => {
+        instantiate(rule, bindings).forEach((statement) => {
+          if (!store.has(statement)) fresh.push(statement);
         });
       });
     });
     let added = 0;
-    fresh.forEach((s) => {
-      if (store.add(s)) {
-        inferred.push(s);
+    fresh.forEach((statement) => {
+      if (store.add(statement)) {
+        inferred.push(statement);
         added++;
       }
     });
@@ -523,12 +540,14 @@ export const reason = (
   options?: Options,
 ): Effect.Effect<Result, ReasonerError> =>
   Effect.sync(() => closureOf(Model.isFormula(formula) ? formula : formula.formula, options)).pipe(
-    Effect.catchDefect((e) =>
-      e instanceof Inconsistency
-        ? Effect.fail(new ReasonerError({ message: `Inconsistency derived by rule ${e.rule.key}` }))
-        : e instanceof LimitExceeded
-          ? Effect.fail(new ReasonerError({ message: e.message }))
-          : Effect.die(e),
+    Effect.catchDefect((entry) =>
+      entry instanceof Inconsistency
+        ? Effect.fail(
+            new ReasonerError({ message: `Inconsistency derived by rule ${entry.rule.key}` }),
+          )
+        : entry instanceof LimitExceeded
+          ? Effect.fail(new ReasonerError({ message: entry.message }))
+          : Effect.die(entry),
     ),
     Effect.tap((result) => Effect.annotateCurrentSpan('n3.statements', result.closure.size)),
     Effect.withSpan('Reasoner.reason', {
@@ -552,15 +571,17 @@ export const query = (
 ): ReadonlyArray<ReadonlyMap<string, Model.N3Term>> => {
   const store = new Store(formula.statements);
   const blanks = topBlanks(pattern.statements);
-  const goals = pattern.statements.map((s) => statementBlanksToVariables(s, blanks));
+  const goals = pattern.statements.map((statement) =>
+    statementBlanksToVariables(statement, blanks),
+  );
   return solve(store, goals, noBindings, {
     builtins: true,
     document: () => formula,
-    conclusion: (f) => closureOf(f).closure,
-  }).map((b) => {
+    conclusion: (field) => closureOf(field).closure,
+  }).map((bindings) => {
     const answer = new Map<string, Model.N3Term>();
-    b.forEach((v, k) => {
-      if (!k.startsWith(BLANK_VAR)) answer.set(k, resolve(v, b));
+    bindings.forEach((n3Term, key) => {
+      if (!key.startsWith(BLANK_VAR)) answer.set(key, resolve(n3Term, bindings));
     });
     return answer;
   });

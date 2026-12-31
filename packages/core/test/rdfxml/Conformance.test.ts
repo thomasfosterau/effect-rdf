@@ -25,10 +25,10 @@ const exists = manifests.every((manifest) => fs.existsSync(manifest));
 const skipList: HashMap.HashMap<string, string> = HashMap.empty();
 
 const tests: Array<TestCase> = (exists ? manifests.flatMap(readManifest) : []).filter(
-  (t) => !HashMap.has(skipList, t.name),
+  (testCase) => !HashMap.has(skipList, testCase.name),
 );
-const evalTests = tests.filter((t) => t.type === 'TestXMLEval');
-const negativeTests = tests.filter((t) => t.type === 'TestXMLNegativeSyntax');
+const evalTests = tests.filter((test) => test.type === 'TestXMLEval');
+const negativeTests = tests.filter((test) => test.type === 'TestXMLNegativeSyntax');
 
 const parseFile = (test: TestCase) =>
   RdfXml.parse(fs.readFileSync(test.action, 'utf8'), { baseIri: test.baseIri });

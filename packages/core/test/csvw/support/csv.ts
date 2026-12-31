@@ -7,11 +7,11 @@
  * flags (skipped rows, header rows, comments, trimming) are applied by
  * `Table.read`.
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 import type { Metadata } from '@thomasfosterau/effect-rdf/csvw';
 
-const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 interface State {
   readonly rows: Array<ReadonlyArray<string>>;
@@ -30,45 +30,53 @@ export const parse = (
   text: string,
   dialect: Metadata.Dialect,
 ): ReadonlyArray<ReadonlyArray<string>> => {
-  const q = dialect.quoteChar;
-  const terminators = Arr.sort(
+  const quoteChar = dialect.quoteChar;
+  const terminators = Array.sort(
     dialect.lineTerminators,
-    Order.mapInput(Order.Number, (t: string) => -t.length),
+    Order.mapInput(Order.Number, (target: string) => -target.length),
   );
   const alternatives = [
-    ...(q === null
+    ...(quoteChar === null
       ? []
       : [
           dialect.isDoubleQuoted
-            ? `${escape(q)}(?:[^${escape(q)}]|${escape(q)}${escape(q)})*${escape(q)}`
-            : `${escape(q)}(?:[^${escape(q)}\\\\]|\\\\[\\s\\S])*${escape(q)}`,
+            ? `${escape(quoteChar)}(?:[^${escape(quoteChar)}]|${escape(quoteChar)}${escape(quoteChar)})*${escape(quoteChar)}`
+            : `${escape(quoteChar)}(?:[^${escape(quoteChar)}\\\\]|\\\\[\\s\\S])*${escape(quoteChar)}`,
         ]),
     escape(dialect.delimiter),
-    ...Arr.map(terminators, escape),
-    `(?:(?!${Arr.join([escape(dialect.delimiter), ...Arr.map(terminators, escape), ...(q === null ? [] : [escape(q)])], '|')})[\\s\\S])+`,
+    ...Array.map(terminators, escape),
+    `(?:(?!${Array.join([escape(dialect.delimiter), ...Array.map(terminators, escape), ...(quoteChar === null ? [] : [escape(quoteChar)])], '|')})[\\s\\S])+`,
   ];
-  const tokens = Array.from(text.matchAll(new RegExp(alternatives.join('|'), 'gu')), (m) => m[0]);
+  const tokens = globalThis.Array.from(
+    text.matchAll(new RegExp(alternatives.join('|'), 'gu')),
+    (match) => match[0],
+  );
   const unquote = (token: string): string => {
-    const body = token.slice(q?.length ?? 0, token.length - (q?.length ?? 0));
-    return q === null
+    const body = token.slice(quoteChar?.length ?? 0, token.length - (quoteChar?.length ?? 0));
+    return quoteChar === null
       ? token
       : dialect.isDoubleQuoted
-        ? body.split(q + q).join(q)
+        ? body.split(quoteChar + quoteChar).join(quoteChar)
         : body.replace(/\\([\s\S])/g, '$1');
   };
   const start: State = { rows: [], row: [], cell: '', open: false };
-  const final = Arr.reduce(tokens, start, (s, token) => {
+  const final = Array.reduce(tokens, start, (accumulated, token) => {
     if (token === dialect.delimiter) {
-      s.row.push(s.cell);
-      return { ...s, cell: '', open: true };
+      accumulated.row.push(accumulated.cell);
+      return { ...accumulated, cell: '', open: true };
     }
-    if (Arr.contains(terminators, token)) {
-      s.rows.push([...s.row, s.cell]);
-      return { rows: s.rows, row: [], cell: '', open: false };
+    if (Array.contains(terminators, token)) {
+      accumulated.rows.push([...accumulated.row, accumulated.cell]);
+      return { rows: accumulated.rows, row: [], cell: '', open: false };
     }
-    if (q !== null && token.startsWith(q) && token.length >= 2 * q.length && token.endsWith(q))
-      return { ...s, cell: s.cell + unquote(token), open: true };
-    return { ...s, cell: s.cell + token, open: true };
+    if (
+      quoteChar !== null &&
+      token.startsWith(quoteChar) &&
+      token.length >= 2 * quoteChar.length &&
+      token.endsWith(quoteChar)
+    )
+      return { ...accumulated, cell: accumulated.cell + unquote(token), open: true };
+    return { ...accumulated, cell: accumulated.cell + token, open: true };
   });
   return final.open ? [...final.rows, [...final.row, final.cell]] : final.rows;
 };

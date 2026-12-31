@@ -7,7 +7,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Order from 'effect/Order';
 import * as Stream from 'effect/Stream';
@@ -20,9 +20,9 @@ const suites =
 
 const walk = (dir: string): Array<string> =>
   fs.existsSync(dir)
-    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const p = path.join(dir, e.name);
-        return e.isDirectory() ? walk(p) : [p];
+    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((dirent) => {
+        const joinText = path.join(dir, dirent.name);
+        return dirent.isDirectory() ? walk(joinText) : [joinText];
       })
     : [];
 
@@ -41,65 +41,66 @@ interface Doc {
 
 const files = walk(path.join(suites, 'rdf-tests/rdf'));
 const suite: Array<Doc> = files
-  .filter((f) => f.endsWith('.ttl') || f.endsWith('.trig'))
-  .map((f) => ({
-    syntax: f.endsWith('.trig') ? trig : turtle,
-    text: fs.readFileSync(f, 'utf8'),
-    baseIri: `file://${f}`,
+  .filter((file) => file.endsWith('.ttl') || file.endsWith('.trig'))
+  .map((file) => ({
+    syntax: file.endsWith('.trig') ? trig : turtle,
+    text: fs.readFileSync(file, 'utf8'),
+    baseIri: `file://${file}`,
   }));
 
-const block = (i: number) => `
-ex:s${i} a ex:Thing ; rdfs:label "thing ${i}"@en , "chose ${i}"@fr ;
-  ex:n ${i} , ${i}.5 , ${i}e3 , true ;
-  ex:knows [ ex:p ex:o${i % 13} ; ex:q ( 1 2 "three" <http://example.org/four> ) ] ;
-  ex:dt "2024-01-0${(i % 9) + 1}"^^xsd:date ; ex:text """long
-string ${i} with "quotes" and \\u00e9scapes""" .
-<http://example.org/r${i}> <http://example.org/p> <http://example.org/o${i}> .
-_:b${i} ex:p "plain" ; ex:ref ex:s${i} .
-<< ex:s${i} ex:p ex:o >> ex:certainty 0.${i % 10} .
-ex:s${i} ex:claims ex:o ~ ex:r${i} {| ex:source <http://example.org/src> |} .
+const block = (index: number) => `
+ex:s${index} a ex:Thing ; rdfs:label "thing ${index}"@en , "chose ${index}"@fr ;
+  ex:n ${index} , ${index}.5 , ${index}e3 , true ;
+  ex:knows [ ex:p ex:o${index % 13} ; ex:q ( 1 2 "three" <http://example.org/four> ) ] ;
+  ex:dt "2024-01-0${(index % 9) + 1}"^^xsd:date ; ex:text """long
+string ${index} with "quotes" and \\u00e9scapes""" .
+<http://example.org/r${index}> <http://example.org/p> <http://example.org/o${index}> .
+_:b${index} ex:p "plain" ; ex:ref ex:s${index} .
+<< ex:s${index} ex:p ex:o >> ex:certainty 0.${index % 10} .
+ex:s${index} ex:claims ex:o ~ ex:r${index} {| ex:source <http://example.org/src> |} .
 `;
 const prologue = `@prefix ex: <http://example.org/> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 `;
-const n = 20_000;
-const bigTurtle = prologue + Array.from({ length: n }, (_, i) => block(i)).join('');
+const count = 20_000;
+const bigTurtle =
+  prologue + globalThis.Array.from({ length: count }, (_, index) => block(index)).join('');
 const bigTrig =
   prologue +
-  Array.from(
-    { length: n / 100 },
-    (_, g) =>
-      `GRAPH ex:g${g} {\n${Array.from({ length: 100 }, (_block, i) => block(g * 100 + i)).join('')}}\n`,
+  globalThis.Array.from(
+    { length: count / 100 },
+    (_, index) =>
+      `GRAPH ex:g${index} {\n${globalThis.Array.from({ length: 100 }, (_block, position) => block(index * 100 + position)).join('')}}\n`,
   ).join('');
-const ntriples = Array.from(
+const ntriples = globalThis.Array.from(
   { length: 200_000 },
-  (_, i) =>
-    `<http://example.org/s${i % 997}> <http://example.org/p${i % 17}> "value ${i}" .\n` +
-    `<http://example.org/s${i % 997}> <http://example.org/q> <http://example.org/o${i}> .\n`,
+  (_, index) =>
+    `<http://example.org/s${index % 997}> <http://example.org/p${index % 17}> "value ${index}" .\n` +
+    `<http://example.org/s${index % 997}> <http://example.org/q> <http://example.org/o${index}> .\n`,
 ).join('');
 
 const run = (doc: Doc, stream: boolean) => {
   const options = { baseIri: doc.baseIri };
   if (!stream) return Effect.runSync(Effect.result(parseQuads(doc.syntax, doc.text, options)));
-  const chunks = Array.from({ length: Math.ceil(doc.text.length / 65536) }, (_, i) =>
-    doc.text.slice(i * 65536, (i + 1) * 65536),
+  const chunks = globalThis.Array.from({ length: Math.ceil(doc.text.length / 65536) }, (_, index) =>
+    doc.text.slice(index * 65536, (index + 1) * 65536),
   );
   return Effect.runSync(
     Effect.result(Stream.runDrain(parseStream(doc.syntax)(Stream.fromIterable(chunks), options))),
   );
 };
 
-const bench = (name: string, docs: ReadonlyArray<Doc>, stream = false, k = 9) => {
-  const size = docs.reduce((total, d) => total + d.text.length, 0);
-  const all = () => Arr.forEach(docs, (d) => run(d, stream));
-  Arr.forEach(Arr.range(1, 3), all);
-  const samples = Arr.makeBy(k, () => {
-    const t = performance.now();
+const bench = (name: string, docs: ReadonlyArray<Doc>, stream = false, position = 9) => {
+  const size = docs.reduce((total, doc) => total + doc.text.length, 0);
+  const all = () => Array.forEach(docs, (doc) => run(doc, stream));
+  Array.forEach(Array.range(1, 3), all);
+  const samples = Array.makeBy(position, () => {
+    const nowValue = performance.now();
     all();
-    return performance.now() - t;
+    return performance.now() - nowValue;
   });
-  const sorted = Arr.sort(samples, Order.Number);
+  const sorted = Array.sort(samples, Order.Number);
   const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
   console.log(
     `${name}: ${docs.length} docs, ${(size / 1e6).toFixed(2)} MB, median ${median.toFixed(1)} ms` +

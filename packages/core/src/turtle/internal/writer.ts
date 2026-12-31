@@ -10,7 +10,7 @@ import * as PrefixMap from '../../PrefixMap.ts';
 import * as Term from '../../Term.ts';
 import { commonPrefixes, rdf, xsd } from '../../Vocab.ts';
 import * as Lexical from '../../ntriples/Lexical.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Iterable from 'effect/Iterable';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
@@ -70,49 +70,53 @@ const codePoint = (ch: string): number => ch.codePointAt(0) ?? 0;
 /** Whether `prefix` is a valid `PN_PREFIX` (or empty). */
 export const isPrefixName = (prefix: string): boolean => {
   if (prefix === '') return true;
-  const chars = Array.from(prefix, codePoint);
+  const chars = globalThis.Array.from(prefix, codePoint);
   return (
-    Arr.isReadonlyArrayNonEmpty(chars) &&
-    Lexical.isPnCharsBase(Arr.headNonEmpty(chars)) &&
-    Arr.lastNonEmpty(chars) !== 0x2e &&
-    chars.every((c) => Lexical.isPnChars(c) || c === 0x2e)
+    Array.isReadonlyArrayNonEmpty(chars) &&
+    Lexical.isPnCharsBase(Array.headNonEmpty(chars)) &&
+    Array.lastNonEmpty(chars) !== 0x2e &&
+    chars.every((char) => Lexical.isPnChars(char) || char === 0x2e)
   );
 };
 
 /** Encodes a local name character by character, escaping what `PN_LOCAL` needs escaped. */
 const encodeLocalChars = (local: string): Option.Option<string> => {
-  const chars = Array.from(local);
+  const chars = globalThis.Array.from(local);
   const last = chars.length - 1;
   let out = '';
-  let i = 0;
+  let index = 0;
   let ok = true;
-  while (i <= last) {
-    const ch = chars[i] ?? '';
-    const c = codePoint(ch);
+  while (index <= last) {
+    const ch = chars[index] ?? '';
+    const codePointValue = codePoint(ch);
     const plain =
-      i === 0
-        ? Lexical.isPnCharsU(c) || c === 0x3a || Lexical.isDigit(c)
-        : Lexical.isPnChars(c) || c === 0x3a || (c === 0x2e && i !== last);
+      index === 0
+        ? Lexical.isPnCharsU(codePointValue) ||
+          codePointValue === 0x3a ||
+          Lexical.isDigit(codePointValue)
+        : Lexical.isPnChars(codePointValue) ||
+          codePointValue === 0x3a ||
+          (codePointValue === 0x2e && index !== last);
     if (plain) {
       out += ch;
-      i += 1;
+      index += 1;
       continue;
     }
-    const h1 = chars[i + 1] ?? '';
-    const h2 = chars[i + 2] ?? '';
+    const h1 = chars[index + 1] ?? '';
+    const h2 = chars[index + 2] ?? '';
     if (
-      c === 0x25 &&
-      i + 2 < chars.length &&
+      codePointValue === 0x25 &&
+      index + 2 < chars.length &&
       Lexical.isHex(h1.charCodeAt(0)) &&
       Lexical.isHex(h2.charCodeAt(0))
     ) {
       out += ch + h1 + h2;
-      i += 3;
+      index += 3;
       continue;
     }
     if (LOCAL_ESCAPABLE.includes(ch)) {
       out += `\\${ch}`;
-      i += 1;
+      index += 1;
       continue;
     }
     ok = false;
@@ -125,7 +129,7 @@ const encodeLocalChars = (local: string): Option.Option<string> => {
 export const encodeLocalName = (local: string): Option.Option<string> =>
   PLAIN_LOCAL.test(local) ? Option.some(local) : encodeLocalChars(local);
 
-const hex4 = (c: number): string => `\\u${c.toString(16).toUpperCase().padStart(4, '0')}`;
+const hex4 = (code: number): string => `\\u${code.toString(16).toUpperCase().padStart(4, '0')}`;
 
 const escapeLong = (ch: string): string =>
   ch === '\\' ? '\\\\' : ch === '"' ? '\\"' : ch === '\r' ? '\\r' : hex4(ch.charCodeAt(0));
@@ -150,34 +154,35 @@ interface BlankInfo {
 }
 
 /** Calls `f` for every blank node in `t`, looking inside triple terms. */
-const visitBlankNodes = (t: Term.Term, f: (b: Term.BlankNode) => void): void => {
-  if (Term.isBlankNode(t)) {
-    f(t);
-  } else if (Term.isTriple(t)) {
-    visitBlankNodes(t.subject, f);
-    visitBlankNodes(t.object, f);
+const visitBlankNodes = (term: Term.Term, transform: (b: Term.BlankNode) => void): void => {
+  if (Term.isBlankNode(term)) {
+    transform(term);
+  } else if (Term.isTriple(term)) {
+    visitBlankNodes(term.subject, transform);
+    visitBlankNodes(term.object, transform);
   }
 };
 
 /** Throws when a triple term's subject is itself a triple term, at any depth of objects. */
-const checkTriple = (t: Term.Triple): void => {
-  if (Term.isTriple(t.subject)) {
+const checkTriple = (triple: Term.Triple): void => {
+  if (Term.isTriple(triple.subject)) {
     throw new SerializeFailure(
-      `Triple terms cannot be the subject of a triple term in Turtle 1.2: ${t.key}`,
+      `Triple terms cannot be the subject of a triple term in Turtle 1.2: ${triple.key}`,
     );
   }
-  if (Term.isTriple(t.object)) checkTriple(t.object);
+  if (Term.isTriple(triple.object)) checkTriple(triple.object);
 };
 
 /** @internal */
-export const checkQuad = (q: Term.Quad, trig: boolean): void => {
-  if (Term.isTriple(q.subject)) {
-    throw new SerializeFailure(`Triple terms cannot be subjects in Turtle 1.2: ${q.key}`);
+export const checkQuad = (quad: Term.Quad, trig: boolean): void => {
+  if (Term.isTriple(quad.subject)) {
+    throw new SerializeFailure(`Triple terms cannot be subjects in Turtle 1.2: ${quad.key}`);
   }
-  if (!Term.isGround(q)) throw new SerializeFailure(`Cannot serialise non-ground quad ${q.key}`);
-  if (Term.isTriple(q.object)) checkTriple(q.object);
-  if (!trig && !Term.isDefaultGraph(q.graph)) {
-    throw new SerializeFailure(`Turtle cannot represent quads in named graphs: ${q.key}`);
+  if (!Term.isGround(quad))
+    throw new SerializeFailure(`Cannot serialise non-ground quad ${quad.key}`);
+  if (Term.isTriple(quad.object)) checkTriple(quad.object);
+  if (!trig && !Term.isDefaultGraph(quad.graph)) {
+    throw new SerializeFailure(`Turtle cannot represent quads in named graphs: ${quad.key}`);
   }
 };
 
@@ -237,7 +242,7 @@ const groupBy = <V>(
   let last: Array<V> = [];
   values.forEach((value) => {
     const key = keyOf(value);
-    if (Arr.isReadonlyArrayNonEmpty(last) && key === lastKey) {
+    if (Array.isReadonlyArrayNonEmpty(last) && key === lastKey) {
       last.push(value);
       return;
     }
@@ -269,12 +274,12 @@ interface PrefixCandidate {
 }
 
 const byNamespaceLength: Order.Order<PrefixCandidate> = Order.flip(
-  Order.mapInput(Order.Number, (c: PrefixCandidate) => c.ns.length),
+  Order.mapInput(Order.Number, (prefixCandidate: PrefixCandidate) => prefixCandidate.ns.length),
 );
 
-/** `rdf:type` first (written `a`), then by IRI. */
-const byVerb: Order.Order<string> = (a, b) =>
-  a === RDF_TYPE ? -1 : b === RDF_TYPE ? 1 : a < b ? -1 : a > b ? 1 : 0;
+/** `rdf:type` first (written `left`), then by IRI. */
+const byVerb: Order.Order<string> = (left, right) =>
+  left === RDF_TYPE ? -1 : right === RDF_TYPE ? 1 : left < right ? -1 : left > right ? 1 : 0;
 
 // -----------------------------------------------------------------------------
 // Writer
@@ -303,27 +308,30 @@ export class Writer {
     this.relabel = relabel;
     const declared = MutableHashMap.empty<string, string>();
     if (options.autoPrefixes) {
-      Arr.forEach(detectPrefixes(quads, options.baseIri), ([p, ns]) => {
-        MutableHashMap.set(declared, p, ns);
+      Array.forEach(detectPrefixes(quads, options.baseIri), ([path, ns]) => {
+        MutableHashMap.set(declared, path, ns);
       });
     }
     if (Option.isSome(options.prefixes)) {
-      Iterable.forEach(PrefixMap.entries(options.prefixes.value), ([p, ns]) => {
+      Iterable.forEach(PrefixMap.entries(options.prefixes.value), ([path, ns]) => {
         // A declared prefix replaces any detected one for the same namespace
-        Arr.forEach(
-          Arr.filter(Arr.fromIterable(declared), ([q, other]) => other === ns && q !== p),
-          ([q]) => {
-            MutableHashMap.remove(declared, q);
+        Array.forEach(
+          Array.filter(
+            Array.fromIterable(declared),
+            ([query, other]) => other === ns && query !== path,
+          ),
+          ([query]) => {
+            MutableHashMap.remove(declared, query);
           },
         );
-        MutableHashMap.set(declared, p, ns);
+        MutableHashMap.set(declared, path, ns);
       });
     }
-    this.prefixes = Arr.filter(
-      Arr.fromIterable(declared),
-      ([p, ns]) => isPrefixName(p) && Lexical.isWritableIri(ns),
+    this.prefixes = Array.filter(
+      Array.fromIterable(declared),
+      ([path, ns]) => isPrefixName(path) && Lexical.isWritableIri(ns),
     );
-    this.byLength = Arr.sort(
+    this.byLength = Array.sort(
       this.prefixes.map(([prefix, ns], index): PrefixCandidate => ({ prefix, ns, index })),
       byNamespaceLength,
     );
@@ -333,21 +341,21 @@ export class Writer {
   }
 
   write(): string {
-    this.quads.forEach((q) => {
-      checkQuad(q, this.options.trig);
-      this.index(q);
+    this.quads.forEach((quad) => {
+      checkQuad(quad, this.options.trig);
+      this.index(quad);
     });
     const names = MutableHashMap.empty<string, Term.Graph>();
     const byGraph = groupBy(
       this.quads,
-      (q) => q.graph.key,
-      (q, key) => MutableHashMap.set(names, key, q.graph),
+      (quad) => quad.graph.key,
+      (quad, key) => MutableHashMap.set(names, key, quad.graph),
     );
-    const graphs = Arr.sort(
-      Arr.fromIterable(names),
+    const graphs = Array.sort(
+      Array.fromIterable(names),
       Order.mapInput(compareTerms, ([, graph]: readonly [string, Term.Graph]) => graph),
     ).map(([key, graph]) => ({ graph, quads: listAt(byGraph, key) }));
-    const body = Arr.reduce(graphs, '', (out, { graph, quads }) =>
+    const body = Array.reduce(graphs, '', (out, { graph, quads }) =>
       Term.isDefaultGraph(graph)
         ? out + this.writeGraph(graph, quads, 0)
         : // The graph name is labelled before its content
@@ -359,7 +367,7 @@ export class Writer {
   private asserted(): StringSet {
     if (Option.isSome(this.assertedKeys)) return this.assertedKeys.value;
     const keys: StringSet = MutableHashSet.empty();
-    this.quads.forEach((q) => MutableHashSet.add(keys, q.key));
+    this.quads.forEach((quad) => MutableHashSet.add(keys, quad.key));
     this.assertedKeys = Option.some(keys);
     return keys;
   }
@@ -371,24 +379,24 @@ export class Writer {
       onSome: (iri) =>
         sparql ? `BASE <${Term.escapeIri(iri)}>\n` : `@base <${Term.escapeIri(iri)}> .\n`,
     });
-    const used = Arr.sort(
-      this.prefixes.filter((_, i) => this.usedPrefixes[i] === true),
+    const used = Array.sort(
+      this.prefixes.filter((_, index) => this.usedPrefixes[index] === true),
       byPrefixName,
     );
     const out =
       base +
       used
-        .map(([p, ns]) =>
+        .map(([path, ns]) =>
           sparql
-            ? `PREFIX ${p}: <${Term.escapeIri(ns)}>\n`
-            : `@prefix ${p}: <${Term.escapeIri(ns)}> .\n`,
+            ? `PREFIX ${path}: <${Term.escapeIri(ns)}>\n`
+            : `@prefix ${path}: <${Term.escapeIri(ns)}> .\n`,
         )
         .join('');
     return out === '' ? '' : `${out}\n`;
   }
 
-  private info(b: Term.BlankNode): BlankInfo {
-    const found = MutableHashMap.get(this.blanks, b.value);
+  private info(blankNode: Term.BlankNode): BlankInfo {
+    const found = MutableHashMap.get(this.blanks, blankNode.value);
     if (Option.isSome(found)) return found.value;
     const info: BlankInfo = {
       objectRefs: [],
@@ -397,28 +405,28 @@ export class Writer {
       subjectGraph: Option.none(),
       manyGraphs: false,
     };
-    MutableHashMap.set(this.blanks, b.value, info);
+    MutableHashMap.set(this.blanks, blankNode.value, info);
     return info;
   }
 
-  private index(q: Term.Quad): void {
-    if (Term.isBlankNode(q.subject)) {
-      const info = this.info(q.subject);
-      if (Option.isNone(info.subjectGraph)) info.subjectGraph = Option.some(q.graph.key);
-      else if (info.subjectGraph.value !== q.graph.key) info.manyGraphs = true;
+  private index(quad: Term.Quad): void {
+    if (Term.isBlankNode(quad.subject)) {
+      const info = this.info(quad.subject);
+      if (Option.isNone(info.subjectGraph)) info.subjectGraph = Option.some(quad.graph.key);
+      else if (info.subjectGraph.value !== quad.graph.key) info.manyGraphs = true;
     }
-    if (Term.isBlankNode(q.object)) this.info(q.object).objectRefs.push(q);
-    if (Term.isTriple(q.object)) {
-      visitBlankNodes(q.object, (b) => {
-        this.info(b).inTripleTerm = true;
+    if (Term.isBlankNode(quad.object)) this.info(quad.object).objectRefs.push(quad);
+    if (Term.isTriple(quad.object)) {
+      visitBlankNodes(quad.object, (blankNode) => {
+        this.info(blankNode).inTripleTerm = true;
       });
     }
-    if (Term.isBlankNode(q.graph)) this.info(q.graph).asGraph = true;
+    if (Term.isBlankNode(quad.graph)) this.info(quad.graph).asGraph = true;
   }
 
   /** Whether a blank node is local to `graph` and appears in no triple term or graph name. */
-  private isLocal(b: Term.BlankNode, graph: Term.Graph): boolean {
-    const info = this.info(b);
+  private isLocal(blankNode: Term.BlankNode, graph: Term.Graph): boolean {
+    const info = this.info(blankNode);
     return (
       !info.inTripleTerm &&
       !info.asGraph &&
@@ -435,20 +443,24 @@ export class Writer {
     const subjects = MutableHashMap.empty<string, Term.Subject>();
     const bySubject = groupBy(
       quads,
-      (q) => q.subject.key,
-      (q, key) => MutableHashMap.set(subjects, key, q.subject),
+      (quad) => quad.subject.key,
+      (quad, key) => MutableHashMap.set(subjects, key, quad.subject),
     );
     const consumed = new WeakSet<Term.Quad>();
 
     // Blank nodes referenced exactly once (as an object, in this graph), rendered inline.
     const inline: StringSet = MutableHashSet.empty();
-    quads.forEach((q) => {
-      const o = q.object;
-      if (!Term.isBlankNode(o) || MutableHashSet.has(demoted, o.value) || !this.isLocal(o, graph))
+    quads.forEach((quad) => {
+      const options = quad.object;
+      if (
+        !Term.isBlankNode(options) ||
+        MutableHashSet.has(demoted, options.value) ||
+        !this.isLocal(options, graph)
+      )
         return;
-      const refs = this.info(o).objectRefs;
+      const refs = this.info(options).objectRefs;
       if (refs.length === 1 && refs[0]?.graph.key === graph.key)
-        MutableHashSet.add(inline, o.value);
+        MutableHashSet.add(inline, options.value);
     });
 
     // Well-formed collections.
@@ -458,15 +470,15 @@ export class Writer {
       if (!MutableHashSet.has(inline, label)) return Option.none();
       const own = listAt(bySubject, `_:${label}`);
       if (own.length !== 2) return Option.none();
-      const first = Arr.findFirst(own, (q) => q.predicate.value === RDF_FIRST);
-      const rest = Arr.findFirst(own, (q) => q.predicate.value === RDF_REST);
+      const first = Array.findFirst(own, (quad) => quad.predicate.value === RDF_FIRST);
+      const rest = Array.findFirst(own, (quad) => quad.predicate.value === RDF_REST);
       return Option.isSome(first) && Option.isSome(rest)
         ? Option.some<readonly [Term.Object, Term.Object]>([first.value.object, rest.value.object])
         : Option.none();
     };
     Iterable.forEach(inline, (label) => {
       if (Option.isNone(listShape(label))) return;
-      const ref = Arr.head(this.info(Term.blankNode(label)).objectRefs);
+      const ref = Array.head(this.info(Term.blankNode(label)).objectRefs);
       // Not the tail of another list cell.
       if (
         Option.isNone(ref) ||
@@ -497,10 +509,10 @@ export class Writer {
       }
       if (!ok) return;
       MutableHashMap.set(lists, label, items);
-      Arr.forEach(cells, (cell) => {
+      Array.forEach(cells, (cell) => {
         MutableHashSet.add(listCells, cell);
-        Arr.forEach(listAt(bySubject, `_:${cell}`), (q) => {
-          consumed.add(q);
+        Array.forEach(listAt(bySubject, `_:${cell}`), (quad) => {
+          consumed.add(quad);
         });
       });
     });
@@ -511,36 +523,38 @@ export class Writer {
     const reifiedSubjects = MutableHashMap.empty<string, Term.Triple>();
     const idReifiers: StringSet = MutableHashSet.empty();
     /** A blank reifier of nothing else, described only here: written as a block or a subject. */
-    const isStandalone = (r: Term.BlankNode): boolean =>
-      !MutableHashSet.has(demoted, r.value) &&
-      this.isLocal(r, graph) &&
-      Arr.isReadonlyArrayEmpty(this.info(r).objectRefs) &&
-      listAt(bySubject, r.key).filter((x) => x.predicate.value === RDF_REIFIES && !consumed.has(x))
-        .length === 1;
-    quads.forEach((q) => {
-      if (q.predicate.value !== RDF_REIFIES || !Term.isTriple(q.object)) return;
-      const t = q.object;
-      if (Term.isTriple(t.subject)) return;
-      const r = q.subject;
-      if (Term.isTriple(r)) return;
-      const assertedKey = new Term.Quad(t.subject, t.predicate, t.object, graph).key;
+    const isStandalone = (blankNode: Term.BlankNode): boolean =>
+      !MutableHashSet.has(demoted, blankNode.value) &&
+      this.isLocal(blankNode, graph) &&
+      Array.isReadonlyArrayEmpty(this.info(blankNode).objectRefs) &&
+      listAt(bySubject, blankNode.key).filter(
+        (quad) => quad.predicate.value === RDF_REIFIES && !consumed.has(quad),
+      ).length === 1;
+    quads.forEach((quad) => {
+      if (quad.predicate.value !== RDF_REIFIES || !Term.isTriple(quad.object)) return;
+      const triple = quad.object;
+      if (Term.isTriple(triple.subject)) return;
+      const subject = quad.subject;
+      if (Term.isTriple(subject)) return;
+      const assertedKey = new Term.Quad(triple.subject, triple.predicate, triple.object, graph).key;
       const isAsserted = MutableHashSet.has(this.asserted(), assertedKey);
-      if (Term.isBlankNode(r) && isStandalone(r)) {
-        consumed.add(q);
+      if (Term.isBlankNode(subject) && isStandalone(subject)) {
+        consumed.add(quad);
         if (isAsserted) {
-          MutableHashSet.add(blockReifiers, r.value);
-          pushAt(annotations, assertedKey, { _tag: 'Block', reifier: r });
+          MutableHashSet.add(blockReifiers, subject.value);
+          pushAt(annotations, assertedKey, { _tag: 'Block', reifier: subject });
         } else {
-          MutableHashMap.set(reifiedSubjects, r.value, t);
+          MutableHashMap.set(reifiedSubjects, subject.value, triple);
         }
       } else if (
         isAsserted &&
-        (Term.isNamedNode(r) ||
-          (!MutableHashSet.has(inline, r.value) && !MutableHashSet.has(listCells, r.value)))
+        (Term.isNamedNode(subject) ||
+          (!MutableHashSet.has(inline, subject.value) &&
+            !MutableHashSet.has(listCells, subject.value)))
       ) {
-        consumed.add(q);
-        if (Term.isBlankNode(r)) MutableHashSet.add(idReifiers, r.value);
-        pushAt(annotations, assertedKey, { _tag: 'Id', reifier: r });
+        consumed.add(quad);
+        if (Term.isBlankNode(subject)) MutableHashSet.add(idReifiers, subject.value);
+        pushAt(annotations, assertedKey, { _tag: 'Id', reifier: subject });
       }
     });
 
@@ -586,32 +600,32 @@ export class Writer {
 
   private renderGraph(level: number): string {
     const plan = this.plan;
-    const unsorted = Arr.filter(
-      Arr.fromIterable(MutableHashMap.values(plan.subjects)),
-      (s) =>
+    const unsorted = Array.filter(
+      Array.fromIterable(MutableHashMap.values(plan.subjects)),
+      (value) =>
         !(
-          Term.isBlankNode(s) &&
-          (MutableHashSet.has(plan.inline, s.value) ||
-            MutableHashSet.has(plan.listCells, s.value) ||
-            MutableHashSet.has(plan.blockReifiers, s.value))
+          Term.isBlankNode(value) &&
+          (MutableHashSet.has(plan.inline, value.value) ||
+            MutableHashSet.has(plan.listCells, value.value) ||
+            MutableHashSet.has(plan.blockReifiers, value.value))
         ),
     );
-    const roots = Arr.sort(unsorted, compareTerms);
-    const blocks = Arr.flatMap(roots, (s): ReadonlyArray<string> => {
-      const quads = listAt(plan.bySubject, s.key).filter((q) => !plan.consumed.has(q));
-      const reified = Term.isBlankNode(s)
-        ? MutableHashMap.get(plan.reifiedSubjects, s.value)
+    const roots = Array.sort(unsorted, compareTerms);
+    const blocks = Array.flatMap(roots, (root): ReadonlyArray<string> => {
+      const quads = listAt(plan.bySubject, root.key).filter((quad) => !plan.consumed.has(quad));
+      const reified = Term.isBlankNode(root)
+        ? MutableHashMap.get(plan.reifiedSubjects, root.value)
         : Option.none<Term.Triple>();
-      const head = Option.isSome(reified) ? this.reifiedTriple(reified.value) : this.term(s);
-      if (Arr.isReadonlyArrayEmpty(quads)) {
+      const head = Option.isSome(reified) ? this.reifiedTriple(reified.value) : this.term(root);
+      if (Array.isReadonlyArrayEmpty(quads)) {
         return Option.isSome(reified) ? [`${this.pad(level)}${head} .\n`] : [];
       }
       if (
-        Term.isBlankNode(s) &&
+        Term.isBlankNode(root) &&
         Option.isNone(reified) &&
-        !MutableHashSet.has(plan.idReifiers, s.value) &&
-        Arr.isReadonlyArrayEmpty(this.info(s).objectRefs) &&
-        this.isLocal(s, plan.graph)
+        !MutableHashSet.has(plan.idReifiers, root.value) &&
+        Array.isReadonlyArrayEmpty(this.info(root).objectRefs) &&
+        this.isLocal(root, plan.graph)
       ) {
         // An unreferenced blank node: `[ p o ] .`
         return [`${this.pad(level)}${this.bracketed('[', ']', quads, level)} .\n`];
@@ -627,34 +641,34 @@ export class Writer {
 
   /** Renders `p o, o ; p o` with continuation lines at `level`. */
   private predicateObjectList(quads: ReadonlyArray<Term.Quad>, level: number): string {
-    const byPredicate = groupBy(quads, (q) => q.predicate.value);
-    const predicates = Arr.sort(
+    const byPredicate = groupBy(quads, (quad) => quad.predicate.value);
+    const predicates = Array.sort(
       byPredicate,
-      Order.mapInput(byVerb, ([p]: readonly [string, Array<Term.Quad>]) => p),
+      Order.mapInput(byVerb, ([path]: readonly [string, Array<Term.Quad>]) => path),
     );
-    const parts = predicates.map(([p, list]) => {
-      const objects = Arr.sort(
+    const parts = predicates.map(([path, list]) => {
+      const objects = Array.sort(
         list,
-        Order.mapInput(compareTerms, (q: Term.Quad) => q.object),
-      ).map((q) => this.objectWithAnnotations(q, level));
-      const verb = p === RDF_TYPE ? 'a' : this.iri(p);
+        Order.mapInput(compareTerms, (quad: Term.Quad) => quad.object),
+      ).map((quad) => this.objectWithAnnotations(quad, level));
+      const verb = path === RDF_TYPE ? 'a' : this.iri(path);
       return `${verb} ${objects.join(', ')}`;
     });
     return parts.join(` ;\n${this.pad(level)}`);
   }
 
-  private objectWithAnnotations(q: Term.Quad, level: number): string {
-    let out = this.object(q.object, level);
-    const annotations = MutableHashMap.get(this.plan.annotations, q.key);
+  private objectWithAnnotations(quad: Term.Quad, level: number): string {
+    let out = this.object(quad.object, level);
+    const annotations = MutableHashMap.get(this.plan.annotations, quad.key);
     if (Option.isNone(annotations)) return out;
     // An annotation block directly after a reifier would describe that
     // reifier, so blocks come first, then bare `~`, then `~ id`.
     let bare = '';
     let ids = '';
-    Arr.forEach(
-      Arr.sort(
+    Array.forEach(
+      Array.sort(
         annotations.value,
-        Order.mapInput(compareTerms, (x: Annotation) => x.reifier),
+        Order.mapInput(compareTerms, (annotation: Annotation) => annotation.reifier),
       ),
       (annotation) => {
         if (isIdAnnotation(annotation)) {
@@ -662,9 +676,9 @@ export class Writer {
           return;
         }
         const own = listAt(this.plan.bySubject, annotation.reifier.key).filter(
-          (x) => !this.plan.consumed.has(x),
+          (item) => !this.plan.consumed.has(item),
         );
-        if (Arr.isReadonlyArrayEmpty(own)) bare += ' ~';
+        if (Array.isReadonlyArrayEmpty(own)) bare += ' ~';
         else out += ` ${this.bracketed('{|', '|}', own, level)}`;
       },
     );
@@ -683,25 +697,27 @@ export class Writer {
     return `${open}\n${this.pad(level + 1)}${single}\n${this.pad(level)}${close}`;
   }
 
-  private object(o: Term.Object, level: number): string {
-    if (Term.isBlankNode(o)) {
-      const items = MutableHashMap.get(this.plan.lists, o.value);
-      if (Option.isSome(items) && !MutableHashSet.has(this.rendered, o.value)) {
-        MutableHashSet.add(this.rendered, o.value);
+  private object(options: Term.Object, level: number): string {
+    if (Term.isBlankNode(options)) {
+      const items = MutableHashMap.get(this.plan.lists, options.value);
+      if (Option.isSome(items) && !MutableHashSet.has(this.rendered, options.value)) {
+        MutableHashSet.add(this.rendered, options.value);
         const rendered = items.value.map((item) => this.object(item, level));
         const oneLine = `( ${rendered.join(' ')} )`;
         return oneLine.length <= 80 && !oneLine.includes('\n')
           ? oneLine
-          : `(\n${rendered.map((r) => this.pad(level + 1) + r).join('\n')}\n${this.pad(level)})`;
+          : `(\n${rendered.map((raw) => this.pad(level + 1) + raw).join('\n')}\n${this.pad(level)})`;
       }
       if (
-        MutableHashSet.has(this.plan.inline, o.value) &&
-        !MutableHashSet.has(this.rendered, o.value)
+        MutableHashSet.has(this.plan.inline, options.value) &&
+        !MutableHashSet.has(this.rendered, options.value)
       ) {
-        MutableHashSet.add(this.rendered, o.value);
-        const own = listAt(this.plan.bySubject, o.key).filter((x) => !this.plan.consumed.has(x));
-        if (Arr.isReadonlyArrayEmpty(own)) return '[]';
-        const only = own.length === 1 ? Arr.head(own) : Option.none<Term.Quad>();
+        MutableHashSet.add(this.rendered, options.value);
+        const own = listAt(this.plan.bySubject, options.key).filter(
+          (quad) => !this.plan.consumed.has(quad),
+        );
+        if (Array.isReadonlyArrayEmpty(own)) return '[]';
+        const only = own.length === 1 ? Array.head(own) : Option.none<Term.Quad>();
         if (
           Option.isSome(only) &&
           only.value.predicate.value === RDF_REIFIES &&
@@ -714,28 +730,28 @@ export class Writer {
         return this.bracketed('[', ']', own, level);
       }
     }
-    if (Term.isNamedNode(o) && o.value === RDF_NIL) return '()';
-    return this.term(o);
+    if (Term.isNamedNode(options) && options.value === RDF_NIL) return '()';
+    return this.term(options);
   }
 
-  private reifiedTriple(t: Term.Triple): string {
-    return `<< ${this.term(t.subject)} ${this.predicate(t.predicate)} ${this.term(t.object)} >>`;
+  private reifiedTriple(triple: Term.Triple): string {
+    return `<< ${this.term(triple.subject)} ${this.predicate(triple.predicate)} ${this.term(triple.object)} >>`;
   }
 
-  private predicate(p: Term.NamedNode): string {
-    return p.value === RDF_TYPE ? 'a' : this.iri(p.value);
+  private predicate(namedNode: Term.NamedNode): string {
+    return namedNode.value === RDF_TYPE ? 'a' : this.iri(namedNode.value);
   }
 
   /** Renders a term without any abbreviation that depends on context. */
-  term(t: Term.Term): string {
+  term(term: Term.Term): string {
     // Plain guards rather than a `Match`: this runs for every term written
-    if (Term.isNamedNode(t)) return this.iri(t.value);
-    if (Term.isBlankNode(t)) return `_:${this.label(t.value)}`;
-    if (Term.isLiteral(t)) return this.literal(t);
-    if (Term.isTriple(t)) {
-      return `<<( ${this.term(t.subject)} ${this.predicate(t.predicate)} ${this.term(t.object)} )>>`;
+    if (Term.isNamedNode(term)) return this.iri(term.value);
+    if (Term.isBlankNode(term)) return `_:${this.label(term.value)}`;
+    if (Term.isLiteral(term)) return this.literal(term);
+    if (Term.isTriple(term)) {
+      return `<<( ${this.term(term.subject)} ${this.predicate(term.predicate)} ${this.term(term.object)} )>>`;
     }
-    throw new SerializeFailure(`Cannot serialise ${t._tag}`);
+    throw new SerializeFailure(`Cannot serialise ${term._tag}`);
   }
 
   /** Output labels are assigned in order of first appearance. */
@@ -748,27 +764,27 @@ export class Writer {
     return label;
   }
 
-  private literal(l: Term.Literal): string {
-    const dt = l.datatype.value;
-    if (l.language === '') {
+  private literal(literal: Term.Literal): string {
+    const dt = literal.datatype.value;
+    if (literal.language === '') {
       if (
-        (dt === XSD_INTEGER && INTEGER.test(l.value)) ||
-        (dt === XSD_DECIMAL && DECIMAL.test(l.value)) ||
-        (dt === XSD_DOUBLE && DOUBLE.test(l.value)) ||
-        (dt === XSD_BOOLEAN && (l.value === 'true' || l.value === 'false'))
+        (dt === XSD_INTEGER && INTEGER.test(literal.value)) ||
+        (dt === XSD_DECIMAL && DECIMAL.test(literal.value)) ||
+        (dt === XSD_DOUBLE && DOUBLE.test(literal.value)) ||
+        (dt === XSD_BOOLEAN && (literal.value === 'true' || literal.value === 'false'))
       ) {
-        return l.value;
+        return literal.value;
       }
     }
-    const lexical = quoteString(l.value);
-    if (!Lexical.isWritableLanguage(l)) {
-      throw new SerializeFailure(`Invalid language tag or direction in ${l.key}`);
+    const lexical = quoteString(literal.value);
+    if (!Lexical.isWritableLanguage(literal)) {
+      throw new SerializeFailure(`Invalid language tag or direction in ${literal.key}`);
     }
-    if (l.language !== '') {
-      const language = l.language.toLowerCase();
-      return Option.isNone(l.direction)
+    if (literal.language !== '') {
+      const language = literal.language.toLowerCase();
+      return Option.isNone(literal.direction)
         ? `${lexical}@${language}`
-        : `${lexical}@${language}--${l.direction.value}`;
+        : `${lexical}@${language}--${literal.direction.value}`;
     }
     if (dt === Term.XSD_STRING) return lexical;
     return `${lexical}^^${this.iri(dt)}`;
@@ -778,7 +794,9 @@ export class Writer {
     if (!Lexical.isWritableIri(iri)) throw new SerializeFailure(`Invalid or relative IRI <${iri}>`);
     // The longest namespace whose local part can be written as a prefixed name
     const best = this.byLength.find(
-      (c) => iri.startsWith(c.ns) && Option.isSome(encodeLocalName(iri.slice(c.ns.length))),
+      (prefixCandidate) =>
+        iri.startsWith(prefixCandidate.ns) &&
+        Option.isSome(encodeLocalName(iri.slice(prefixCandidate.ns.length))),
     );
     if (best !== undefined) {
       this.usedPrefixes[best.index] = true;
@@ -802,21 +820,23 @@ const tagRank: Record.ReadonlyRecord<string, number> = {
 };
 
 /** The value of a numeric literal, or `NaN`. */
-const numericValue = (l: Term.Literal): number => {
-  const dt = l.datatype.value;
-  return dt === XSD_INTEGER || dt === XSD_DECIMAL || dt === XSD_DOUBLE ? Number(l.value) : NaN;
+const numericValue = (literal: Term.Literal): number => {
+  const dt = literal.datatype.value;
+  return dt === XSD_INTEGER || dt === XSD_DECIMAL || dt === XSD_DOUBLE
+    ? Number(literal.value)
+    : NaN;
 };
 
-const compareTerms: Order.Order<Term.Term> = (a, b) => {
-  const ra = tagRank[a._tag] ?? 5;
-  const rb = tagRank[b._tag] ?? 5;
+const compareTerms: Order.Order<Term.Term> = (left, right) => {
+  const ra = tagRank[left._tag] ?? 5;
+  const rb = tagRank[right._tag] ?? 5;
   if (ra !== rb) return ra < rb ? -1 : 1;
-  if (Term.isLiteral(a) && Term.isLiteral(b)) {
-    const na = numericValue(a);
-    const nb = numericValue(b);
+  if (Term.isLiteral(left) && Term.isLiteral(right)) {
+    const na = numericValue(left);
+    const nb = numericValue(right);
     if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return na < nb ? -1 : 1;
   }
-  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
 };
 
 /** Prefix declarations by prefix name. */
@@ -825,36 +845,39 @@ export const byPrefixName: Order.Order<readonly [string, string]> = Order.mapInp
   ([prefix]: readonly [string, string]) => prefix,
 );
 
-/** Counts the namespaces of the IRIs in `t` (and in its datatype and triple terms). */
+/** Counts the namespaces of the IRIs in `term` (and in its datatype and triple terms). */
 const countNamespaces = (
-  t: Term.Term,
+  term: Term.Term,
   counts: MutableHashMap.MutableHashMap<string, { count: number }>,
 ): void => {
   // Plain guards rather than a `Match`: this runs for every term of every quad
-  if (Term.isNamedNode(t)) {
-    const i = Math.max(t.value.lastIndexOf('#'), t.value.lastIndexOf('/'));
-    if (i <= 0) return;
-    const ns = t.value.slice(0, i + 1);
-    if (!Lexical.isAbsoluteIri(ns) || Option.isNone(encodeLocalName(t.value.slice(i + 1)))) {
+  if (Term.isNamedNode(term)) {
+    const largest = Math.max(term.value.lastIndexOf('#'), term.value.lastIndexOf('/'));
+    if (largest <= 0) return;
+    const ns = term.value.slice(0, largest + 1);
+    if (
+      !Lexical.isAbsoluteIri(ns) ||
+      Option.isNone(encodeLocalName(term.value.slice(largest + 1)))
+    ) {
       return;
     }
     const found = MutableHashMap.get(counts, ns);
     if (Option.isSome(found)) found.value.count += 1;
     else MutableHashMap.set(counts, ns, { count: 1 });
-  } else if (Term.isLiteral(t)) {
-    if (t.language === '' && t.datatype.value !== Term.XSD_STRING) {
-      countNamespaces(t.datatype, counts);
+  } else if (Term.isLiteral(term)) {
+    if (term.language === '' && term.datatype.value !== Term.XSD_STRING) {
+      countNamespaces(term.datatype, counts);
     }
-  } else if (Term.isTriple(t)) {
-    countNamespaces(t.subject, counts);
-    countNamespaces(t.predicate, counts);
-    countNamespaces(t.object, counts);
+  } else if (Term.isTriple(term)) {
+    countNamespaces(term.subject, counts);
+    countNamespaces(term.predicate, counts);
+    countNamespaces(term.object, counts);
   }
 };
 
 /** Well-known namespaces by IRI, with their usual prefixes. */
 const knownPrefixes = MutableHashMap.fromIterable(
-  Record.toEntries(commonPrefixes).map(([p, ns]): readonly [string, string] => [ns, p]),
+  Record.toEntries(commonPrefixes).map(([path, ns]): readonly [string, string] => [ns, path]),
 );
 
 /**
@@ -868,15 +891,15 @@ const detectPrefixes = (
   // Namespaces under the base IRI are better written as relative IRIs.
   const baseDir = Option.map(baseIri, (iri) => iri.slice(0, iri.lastIndexOf('/') + 1));
   const counts = MutableHashMap.empty<string, { count: number }>();
-  quads.forEach((q) => {
-    countNamespaces(q.subject, counts);
-    countNamespaces(q.predicate, counts);
-    countNamespaces(q.object, counts);
-    countNamespaces(q.graph, counts);
+  quads.forEach((quad) => {
+    countNamespaces(quad.subject, counts);
+    countNamespaces(quad.predicate, counts);
+    countNamespaces(quad.object, counts);
+    countNamespaces(quad.graph, counts);
   });
-  let n = 0;
-  return Arr.flatMap(
-    Arr.sort(
+  let total = 0;
+  return Array.flatMap(
+    Array.sort(
       counts,
       Order.mapInput(Order.String, ([ns]: readonly [string, { count: number }]) => ns),
     ),
@@ -886,7 +909,7 @@ const detectPrefixes = (
       if (Option.isSome(baseDir) && baseDir.value.includes('//') && ns.startsWith(baseDir.value)) {
         return [];
       }
-      return count >= 2 ? [[`ns${n++}`, ns]] : [];
+      return count >= 2 ? [[`ns${total++}`, ns]] : [];
     },
   );
 };
@@ -897,4 +920,4 @@ const detectPrefixes = (
  * @internal
  */
 export const prepare = (quads: Iterable<Term.Quad>): ReadonlyArray<Term.Quad> =>
-  Array.from(Isomorphism.relabel(Dataset.fromIterable(quads), 'b'));
+  globalThis.Array.from(Isomorphism.relabel(Dataset.fromIterable(quads), 'b'));

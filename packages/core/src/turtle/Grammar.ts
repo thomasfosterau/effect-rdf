@@ -111,7 +111,7 @@ export const plx: Parser.Parser<unknown> = Parser.alt(
  */
 export const pnLocal: Parser.Parser<string> = Parser.taken(
   Parser.seq(Parser.alt(Token.oneOf([pnCharsU, ':', digit]), plx), dottedRun([pnChars, ':'], plx)),
-).pipe(Parser.map((s) => (s.indexOf('\\') === -1 ? s : s.replace(/\\(.)/gu, '$1'))));
+).pipe(Parser.map((text) => (text.indexOf('\\') === -1 ? text : text.replace(/\\(.)/gu, '$1'))));
 
 /**
  * A prefixed name, unexpanded.
@@ -146,27 +146,29 @@ export const prefixedName: Parser.Parser<PrefixedName> = Parser.seq(
 // Literals
 // -----------------------------------------------------------------------------
 
-const shortString = (q: '"' | "'"): Parser.Parser<string> =>
+const shortString = (query: '"' | "'"): Parser.Parser<string> =>
   Parser.delimited(
-    Token.literal(q),
-    Parser.cut(Ascii.escaped(Token.takeTill(['\\', q, '\n\r'], { min: 1 }), '\\', stringEscape)),
-    Parser.cut(Token.literal(q)),
+    Token.literal(query),
+    Parser.cut(
+      Ascii.escaped(Token.takeTill(['\\', query, '\n\r'], { min: 1 }), '\\', stringEscape),
+    ),
+    Parser.cut(Token.literal(query)),
   );
 
-const longString = (q: '"' | "'"): Parser.Parser<string> =>
+const longString = (query: '"' | "'"): Parser.Parser<string> =>
   Parser.delimited(
-    Token.literal(q.repeat(3)),
+    Token.literal(query.repeat(3)),
     Parser.cut(
       Ascii.escaped(
         Parser.alt(
-          Token.takeTill(['\\', q], { min: 1 }),
-          Parser.terminated(Token.literal(q), Parser.not(Token.literal(q + q))),
+          Token.takeTill(['\\', query], { min: 1 }),
+          Parser.terminated(Token.literal(query), Parser.not(Token.literal(query + query))),
         ),
         '\\',
         stringEscape,
       ),
     ),
-    Parser.cut(Token.literal(q.repeat(3))),
+    Parser.cut(Token.literal(query.repeat(3))),
   );
 
 /**
@@ -269,9 +271,9 @@ export const integer: Parser.Parser<string> = Parser.taken(Parser.seq(sign, Asci
  * @category terminals
  */
 export const numericLiteral: Parser.Parser<readonly [string, NumericType]> = Parser.alt(
-  double.pipe(Parser.map((v) => [v, 'double'] as const)),
-  decimal.pipe(Parser.map((v) => [v, 'decimal'] as const)),
-  integer.pipe(Parser.map((v) => [v, 'integer'] as const)),
+  double.pipe(Parser.map((value) => [value, 'double'] as const)),
+  decimal.pipe(Parser.map((value) => [value, 'decimal'] as const)),
+  integer.pipe(Parser.map((value) => [value, 'integer'] as const)),
 );
 
 /**

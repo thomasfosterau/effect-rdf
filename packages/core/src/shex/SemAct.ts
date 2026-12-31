@@ -8,7 +8,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -80,7 +80,7 @@ export const make = (
     (code: Option.Option<string>, context: SemActContext) => boolean
   >,
 ): Handler => {
-  const prefixes = Arr.filter(
+  const prefixes = Array.filter(
     Record.toEntries(handlers),
     ([name]) => name.endsWith('/') || name.endsWith('#'),
   );
@@ -90,7 +90,7 @@ export const make = (
       return Option.some(exact(Option.fromUndefinedOr(action.code), context));
     }
     return Option.map(
-      Arr.findFirst(prefixes, ([name]) => action.name.startsWith(name)),
+      Array.findFirst(prefixes, ([name]) => action.name.startsWith(name)),
       ([, h]) => h(Option.fromUndefinedOr(action.code), context),
     );
   };
@@ -105,7 +105,7 @@ export const make = (
 export const combine =
   (...handlers: ReadonlyArray<Handler>): Handler =>
   (action, context) =>
-    Arr.findFirst(handlers, (h) => h(action, context));
+    Array.findFirst(handlers, (h) => h(action, context));
 
 /**
  * Supplies code for actions written without code (`%<name>%`), e.g. from an
@@ -118,7 +118,9 @@ export const withExternalCode =
   (handler: Handler, external: ReadonlyArray<ShExJ.SemAct>): Handler =>
   (action, context) => {
     if (action.code === undefined) {
-      const ext = external.find((e) => e.name === action.name && e.code !== undefined);
+      const ext = external.find(
+        (semAct) => semAct.name === action.name && semAct.code !== undefined,
+      );
       if (ext !== undefined) return handler(ext, context);
     }
     return handler(action, context);
@@ -145,18 +147,18 @@ export const layer = (handler: Handler): Layer.Layer<never> =>
  */
 export const testExtensionIri = 'http://shex.io/extensions/Test/';
 
-const termText = (t: Term.Term): string =>
-  Term.isLiteral(t)
-    ? t.language !== ''
-      ? `"${t.value}"@${t.language}`
-      : t.datatype.value === 'http://www.w3.org/2001/XMLSchema#string'
-        ? t.value
-        : `"${t.value}"^^${t.datatype.value}`
-    : Term.isResource(t)
-      ? t.value
-      : t.key;
+const termText = (term: Term.Term): string =>
+  Term.isLiteral(term)
+    ? term.language !== ''
+      ? `"${term.value}"@${term.language}`
+      : term.datatype.value === 'http://www.w3.org/2001/XMLSchema#string'
+        ? term.value
+        : `"${term.value}"^^${term.datatype.value}`
+    : Term.isResource(term)
+      ? term.value
+      : term.key;
 
-const unescapeBackslashes = (s: string) => s.replace(/\\(.)/gs, '$1');
+const unescapeBackslashes = (text: string) => text.replace(/\\(.)/gs, '$1');
 
 /**
  * The ShEx Test extension: `print(s|p|o|n|"text")` records a line and
@@ -174,21 +176,21 @@ export const testExtension = (
   return (action, context) => {
     if (!action.name.startsWith(testExtensionIri)) return Option.none();
     if (action.code === undefined) return Option.some(true);
-    const m = re.exec(action.code);
-    if (m === null) return Option.some(true);
-    const [, fn, v, dq, sq] = m;
+    const match = re.exec(action.code);
+    if (match === null) return Option.some(true);
+    const [, fn, value, dq, sq] = match;
     let line: string;
-    if (v !== undefined) {
-      const t = context.triple;
+    if (value !== undefined) {
+      const triple = context.triple;
       const orNode = (pick: Option.Option<Term.Term>): Option.Option<Term.Term> =>
         Option.orElse(pick, () => context.node);
       line = Option.match(
-        v === 's'
-          ? orNode(Option.fromUndefinedOr(t?.subject))
-          : v === 'p'
-            ? Option.fromUndefinedOr(t?.predicate)
-            : v === 'o'
-              ? orNode(Option.fromUndefinedOr(t?.object))
+        value === 's'
+          ? orNode(Option.fromUndefinedOr(triple?.subject))
+          : value === 'p'
+            ? Option.fromUndefinedOr(triple?.predicate)
+            : value === 'o'
+              ? orNode(Option.fromUndefinedOr(triple?.object))
               : context.node,
         { onNone: () => '', onSome: termText },
       );

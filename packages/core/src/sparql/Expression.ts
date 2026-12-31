@@ -9,7 +9,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as DateTime from 'effect/DateTime';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
@@ -81,20 +81,20 @@ export const makeContext = (options?: {
  * A term with its variables replaced by their bindings. Plain branches rather
  * than `Match`: it runs for every variable of every evaluated expression.
  */
-const substitute = (t: Term.Term, solution: Bindings): Term.GroundTerm => {
-  if (Term.isVariable(t))
-    return solution.map.get(t.value) ?? V.fail(`Unbound variable ?${t.value}`);
-  if (Term.isTriple(t)) {
+const substitute = (term: Term.Term, solution: Bindings): Term.GroundTerm => {
+  if (Term.isVariable(term))
+    return solution.map.get(term.value) ?? V.fail(`Unbound variable ?${term.value}`);
+  if (Term.isTriple(term)) {
     // Substitution keeps each position's kind for the ground terms a pattern can be bound to;
     // like the triple patterns it comes from, the result is not checked again.
     return Term.triple<any, any, any>(
-      substitute(t.subject, solution),
-      substitute(t.predicate, solution),
-      substitute(t.object, solution),
+      substitute(term.subject, solution),
+      substitute(term.predicate, solution),
+      substitute(term.object, solution),
     );
   }
-  if (Term.isDefaultGraph(t)) return V.fail('Invalid term');
-  return t;
+  if (Term.isDefaultGraph(term)) return V.fail('Invalid term');
+  return term;
 };
 
 /**
@@ -104,19 +104,21 @@ const substitute = (t: Term.Term, solution: Bindings): Term.GroundTerm => {
  * @internal
  */
 export const evaluateUnsafe = (
-  e: Algebra.Expression,
+  expression: Algebra.Expression,
   solution: Bindings,
   ctx: Context,
 ): Term.GroundTerm => {
-  if (Predicate.isTagged(e, 'Operation')) return operation(e, solution, ctx);
-  if (Term.isVariable(e) || Term.isTriple(e)) return substitute(e, solution);
-  if (Predicate.isTagged(e, 'FunctionCall')) return functionCall(e, solution, ctx);
-  if (Predicate.isTagged(e, 'Exists')) {
+  if (Predicate.isTagged(expression, 'Operation')) return operation(expression, solution, ctx);
+  if (Term.isVariable(expression) || Term.isTriple(expression))
+    return substitute(expression, solution);
+  if (Predicate.isTagged(expression, 'FunctionCall'))
+    return functionCall(expression, solution, ctx);
+  if (Predicate.isTagged(expression, 'Exists')) {
     if (ctx.exists === undefined) return V.fail('EXISTS is not supported here');
-    const r = ctx.exists(e, solution);
-    return V.bool(e.negated ? !r : r);
+    const existsFlag = ctx.exists(expression, solution);
+    return V.bool(expression.negated ? !existsFlag : existsFlag);
   }
-  return e;
+  return expression;
 };
 
 const functionCall = (
@@ -125,12 +127,12 @@ const functionCall = (
   ctx: Context,
 ): Term.GroundTerm => {
   const iri = call.function.value;
-  const args = call.args.map((a) => evaluateUnsafe(a, solution, ctx));
-  const f = ctx.functions.get(iri);
-  if (f !== undefined) return f(args, ctx);
+  const args = call.args.map((arg) => evaluateUnsafe(arg, solution, ctx));
+  const extensionFunction = ctx.functions.get(iri);
+  if (extensionFunction !== undefined) return extensionFunction(args, ctx);
   if (Functions.isCast(iri)) {
     const [arg, ...rest] = args;
-    if (arg === undefined || Arr.isReadonlyArrayNonEmpty(rest)) {
+    if (arg === undefined || Array.isReadonlyArrayNonEmpty(rest)) {
       return V.fail('Casts take one argument');
     }
     return Functions.cast(iri, arg);
@@ -138,67 +140,93 @@ const functionCall = (
   return V.fail(`Unknown function <${iri}>`);
 };
 
-const ebvOf = (e: Algebra.Expression, solution: Bindings, ctx: Context): boolean =>
-  V.ebv(evaluateUnsafe(e, solution, ctx));
+const ebvOf = (expression: Algebra.Expression, solution: Bindings, ctx: Context): boolean =>
+  V.ebv(evaluateUnsafe(expression, solution, ctx));
 
 const toError = (failure: V.EvalFailure): Functions.ExpressionError =>
   new Functions.ExpressionError({ message: failure.message });
 
-const attempt = <A>(f: () => A): A | V.EvalFailure => Result.merge(V.catchEvalFailure(f));
+const attempt = <A>(transform: () => A): A | V.EvalFailure =>
+  Result.merge(V.catchEvalFailure(transform));
 
 /** Argument `i` of an operation (the parser checked each operator's arity). */
-const argAt = (e: Algebra.OperationExpression, i: number): Algebra.Expression =>
-  e.args[i] ?? V.fail(`${e.operator} is missing argument ${i + 1}`);
+const argAt = (
+  operationExpression: Algebra.OperationExpression,
+  index: number,
+): Algebra.Expression =>
+  operationExpression.args[index] ??
+  V.fail(`${operationExpression.operator} is missing argument ${index + 1}`);
 
 /** Evaluates argument `i` of an operation. */
-const argOf = (e: Algebra.OperationExpression, i: number, solution: Bindings, ctx: Context) =>
-  evaluateUnsafe(argAt(e, i), solution, ctx);
+const argOf = (
+  operationExpression: Algebra.OperationExpression,
+  index: number,
+  solution: Bindings,
+  ctx: Context,
+) => evaluateUnsafe(argAt(operationExpression, index), solution, ctx);
 
-const or = (e: Algebra.OperationExpression, solution: Bindings, ctx: Context): Term.GroundTerm => {
-  const a = attempt(() => ebvOf(argAt(e, 0), solution, ctx));
-  if (a === true) return V.TRUE;
-  const b = ebvOf(argAt(e, 1), solution, ctx);
-  if (b) return V.TRUE;
-  if (a instanceof V.EvalFailure) throw a;
+const or = (
+  operationExpression: Algebra.OperationExpression,
+  solution: Bindings,
+  ctx: Context,
+): Term.GroundTerm => {
+  const attemptResult = attempt(() => ebvOf(argAt(operationExpression, 0), solution, ctx));
+  if (attemptResult === true) return V.TRUE;
+  const ebvOfFlag = ebvOf(argAt(operationExpression, 1), solution, ctx);
+  if (ebvOfFlag) return V.TRUE;
+  if (attemptResult instanceof V.EvalFailure) throw attemptResult;
   return V.FALSE;
 };
 
-const and = (e: Algebra.OperationExpression, solution: Bindings, ctx: Context): Term.GroundTerm => {
-  const a = attempt(() => ebvOf(argAt(e, 0), solution, ctx));
-  if (a === false) return V.FALSE;
-  const b = ebvOf(argAt(e, 1), solution, ctx);
-  if (!b) return V.FALSE;
-  if (a instanceof V.EvalFailure) throw a;
+const and = (
+  operationExpression: Algebra.OperationExpression,
+  solution: Bindings,
+  ctx: Context,
+): Term.GroundTerm => {
+  const attemptResult = attempt(() => ebvOf(argAt(operationExpression, 0), solution, ctx));
+  if (attemptResult === false) return V.FALSE;
+  const ebvOfFlag = ebvOf(argAt(operationExpression, 1), solution, ctx);
+  if (!ebvOfFlag) return V.FALSE;
+  if (attemptResult instanceof V.EvalFailure) throw attemptResult;
   return V.TRUE;
 };
 
 const order = (
   op: '<' | '>' | '<=' | '>=',
-  e: Algebra.OperationExpression,
+  operationExpression: Algebra.OperationExpression,
   solution: Bindings,
   ctx: Context,
 ): Term.GroundTerm => {
-  const a = argOf(e, 0, solution, ctx);
-  const b = argOf(e, 1, solution, ctx);
-  if (!Term.isLiteral(a) || !Term.isLiteral(b)) return V.fail('Cannot order non-literals');
-  const c = V.compareLiterals(a, b);
-  if (Number.isNaN(c)) return V.FALSE;
-  return V.bool(op === '<' ? c < 0 : op === '>' ? c > 0 : op === '<=' ? c <= 0 : c >= 0);
+  const firstGroundTerm = argOf(operationExpression, 0, solution, ctx);
+  const secondGroundTerm = argOf(operationExpression, 1, solution, ctx);
+  if (!Term.isLiteral(firstGroundTerm) || !Term.isLiteral(secondGroundTerm))
+    return V.fail('Cannot order non-literals');
+  const compareLiteralsValue = V.compareLiterals(firstGroundTerm, secondGroundTerm);
+  if (Number.isNaN(compareLiteralsValue)) return V.FALSE;
+  return V.bool(
+    op === '<'
+      ? compareLiteralsValue < 0
+      : op === '>'
+        ? compareLiteralsValue > 0
+        : op === '<='
+          ? compareLiteralsValue <= 0
+          : compareLiteralsValue >= 0,
+  );
 };
 
 const isIn = (
-  e: Algebra.OperationExpression,
+  operationExpression: Algebra.OperationExpression,
   solution: Bindings,
   ctx: Context,
   negated: boolean,
 ): Term.GroundTerm => {
-  const value = argOf(e, 0, solution, ctx);
+  const value = argOf(operationExpression, 0, solution, ctx);
   let failure = Option.none<V.EvalFailure>();
-  const found = e.args.some((x, i) => {
-    if (i === 0) return false;
-    const r = attempt(() => V.equals(value, evaluateUnsafe(x, solution, ctx)));
-    if (r instanceof V.EvalFailure) failure = Option.some(r);
-    return r === true;
+  const found = operationExpression.args.some((arg, index) => {
+    if (index === 0) return false;
+    const attemptResult = attempt(() => V.equals(value, evaluateUnsafe(arg, solution, ctx)));
+    if (attemptResult instanceof V.EvalFailure) failure = Option.some(attemptResult);
+    return attemptResult === true;
   });
   if (found) return V.bool(!negated);
   if (Option.isSome(failure)) throw failure.value;
@@ -206,15 +234,15 @@ const isIn = (
 };
 
 const coalesce = (
-  e: Algebra.OperationExpression,
+  operationExpression: Algebra.OperationExpression,
   solution: Bindings,
   ctx: Context,
 ): Term.GroundTerm => {
   let value = Option.none<Term.GroundTerm>();
-  e.args.some((x) => {
-    const r = attempt(() => evaluateUnsafe(x, solution, ctx));
-    if (r instanceof V.EvalFailure) return false;
-    value = Option.some(r);
+  operationExpression.args.some((arg) => {
+    const attemptResult = attempt(() => evaluateUnsafe(arg, solution, ctx));
+    if (attemptResult instanceof V.EvalFailure) return false;
+    value = Option.some(attemptResult);
     return true;
   });
   return Option.isSome(value) ? value.value : V.fail('COALESCE: no argument could be evaluated');
@@ -222,14 +250,14 @@ const coalesce = (
 
 const builtIn = (
   op: Ast.BuiltInName,
-  e: Algebra.OperationExpression,
+  operationExpression: Algebra.OperationExpression,
   solution: Bindings,
   ctx: Context,
 ): Term.GroundTerm => {
-  const f = Functions.builtIns[op];
-  if (f === undefined) return V.fail(`Unsupported operator ${op}`);
-  const values = e.args.map((a) => evaluateUnsafe(a, solution, ctx));
-  return f(values, ctx, solution);
+  const builtInsEntry = Functions.builtIns[op];
+  if (builtInsEntry === undefined) return V.fail(`Unsupported operator ${op}`);
+  const values = operationExpression.args.map((arg) => evaluateUnsafe(arg, solution, ctx));
+  return builtInsEntry(values, ctx, solution);
 };
 
 /**
@@ -237,39 +265,56 @@ const builtIn = (
  * it runs once per operation per solution.
  */
 const operation = (
-  e: Algebra.OperationExpression,
+  operationExpression: Algebra.OperationExpression,
   solution: Bindings,
   ctx: Context,
 ): Term.GroundTerm => {
-  const op = e.operator;
-  if (op === '||') return or(e, solution, ctx);
-  if (op === '&&') return and(e, solution, ctx);
-  if (op === '=') return V.bool(V.equals(argOf(e, 0, solution, ctx), argOf(e, 1, solution, ctx)));
+  const op = operationExpression.operator;
+  if (op === '||') return or(operationExpression, solution, ctx);
+  if (op === '&&') return and(operationExpression, solution, ctx);
+  if (op === '=')
+    return V.bool(
+      V.equals(
+        argOf(operationExpression, 0, solution, ctx),
+        argOf(operationExpression, 1, solution, ctx),
+      ),
+    );
   if (op === '!=') {
-    return V.bool(!V.equals(argOf(e, 0, solution, ctx), argOf(e, 1, solution, ctx)));
+    return V.bool(
+      !V.equals(
+        argOf(operationExpression, 0, solution, ctx),
+        argOf(operationExpression, 1, solution, ctx),
+      ),
+    );
   }
-  if (op === '<' || op === '>' || op === '<=' || op === '>=') return order(op, e, solution, ctx);
-  if (op === '!') return V.bool(!ebvOf(argAt(e, 0), solution, ctx));
+  if (op === '<' || op === '>' || op === '<=' || op === '>=')
+    return order(op, operationExpression, solution, ctx);
+  if (op === '!') return V.bool(!ebvOf(argAt(operationExpression, 0), solution, ctx));
   if (op === '+' || op === '-' || op === '*' || op === '/') {
-    return V.arithmetic(op, argOf(e, 0, solution, ctx), argOf(e, 1, solution, ctx));
+    return V.arithmetic(
+      op,
+      argOf(operationExpression, 0, solution, ctx),
+      argOf(operationExpression, 1, solution, ctx),
+    );
   }
   if (op === 'UPLUS') {
-    const a = argOf(e, 0, solution, ctx);
-    return V.isNumeric(a) ? a : V.fail('Unary plus of a non-numeric');
+    const groundTerm = argOf(operationExpression, 0, solution, ctx);
+    return V.isNumeric(groundTerm) ? groundTerm : V.fail('Unary plus of a non-numeric');
   }
-  if (op === 'UMINUS') return V.negate(argOf(e, 0, solution, ctx));
-  if (op === 'IN' || op === 'NOT IN') return isIn(e, solution, ctx, op === 'NOT IN');
+  if (op === 'UMINUS') return V.negate(argOf(operationExpression, 0, solution, ctx));
+  if (op === 'IN' || op === 'NOT IN')
+    return isIn(operationExpression, solution, ctx, op === 'NOT IN');
   if (op === 'BOUND') {
-    const v = e.args[0];
-    return V.bool(Term.isVariable(v) && solution.map.has(v.value));
+    const arg = operationExpression.args[0];
+    return V.bool(Term.isVariable(arg) && solution.map.has(arg.value));
   }
   if (op === 'IF') {
-    return ebvOf(argAt(e, 0), solution, ctx)
-      ? argOf(e, 1, solution, ctx)
-      : argOf(e, 2, solution, ctx);
+    return ebvOf(argAt(operationExpression, 0), solution, ctx)
+      ? argOf(operationExpression, 1, solution, ctx)
+      : argOf(operationExpression, 2, solution, ctx);
   }
-  if (op === 'COALESCE') return coalesce(e, solution, ctx);
-  return builtIn(op, e, solution, ctx);
+  if (op === 'COALESCE') return coalesce(operationExpression, solution, ctx);
+  return builtIn(op, operationExpression, solution, ctx);
 };
 
 /**
@@ -339,11 +384,11 @@ export const effectiveBooleanValue = (
  * @category evaluation
  */
 export const equals = (
-  a: Term.GroundTerm,
-  b: Term.GroundTerm,
+  left: Term.GroundTerm,
+  right: Term.GroundTerm,
 ): Result.Result<boolean, Functions.ExpressionError> =>
   Result.mapError(
-    V.catchEvalFailure(() => V.equals(a, b)),
+    V.catchEvalFailure(() => V.equals(left, right)),
     toError,
   );
 
@@ -354,5 +399,7 @@ export const equals = (
  * @since 0.1.0
  * @category ordering
  */
-export const compare = (a: Term.GroundTerm | undefined, b: Term.GroundTerm | undefined): number =>
-  V.orderCompare(Option.fromUndefinedOr(a), Option.fromUndefinedOr(b));
+export const compare = (
+  left: Term.GroundTerm | undefined,
+  right: Term.GroundTerm | undefined,
+): number => V.orderCompare(Option.fromUndefinedOr(left), Option.fromUndefinedOr(right));

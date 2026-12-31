@@ -3,7 +3,7 @@
  * socket by `@effect/platform-node`'s HTTP server, and `NodeSparqlServer`.
  */
 import { describe, expect, it, layer } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
@@ -24,7 +24,7 @@ import * as SparqlServer from '@thomasfosterau/effect-rdf/sparql/SparqlServer';
 import * as Cli from '../src/Cli.ts';
 import * as NodeSparqlServer from '../src/NodeSparqlServer.ts';
 
-const ex = (s: string) => Term.namedNode(`http://example.org/${s}`);
+const ex = (text: string) => Term.namedNode(`http://example.org/${text}`);
 const data = Dataset.make(Term.quad(ex('alice'), ex('name'), Term.literal('Alice')));
 
 describe('CLI', () => {
@@ -135,7 +135,7 @@ const files = [
 const fileSystem = FileSystem.layerNoop({
   readFile: (file) =>
     Option.match(
-      Arr.findFirst(files, ([name]) => name === file),
+      Array.findFirst(files, ([name]) => name === file),
       {
         onNone: () =>
           Effect.fail(
@@ -156,15 +156,15 @@ layer(Layer.mergeAll(ServerFormats.layer, Path.layer, fileSystem))('CLI files', 
     Effect.gen(function* () {
       const loaded = yield* Cli.load(['/data/a.ttl', '/data/b.nt'], true);
       expect(loaded.size).toBe(2);
-      const graphs = Arr.map(Arr.fromIterable(loaded), (quad) => quad.graph.value);
-      expect(Arr.sort(graphs, Order.String)).toEqual(['file:///data/a.ttl', 'file:///data/b.nt']);
+      const graphs = Array.map(Array.fromIterable(loaded), (quad) => quad.graph.value);
+      expect(Array.sort(graphs, Order.String)).toEqual(['file:///data/a.ttl', 'file:///data/b.nt']);
       // Relative IRIs resolve against the file's URL.
-      expect(Arr.map(Arr.fromIterable(loaded), (quad) => quad.subject.key)).toContain(
+      expect(Array.map(Array.fromIterable(loaded), (quad) => quad.subject.key)).toContain(
         '<file:///data/s>',
       );
       const merged = yield* Cli.load(['/data/a.ttl'], false);
       expect(
-        Option.map(Arr.head(Arr.fromIterable(merged)), (quad) => quad.graph._tag),
+        Option.map(Array.head(Array.fromIterable(merged)), (quad) => quad.graph._tag),
       ).toStrictEqual(Option.some('DefaultGraph'));
       const unknown = yield* Effect.flip(Cli.load(['/data/c.unknown'], false));
       expect(unknown.message).toContain('Unknown RDF file extension');
@@ -184,17 +184,17 @@ layer(
   test.effect('serves over a real socket via the HttpRouter', () =>
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
-      const r = yield* client.execute(
+      const firstHttpClientResponse = yield* client.execute(
         HttpClientRequest.get(`/sparql/?query=${encodeURIComponent('ASK { ?s ?p "Alice" }')}`),
       );
-      expect(r.status).toBe(200);
-      expect(yield* r.text).toContain('true');
-      const g = yield* client.execute(
+      expect(firstHttpClientResponse.status).toBe(200);
+      expect(yield* firstHttpClientResponse.text).toContain('true');
+      const secondHttpClientResponse = yield* client.execute(
         HttpClientRequest.get('/rdf-graph-store?default', {
           headers: { accept: 'application/n-triples' },
         }),
       );
-      expect(g.status).toBe(200);
+      expect(secondHttpClientResponse.status).toBe(200);
       const direct = yield* client.execute(HttpClientRequest.get('/rdf-graph-store/missing'));
       expect(direct.status).toBe(404);
     }),
@@ -218,11 +218,11 @@ layer(
   test.effect('serves an in-memory store on a node:http socket', () =>
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
-      const r = yield* client.execute(
+      const httpClientResponse = yield* client.execute(
         HttpClientRequest.get(`/sparql?query=${encodeURIComponent('ASK { ?s ?p "Alice" }')}`),
       );
-      expect(r.status).toBe(200);
-      expect(yield* r.text).toContain('true');
+      expect(httpClientResponse.status).toBe(200);
+      expect(yield* httpClientResponse.text).toContain('true');
       // The engine's `unionDefaultGraph` is advertised in the service description.
       const description = yield* client.execute(
         HttpClientRequest.get('/sparql', { headers: { accept: 'application/n-triples' } }),

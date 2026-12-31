@@ -15,6 +15,7 @@ const traced = <A, E, R>(self: Effect.Effect<A, E, R>) =>
       },
     });
     const value = yield* Effect.withTracer(self, tracer);
+
     return { value, spans };
   });
 

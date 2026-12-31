@@ -1,6 +1,6 @@
 import { assert, describe, expect, it, layer } from '@effect/vitest';
 import { Dataset, Isomorphism, Namespace, Term, Vocab } from '@thomasfosterau/effect-rdf';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import { identity } from 'effect/Function';
@@ -25,25 +25,29 @@ import {
 import { parseTurtle } from './utils/turtle.ts';
 import { Turtle } from '@thomasfosterau/effect-rdf/turtle';
 
-const sorted = (xs: Iterable<string>) => Arr.sort(xs, Order.String);
+const sorted = (xs: Iterable<string>) => Array.sort(xs, Order.String);
 
 const { sh } = Vocabulary;
 // The validation issues under the `Encoding` node `Schema.decodeTo` wraps them in, and the
 // annotations each carries.
 const issueList = (issue: SchemaIssue.Issue): ReadonlyArray<SchemaIssue.Issue> =>
   Match.value(issue).pipe(
-    Match.tag('Encoding', (e) => issueList(e.issue)),
-    Match.tag('Composite', (c) => c.issues),
-    Match.orElse((i) => [i]),
+    Match.tag('Encoding', (encoding) => issueList(encoding.issue)),
+    Match.tag('Composite', (composite) => composite.issues),
+    Match.orElse((item) => [item]),
   );
 const messageOf = (issue: SchemaIssue.Issue): Option.Option<string> =>
   Match.value(issue).pipe(
-    Match.tag('InvalidValue', (i) => Option.fromNullishOr(i.annotations?.message)),
+    Match.tag('InvalidValue', (invalidValue) =>
+      Option.fromNullishOr(invalidValue.annotations?.message),
+    ),
     Match.orElse(() => Option.none()),
   );
 const resultHas = (issue: SchemaIssue.Issue, key: string): boolean =>
   Match.value(issue).pipe(
-    Match.tag('InvalidValue', (i) => Predicate.hasProperty(i.annotations?.['result'], key)),
+    Match.tag('InvalidValue', (invalidValue) =>
+      Predicate.hasProperty(invalidValue.annotations?.['result'], key),
+    ),
     Match.orElse(() => false),
   );
 
@@ -51,11 +55,11 @@ const { rdf, xsd } = Vocab;
 const ex = Namespace.make('http://example.org/');
 
 /** The IRI of a term the test expects to be a named node. */
-const iri = (t: Term.Term): string =>
-  Term.isNamedNode(t) ? t.value : assert.fail(`expected an IRI, got ${t.key}`);
+const iri = (term: Term.Term): string =>
+  Term.isNamedNode(term) ? term.value : assert.fail(`expected an IRI, got ${term.key}`);
 
-const isPropertyShape = (s: Shapes.Shape): s is Shapes.PropertyShape =>
-  Predicate.isTagged(s, 'PropertyShape');
+const isPropertyShape = (shape: Shapes.Shape): shape is Shapes.PropertyShape =>
+  Predicate.isTagged(shape, 'PropertyShape');
 
 const prefixes = `
 @prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -64,7 +68,7 @@ const prefixes = `
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 `;
-const ttl = (s: string) => parseTurtle(prefixes + s);
+const ttl = (text: string) => parseTurtle(prefixes + text);
 
 const personShapes = ttl(`
 ex:PersonShape a sh:NodeShape ;
@@ -108,20 +112,28 @@ describe('Path', () => {
     ex:a ex:p ex:b . ex:b ex:p ex:c . ex:c ex:q ex:d . ex:x ex:p ex:a .
   `);
   it('evaluates complex paths', () => {
-    const keys = (p: Path.Path, focus: Term.GroundTerm = ex('a')) =>
-      sorted(Path.evaluate(data, focus, p).map((t) => t.key));
-    const p = Path.predicate(ex('p'));
-    expect(keys(p)).toEqual([ex('b').key]);
-    expect(keys(Path.inverse(p))).toEqual([ex('x').key]);
-    expect(keys(Path.sequence(p, p, Path.predicate(ex('q'))))).toEqual([ex('d').key]);
-    expect(keys(Path.zeroOrMore(p))).toEqual(sorted([ex('a').key, ex('b').key, ex('c').key]));
-    expect(keys(Path.oneOrMore(p))).toEqual(sorted([ex('b').key, ex('c').key]));
-    expect(keys(Path.zeroOrOne(p))).toEqual(sorted([ex('a').key, ex('b').key]));
-    expect(keys(Path.alternative(p, Path.inverse(p)))).toEqual(sorted([ex('b').key, ex('x').key]));
-    expect(keys(Path.inverse(Path.sequence(p, p)), ex('c'))).toEqual([ex('a').key]);
-    expect(Path.toSparql(Path.sequence(Path.inverse(p), Path.zeroOrMore(p)))).toBe(
-      '^<http://example.org/p>/<http://example.org/p>*',
+    const keys = (path: Path.Path, focus: Term.GroundTerm = ex('a')) =>
+      sorted(Path.evaluate(data, focus, path).map((groundTerm) => groundTerm.key));
+    const predicatePath = Path.predicate(ex('p'));
+    expect(keys(predicatePath)).toEqual([ex('b').key]);
+    expect(keys(Path.inverse(predicatePath))).toEqual([ex('x').key]);
+    expect(keys(Path.sequence(predicatePath, predicatePath, Path.predicate(ex('q'))))).toEqual([
+      ex('d').key,
+    ]);
+    expect(keys(Path.zeroOrMore(predicatePath))).toEqual(
+      sorted([ex('a').key, ex('b').key, ex('c').key]),
     );
+    expect(keys(Path.oneOrMore(predicatePath))).toEqual(sorted([ex('b').key, ex('c').key]));
+    expect(keys(Path.zeroOrOne(predicatePath))).toEqual(sorted([ex('a').key, ex('b').key]));
+    expect(keys(Path.alternative(predicatePath, Path.inverse(predicatePath)))).toEqual(
+      sorted([ex('b').key, ex('x').key]),
+    );
+    expect(keys(Path.inverse(Path.sequence(predicatePath, predicatePath)), ex('c'))).toEqual([
+      ex('a').key,
+    ]);
+    expect(
+      Path.toSparql(Path.sequence(Path.inverse(predicatePath), Path.zeroOrMore(predicatePath))),
+    ).toBe('^<http://example.org/p>/<http://example.org/p>*');
   });
 
   it('round-trips through RDF', () => {
@@ -135,9 +147,10 @@ describe('Path', () => {
   });
 
   it('rejects ill-formed paths', () => {
-    const g = ttl(`ex:s sh:path [ ex:unknown ex:p ] .`);
-    const node = Dataset.objectsOf(g, ex('s'), sh.path)[0] ?? assert.fail('expected an sh:path');
-    expect(Result.isFailure(Path.fromRdf(g, node))).toBe(true);
+    const dataset = ttl(`ex:s sh:path [ ex:unknown ex:p ] .`);
+    const node =
+      Dataset.objectsOf(dataset, ex('s'), sh.path)[0] ?? assert.fail('expected an sh:path');
+    expect(Result.isFailure(Path.fromRdf(dataset, node))).toBe(true);
   });
 });
 
@@ -152,14 +165,18 @@ describe('Shapes', () => {
       expect(person.targets).toEqual([
         { _tag: 'TargetClass', class: ex('Person'), implicit: false },
       ]);
-      expect(person.constraints.map((c) => c._tag)).toEqual(['Property', 'Property', 'Property']);
+      expect(person.constraints.map((constraint) => constraint._tag)).toEqual([
+        'Property',
+        'Property',
+        'Property',
+      ]);
       const props = shapes.shapes.filter(isPropertyShape);
       expect(props).toHaveLength(3);
       const age =
-        props.find((s) => Path.equals(s.path, Path.predicate(ex('age')))) ??
+        props.find((prop) => Path.equals(prop.path, Path.predicate(ex('age')))) ??
         assert.fail('expected the ex:age property shape');
       expect(age.severity.value).toBe(sh.Warning.value);
-      expect(age.constraints.map((c) => Shapes.componentOf(c).value)).toEqual([
+      expect(age.constraints.map((constraint) => Shapes.componentOf(constraint).value)).toEqual([
         sh.DatatypeConstraintComponent.value,
         sh.MinInclusiveConstraintComponent.value,
       ]);
@@ -216,8 +233,8 @@ describe('Validator', () => {
       expect(report.conforms).toBe(false);
       const summary = sorted(
         report.results.map(
-          (r) =>
-            `${iri(r.focusNode)} ${Option.getOrElse(sh.localName(iri(r.sourceConstraintComponent)), () => '?')} ${Option.getOrElse(sh.localName(r.severity), () => '?')}`,
+          (result) =>
+            `${iri(result.focusNode)} ${Option.getOrElse(sh.localName(iri(result.sourceConstraintComponent)), () => '?')} ${Option.getOrElse(sh.localName(result.severity), () => '?')}`,
         ),
       );
       expect(summary).toEqual([
@@ -227,9 +244,11 @@ describe('Validator', () => {
       ]);
       expect(ValidationReport.violations(report)).toHaveLength(2);
       const dave =
-        report.results.find((r) => r.focusNode.key === ex('dave').key) ??
+        report.results.find((result) => result.focusNode.key === ex('dave').key) ??
         assert.fail('expected a result for ex:dave');
-      expect(dave.messages.map((m) => m.value)).toEqual(['A person needs exactly one string name']);
+      expect(dave.messages.map((message) => message.value)).toEqual([
+        'A person needs exactly one string name',
+      ]);
       expect(Option.map(dave.resultPath, Path.toSparql)).toEqual(Option.some(ex('name').key));
       expect(ValidationReport.format(report)).toContain('MinCountConstraintComponent');
     }),
@@ -314,12 +333,12 @@ describe('Validator', () => {
           ex:same "AB" ; ex:other "q" .
       `);
       const report = yield* Validator.validate(data, shapes);
-      const names = report.results.map((r) =>
-        Option.getOrElse(sh.localName(iri(r.sourceConstraintComponent)), () =>
+      const names = report.results.map((result) =>
+        Option.getOrElse(sh.localName(iri(result.sourceConstraintComponent)), () =>
           assert.fail('expected a SHACL constraint component'),
         ),
       );
-      expect(Record.map(Arr.groupBy(names, identity), (group) => group.length)).toEqual({
+      expect(Record.map(Array.groupBy(names, identity), (group) => group.length)).toEqual({
         PatternConstraintComponent: 1, // "a1"
         MaxLengthConstraintComponent: 1, // "abcd"
         LanguageInConstraintComponent: 1, // "z"@fr
@@ -345,8 +364,8 @@ describe('Validator', () => {
       const report = yield* Validator.validate(data, shapes, { details: true });
       const tags = sorted(
         report.results.map(
-          (r) =>
-            `${iri(r.focusNode)} ${Option.getOrElse(sh.localName(iri(r.sourceConstraintComponent)), () => '?')}`,
+          (result) =>
+            `${iri(result.focusNode)} ${Option.getOrElse(sh.localName(iri(result.sourceConstraintComponent)), () => '?')}`,
         ),
       );
       expect(tags).toEqual([
@@ -354,7 +373,7 @@ describe('Validator', () => {
         'http://example.org/b NotConstraintComponent',
       ]);
       const closed =
-        report.results.find((r) => r.focusNode.key === ex('a').key) ??
+        report.results.find((result) => result.focusNode.key === ex('a').key) ??
         assert.fail('expected a result for ex:a');
       expect(Option.map(closed.resultPath, Path.toSparql)).toEqual(Option.some(ex('q').key));
     }),
@@ -451,7 +470,7 @@ describe('Validator', () => {
       const found = issueList(violations.issue);
       expect(found).toHaveLength(2);
       expect(found.every((issue) => resultHas(issue, 'focusNode'))).toBe(true);
-      expect(Arr.getSomes(Arr.map(found, (issue) => messageOf(issue)))).toEqual(
+      expect(Array.getSomes(Array.map(found, (issue) => messageOf(issue)))).toEqual(
         expect.arrayContaining([
           expect.stringContaining(
             '[Violation] MinCountConstraintComponent on <http://example.org/dave>',
@@ -519,7 +538,7 @@ describe('SHACL-SPARQL extension point', () => {
       const result = report.results[0] ?? assert.fail('expected a validation result');
       expect(result.sourceConstraintComponent.key).toBe(sh.SPARQLConstraintComponent.key);
       expect(Option.isSome(result.sourceConstraint)).toBe(true);
-      expect(Option.map(result.value, (v) => v.key)).toEqual(
+      expect(Option.map(result.value, (groundTerm) => groundTerm.key)).toEqual(
         Option.some(Term.literal('1', xsd.integer).key),
       );
     }).pipe(
@@ -546,7 +565,7 @@ describe('SHACL-SPARQL extension point', () => {
             sh:sparql [ sh:select "SELECT $this WHERE { }" ] .
         `),
       );
-      expect(report.results[0]?.messages.map((m) => m.value)).toEqual([
+      expect(report.results[0]?.messages.map((message) => message.value)).toEqual([
         'http://example.org/a is bad: 1 (too bad)',
       ]);
     }).pipe(
@@ -606,7 +625,9 @@ describe('Message templates', () => {
           ] .
       `);
       const report = yield* Validator.validate(ttl(`ex:a ex:name "A" ; ex:age "x" .`), shapes);
-      const texts = report.results.flatMap((r) => r.messages.map((m) => m.value));
+      const texts = report.results.flatMap((result) =>
+        result.messages.map((message) => message.value),
+      );
       expect(texts).toHaveLength(2);
       expect(texts).toContain(
         'http://example.org/a needs at least 2 values for http://example.org/name',

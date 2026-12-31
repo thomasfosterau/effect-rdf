@@ -64,9 +64,9 @@ export const serializeStream =
   ): Stream.Stream<string, Serialization.RdfSerializeError | E, R> =>
     Stream.suspend(() => {
       const writer = new StreamWriter(writerOptions(syntax, options));
-      const write = (f: () => string) =>
+      const write = (transform: () => string) =>
         Effect.try({
-          try: f,
+          try: transform,
           catch: (error) =>
             toSerializeError(syntax, Predicate.isError(error) ? error : String(error)),
         });
@@ -74,6 +74,6 @@ export const serializeStream =
         Stream.chunks,
         Stream.mapEffect((chunk) => write(() => writer.write(chunk))),
         Stream.concat(Stream.fromEffect(write(() => writer.end()))),
-        Stream.filter((s) => s !== ''),
+        Stream.filter((text) => text !== ''),
       );
     }).pipe(Serialization.withStreamSpan(syntax.trace, 'serializeStream'));

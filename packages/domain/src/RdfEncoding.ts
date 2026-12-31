@@ -6,12 +6,12 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
-import * as P from 'effect/Predicate';
-import * as R from 'effect/Record';
+import * as Predicate from 'effect/Predicate';
+import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as SchemaAST from 'effect/SchemaAST';
@@ -208,7 +208,7 @@ interface Field {
 }
 
 /** A type's exposed fields in their canonical JSON form (`Schema.toCodecJson`). */
-type Encoded = R.ReadonlyRecord<string, Schema.Json>;
+type Encoded = Record.ReadonlyRecord<string, Schema.Json>;
 
 /** How every instance of one type is written. */
 interface Plan {
@@ -223,14 +223,14 @@ interface Plan {
 }
 
 const isArrays = (ast: SchemaAST.AST): boolean =>
-  SchemaAST.isUnion(ast) ? Arr.some(ast.types, SchemaAST.isArrays) : SchemaAST.isArrays(ast);
+  SchemaAST.isUnion(ast) ? Array.some(ast.types, SchemaAST.isArrays) : SchemaAST.isArrays(ast);
 
 /** The names of the fields whose JSON form is an array, among those `json` encodes. */
 const arrayValued = (json: SchemaAST.AST): ReadonlyArray<string> => {
   const encoded = SchemaAST.toEncoded(json);
   return SchemaAST.isObjects(encoded)
-    ? Arr.filterMap(encoded.propertySignatures, (signature) =>
-        P.isString(signature.name) && isArrays(signature.type)
+    ? Array.filterMap(encoded.propertySignatures, (signature) =>
+        Predicate.isString(signature.name) && isArrays(signature.type)
           ? Result.succeed(signature.name)
           : Result.failVoid,
       )
@@ -241,8 +241,8 @@ const arrayValued = (json: SchemaAST.AST): ReadonlyArray<string> => {
 const stringValued = (json: SchemaAST.AST): ReadonlyArray<string> => {
   const encoded = SchemaAST.toEncoded(json);
   return SchemaAST.isObjects(encoded)
-    ? Arr.filterMap(encoded.propertySignatures, (signature) =>
-        P.isString(signature.name) && SchemaAST.isString(signature.type)
+    ? Array.filterMap(encoded.propertySignatures, (signature) =>
+        Predicate.isString(signature.name) && SchemaAST.isString(signature.type)
           ? Result.succeed(signature.name)
           : Result.failVoid,
       )
@@ -253,7 +253,7 @@ const propertyOf = (schema: Schema.Constraint): Option.Option<Term.NamedNode> =>
   Option.flatMap(
     Option.fromUndefinedOr(Schema.resolveAnnotations(schema)?.[Resource.PropertyKey]),
     (property) =>
-      P.hasProperty(property, 'predicate') && Term.isNamedNode(property.predicate)
+      Predicate.hasProperty(property, 'predicate') && Term.isNamedNode(property.predicate)
         ? Option.some(property.predicate)
         : Option.none(),
   );
@@ -262,7 +262,7 @@ const JsonValue = Schema.fromJsonString(Schema.Json);
 const decodeJson = Schema.decodeUnknownEffect(JsonValue);
 const encodeJson = Schema.encodeUnknownEffect(JsonValue);
 
-const integerTypes = Arr.map(
+const integerTypes = Array.map(
   [
     xsd.integer,
     xsd.int,
@@ -284,9 +284,9 @@ const numericTypes = [...integerTypes, xsd.decimal.value, xsd.double.value, xsd.
 
 /** One JSON value of a plain field as a literal: `rdf:JSON` for anything not a string, number or boolean. */
 const toLiteral = (value: Schema.Json): Effect.Effect<Term.Literal, Schema.SchemaError> => {
-  if (P.isString(value)) return Effect.succeed(Term.literal(value));
-  if (P.isBoolean(value)) return Effect.succeed(Term.literal(String(value), xsd.boolean));
-  if (P.isNumber(value)) {
+  if (Predicate.isString(value)) return Effect.succeed(Term.literal(value));
+  if (Predicate.isBoolean(value)) return Effect.succeed(Term.literal(String(value), xsd.boolean));
+  if (Predicate.isNumber(value)) {
     return Effect.succeed(
       Number.isSafeInteger(value)
         ? Term.literal(String(value), xsd.integer)
@@ -303,7 +303,7 @@ const fromObject = (term: Term.Object): Effect.Effect<Schema.Json, Schema.Schema
   const datatype = term.datatype.value;
   if (datatype === xsd.boolean.value)
     return Effect.succeed(term.value === 'true' || term.value === '1');
-  if (Arr.contains(numericTypes, datatype)) return Effect.succeed(Number(term.value));
+  if (Array.contains(numericTypes, datatype)) return Effect.succeed(Number(term.value));
   if (datatype === rdf.JSON.value) return decodeJson(term.value);
   return Effect.succeed(term.value);
 };
@@ -313,7 +313,7 @@ const failure = (at: Term.Term, message: string) =>
 
 const isReference = Schema.is(OpenStatement.Reference);
 
-const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Arr.isArray(value);
+const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value);
 
 const statementObject = ({ value }: OpenStatement.OpenStatement): Term.Object =>
   isReference(value)
@@ -367,18 +367,18 @@ const facetQuads = (
 ): Effect.Effect<ReadonlyArray<Term.Quad>, RdfEncodingError> =>
   Effect.map(
     Effect.forEach(
-      R.toEntries(localisation.facets),
+      Record.toEntries(localisation.facets),
       ([tag, facet]) =>
         Effect.forEach(
-          Arr.filter(found.fields, (field) => field.translatable),
+          Array.filter(found.fields, (field) => field.translatable),
           (field) =>
-            Option.match(R.get(facet.fields, field.name), {
+            Option.match(Record.get(facet.fields, field.name), {
               onNone: () => Effect.succeedNone,
               onSome: (value) =>
                 field.encodeValue(value).pipe(
                   Effect.mapError((error) => failure(node, error.message)),
                   Effect.flatMap((json) =>
-                    field.localised && P.isString(json)
+                    field.localised && Predicate.isString(json)
                       ? Effect.succeedSome(
                           Term.quad(node, field.predicate, Term.literal(json, tag)),
                         )
@@ -395,7 +395,7 @@ const facetQuads = (
         ),
       { concurrency: 1 },
     ),
-    (quads) => Arr.getSomes(Arr.flatten(quads)),
+    (quads) => Array.getSomes(Array.flatten(quads)),
   );
 
 /** One field of a subject as `fieldOf` reads it. */
@@ -476,10 +476,10 @@ export const make = <Types extends Type.Any>(
       encode: Schema.encodeEffect(json) as Plan['encode'],
       // SAFETY: as above.
       decode: Schema.decodeEffect(json) as Plan['decode'],
-      fields: Arr.map(R.toEntries(exposed), ([name, schema]) => {
+      fields: Array.map(Record.toEntries(exposed), ([name, schema]) => {
         const relationship = Option.isSome(Relationship.declarationOf(schema));
-        const isMany = Arr.contains(many, name);
-        const isTranslatable = Arr.contains(translatable, name);
+        const isMany = Array.contains(many, name);
+        const isTranslatable = Array.contains(translatable, name);
         const codec = Schema.toCodecJson(schema);
         return {
           name,
@@ -488,7 +488,7 @@ export const make = <Types extends Type.Any>(
           relationship,
           optional: SchemaAST.isOptional(schema.ast),
           translatable: isTranslatable,
-          localised: isTranslatable && !isMany && !relationship && Arr.contains(strings, name),
+          localised: isTranslatable && !isMany && !relationship && Array.contains(strings, name),
           // SAFETY: an entity's declared fields are data schemas that ask for no service.
           encodeValue: Schema.encodeUnknownEffect(codec) as Field['encodeValue'],
           // SAFETY: as above.
@@ -496,34 +496,38 @@ export const make = <Types extends Type.Any>(
         };
       }),
       classes: [
-        ...Arr.map(type.ancestors, className),
-        ...Arr.map(Correspondence.classesOf(type), (iri) => Term.namedNode(iri)),
+        ...Array.map(type.ancestors, className),
+        ...Array.map(Correspondence.classesOf(type), (iri) => Term.namedNode(iri)),
       ],
     };
   };
-  const planList = Arr.map(ontology.types, planOf);
-  const plans = R.fromEntries(Arr.map(planList, (found) => [found.type.name, found] as const));
-  const plan = (name: string): Option.Option<Plan> => R.get(plans, name);
+  const planList = Array.map(ontology.types, planOf);
+  const plans = Record.fromEntries(
+    Array.map(planList, (found) => [found.type.name, found] as const),
+  );
+  const plan = (name: string): Option.Option<Plan> => Record.get(plans, name);
 
   /** The plans whose instances `rdf:type` with a class may be: its own type's, and those equivalent to it. */
-  const recognised = Arr.flatMap(planList, (found) => [
+  const recognised = Array.flatMap(planList, (found) => [
     [classOf(found.type), found] as const,
-    ...Arr.filterMap(found.type.correspondences, (correspondence) =>
+    ...Array.filterMap(found.type.correspondences, (correspondence) =>
       correspondence.strength === 'equivalent'
         ? Result.succeed([Term.namedNode(correspondence.iri), found] as const)
         : Result.failVoid,
     ),
   ]);
-  const recognisedClasses = Arr.dedupeWith(
-    Arr.map(recognised, ([iri]) => iri),
-    (a: Term.NamedNode, b: Term.NamedNode) => a.equals(b),
+  const recognisedClasses = Array.dedupeWith(
+    Array.map(recognised, ([iri]) => iri),
+    (left: Term.NamedNode, right: Term.NamedNode) => left.equals(right),
   );
 
   const valueTerm = (
     field: Field,
     value: Schema.Json,
   ): Effect.Effect<Term.Object, Schema.SchemaError> =>
-    field.relationship && P.isString(value) ? Effect.succeed(subject(value)) : toLiteral(value);
+    field.relationship && Predicate.isString(value)
+      ? Effect.succeed(subject(value))
+      : toLiteral(value);
 
   const encode = (
     id: string,
@@ -541,7 +545,7 @@ export const make = <Types extends Type.Any>(
       const baseTerm = (field: Field, value: Schema.Json) =>
         Option.match(localisation, {
           onSome: ({ base }) =>
-            field.localised && P.isString(value)
+            field.localised && Predicate.isString(value)
               ? Effect.succeed(Term.literal(value, base))
               : valueTerm(field, value),
           onNone: () => valueTerm(field, value),
@@ -550,7 +554,7 @@ export const make = <Types extends Type.Any>(
         found.fields,
         (field) =>
           Effect.forEach(
-            Option.match(R.get(encoded, field.name), {
+            Option.match(Record.get(encoded, field.name), {
               onNone: (): ReadonlyArray<Schema.Json> => [],
               onSome: (value): ReadonlyArray<Schema.Json> =>
                 field.many && isJsonArray(value) ? value : [value],
@@ -567,11 +571,12 @@ export const make = <Types extends Type.Any>(
         onNone: () => Effect.succeed<ReadonlyArray<Term.Quad>>([]),
         onSome: (written) => facetQuads(node, found, written),
       });
+
       return [
-        ...Arr.map(found.classes, (type) => Term.quad(node, rdf.type, type)),
-        ...Arr.flatten(fieldQuads),
+        ...Array.map(found.classes, (type) => Term.quad(node, rdf.type, type)),
+        ...Array.flatten(fieldQuads),
         ...translationQuads,
-        ...Arr.map(instance.statements, (statement) =>
+        ...Array.map(instance.statements, (statement) =>
           Term.quad(node, Term.namedNode(statement.property), statementObject(statement)),
         ),
       ];
@@ -581,23 +586,23 @@ export const make = <Types extends Type.Any>(
   /** The most specific type of the ontology `node` has as `rdf:type`. */
   const instanceType = (dataset: Dataset.Dataset, node: Term.Subject) => {
     const types = Dataset.objectsOf(dataset, node, rdf.type, Term.defaultGraph);
-    const candidates = Arr.dedupeWith(
-      Arr.filterMap(recognised, ([iri, found]) =>
-        Arr.some(types, (type) => type.equals(iri)) ? Result.succeed(found) : Result.failVoid,
+    const candidates = Array.dedupeWith(
+      Array.filterMap(recognised, ([iri, found]) =>
+        Array.some(types, (type) => type.equals(iri)) ? Result.succeed(found) : Result.failVoid,
       ),
-      (a, b) => a === b,
+      (left, right) => left === right,
     );
-    const specific = Arr.filter(candidates, (candidate) =>
-      Arr.every(candidates, (other) => Arr.contains(candidate.type.ancestors, other.type.name)),
+    const specific = Array.filter(candidates, (candidate) =>
+      Array.every(candidates, (other) => Array.contains(candidate.type.ancestors, other.type.name)),
     );
-    return Arr.match(specific, {
+    return Array.match(specific, {
       onEmpty: () =>
         Effect.fail(
           failure(
             node,
-            Arr.isReadonlyArrayEmpty(candidates)
+            Array.isReadonlyArrayEmpty(candidates)
               ? 'it has no type of the ontology'
-              : `its types ${Arr.map(candidates, (c) => c.type.name).join(', ')} have no most specific one`,
+              : `its types ${Array.map(candidates, (candidate) => candidate.type.name).join(', ')} have no most specific one`,
           ),
         ),
       onNonEmpty: ([first]) => Effect.succeed(first),
@@ -626,12 +631,12 @@ export const make = <Types extends Type.Any>(
   /** One field's encoded value, if it has one, and the quads that hold it. */
   const fieldOf = (dataset: Dataset.Dataset, node: Term.Subject, field: Field) =>
     Effect.gen(function* () {
-      const objects = Arr.sort(
+      const objects = Array.sort(
         Dataset.objectsOf(dataset, node, field.predicate, Term.defaultGraph),
         Term.Order,
       );
-      const tagged = field.localised ? Arr.filterMap(objects, taggedValue) : [];
-      const held = Arr.getSomes(
+      const tagged = field.localised ? Array.filterMap(objects, taggedValue) : [];
+      const held = Array.getSomes(
         yield* Effect.forEach(
           objects,
           (object) =>
@@ -645,21 +650,22 @@ export const make = <Types extends Type.Any>(
       if (!field.many && held.length > 1) {
         return yield* failure(node, `${field.name} has ${held.length} values`);
       }
-      const values = Arr.map(held, ([, json]) => json);
+      const values = Array.map(held, ([, json]) => json);
       const value: Option.Option<Schema.Json> = field.many
-        ? Arr.isReadonlyArrayEmpty(values) && field.optional
+        ? Array.isReadonlyArrayEmpty(values) && field.optional
           ? Option.none()
           : Option.some(values)
-        : Arr.head(values);
-      if (Option.isNone(value) && !field.optional && Arr.isReadonlyArrayEmpty(tagged)) {
+        : Array.head(values);
+      if (Option.isNone(value) && !field.optional && Array.isReadonlyArrayEmpty(tagged)) {
         const [first] = objects;
         if (first !== undefined) return yield* unheld(field, node, first);
       }
+
       return {
         field,
         entry: Option.map(value, (present) => [field.name, present] as const),
-        quads: Arr.map(held, ([object]) => Term.quad(node, field.predicate, object)),
-        tagged: Arr.map(tagged, ([tag, object]) => ({
+        quads: Array.map(held, ([object]) => Term.quad(node, field.predicate, object)),
+        tagged: Array.map(tagged, ([tag, object]) => ({
           tag,
           value: object.value,
           quad: Term.quad(node, field.predicate, object),
@@ -674,43 +680,44 @@ export const make = <Types extends Type.Any>(
    */
   const localisationOf = (node: Term.Subject, read: ReadonlyArray<FieldRead>) =>
     Effect.gen(function* () {
-      const localised = Arr.filter(read, ({ field }) => field.localised);
-      const values = Arr.flatMap(localised, ({ field, tagged }) =>
-        Arr.map(tagged, (value) => ({ field, ...value })),
+      const localised = Array.filter(read, ({ field }) => field.localised);
+      const values = Array.flatMap(localised, ({ field, tagged }) =>
+        Array.map(tagged, (value) => ({ field, ...value })),
       );
-      const tags = Arr.sort(Arr.dedupe(Arr.map(values, ({ tag }) => tag)), Order.String);
+      const tags = Array.sort(Array.dedupe(Array.map(values, ({ tag }) => tag)), Order.String);
       if (
-        !Arr.isReadonlyArrayNonEmpty(tags) ||
-        Arr.some(localised, ({ quads }) => !Arr.isReadonlyArrayEmpty(quads))
+        !Array.isReadonlyArrayNonEmpty(tags) ||
+        Array.some(localised, ({ quads }) => !Array.isReadonlyArrayEmpty(quads))
       ) {
         return Option.none();
       }
-      const inLocale = (tag: Locale.Tag) => Arr.filter(values, (value) => value.tag === tag);
-      const twice = Arr.findFirst(
+      const inLocale = (tag: Locale.Tag) => Array.filter(values, (value) => value.tag === tag);
+      const twice = Array.findFirst(
         values,
-        (value, i) =>
-          values.findIndex((other) => other.tag === value.tag && other.field === value.field) !== i,
+        (value, index) =>
+          values.findIndex((other) => other.tag === value.tag && other.field === value.field) !==
+          index,
       );
       if (Option.isSome(twice)) {
         const { field, tag } = twice.value;
         return yield* failure(node, `${field.name} has more than one value in ${tag}`);
       }
       const complete = (tag: Locale.Tag) =>
-        Arr.every(
+        Array.every(
           localised,
           ({ field }) =>
-            field.optional || Arr.some(inLocale(tag), (value) => value.field === field),
+            field.optional || Array.some(inLocale(tag), (value) => value.field === field),
         );
       const preferred = Option.flatMap(Option.fromUndefinedOr(options.baseLocale), Locale.parse);
       const base = Option.getOrElse(
         Option.orElse(
-          Option.filter(preferred, (tag) => Arr.contains(tags, tag)),
-          () => Arr.findFirst(tags, complete),
+          Option.filter(preferred, (tag) => Array.contains(tags, tag)),
+          () => Array.findFirst(tags, complete),
         ),
-        () => Arr.headNonEmpty(tags),
+        () => Array.headNonEmpty(tags),
       );
       const facets = yield* Effect.forEach(
-        Arr.filter(tags, (tag) => tag !== base),
+        Array.filter(tags, (tag) => tag !== base),
         (tag) =>
           Effect.map(
             Effect.forEach(
@@ -721,23 +728,24 @@ export const make = <Types extends Type.Any>(
             ),
             (entries): readonly [Locale.Tag, Locale.Facet] => [
               tag,
-              { fields: R.fromEntries(entries), revision: 0, lineage: Option.none() },
+              { fields: Record.fromEntries(entries), revision: 0, lineage: Option.none() },
             ],
           ),
         { concurrency: 1 },
       ).pipe(Effect.mapError((error) => failure(node, error.message)));
+
       const localisation: Locale.Localisation = {
         base,
         revision: 0,
-        facets: R.fromEntries(facets),
+        facets: Record.fromEntries(facets),
       };
       return Option.some({
         localisation,
-        entries: Arr.map(inLocale(base), ({ field, value }): readonly [string, Schema.Json] => [
+        entries: Array.map(inLocale(base), ({ field, value }): readonly [string, Schema.Json] => [
           field.name,
           value,
         ]),
-        quads: Arr.map(values, ({ quad }) => quad),
+        quads: Array.map(values, ({ quad }) => quad),
       });
     });
 
@@ -754,34 +762,36 @@ export const make = <Types extends Type.Any>(
       const localised = yield* localisationOf(node, read);
       const fields = yield* found
         .decode(
-          R.fromEntries([
-            ...Arr.getSomes(Arr.map(read, (field) => field.entry)),
+          Record.fromEntries([
+            ...Array.getSomes(Array.map(read, (field) => field.entry)),
             ...Option.match(localised, { onNone: () => [], onSome: ({ entries }) => entries }),
           ]),
         )
         .pipe(Effect.mapError((error) => failure(node, error.message)));
+
       const fieldQuads = [
-        ...Arr.flatMap(read, (field) => field.quads),
+        ...Array.flatMap(read, (field) => field.quads),
         ...Option.match(localised, { onNone: () => [], onSome: ({ quads }) => quads }),
       ];
       const isWrittenClass = (quad: Term.Quad) =>
-        quad.predicate.equals(rdf.type) && Arr.some(found.classes, (c) => c.equals(quad.object));
-      const others = Arr.sort(
-        Arr.filter(
+        quad.predicate.equals(rdf.type) &&
+        Array.some(found.classes, (namedNode) => namedNode.equals(quad.object));
+      const others = Array.sort(
+        Array.filter(
           Dataset.match(dataset, { subject: node, graph: Term.defaultGraph }),
-          (quad) => !isWrittenClass(quad) && !Arr.some(fieldQuads, (held) => held.equals(quad)),
+          (quad) => !isWrittenClass(quad) && !Array.some(fieldQuads, (held) => held.equals(quad)),
         ),
         Term.QuadOrder,
       );
-      const statements = Arr.getSomes(
-        Arr.map(others, (quad) =>
+      const statements = Array.getSomes(
+        Array.map(others, (quad) =>
           Option.map(statementOf(quad), (statement) => [quad, statement] as const),
         ),
       );
       const instance: Exposed<Type.Any> = {
         type: found.type.name,
         fields,
-        statements: Arr.map(statements, ([, statement]) => statement),
+        statements: Array.map(statements, ([, statement]) => statement),
         ...Option.match(localised, {
           onNone: () => ({}),
           onSome: ({ localisation }) => ({ localisation }),
@@ -797,7 +807,7 @@ export const make = <Types extends Type.Any>(
             graph: Term.defaultGraph,
           }).filter(isWrittenClass),
           ...fieldQuads,
-          ...Arr.map(statements, ([quad]) => quad),
+          ...Array.map(statements, ([quad]) => quad),
         ],
       };
     });
@@ -810,12 +820,12 @@ export const make = <Types extends Type.Any>(
 
   /** Every subject of `dataset` typed with a class an instance type is recognised by, in term order. */
   const instancesIn = (dataset: Dataset.Dataset) =>
-    Arr.sort(
-      Arr.dedupeWith(
-        Arr.flatMap(recognisedClasses, (iri) =>
+    Array.sort(
+      Array.dedupeWith(
+        Array.flatMap(recognisedClasses, (iri) =>
           Dataset.subjectsOf(dataset, rdf.type, iri, Term.defaultGraph),
         ),
-        (a: Term.Subject, b: Term.Subject) => a.equals(b),
+        (left: Term.Subject, right: Term.Subject) => left.equals(right),
       ),
       Term.Order,
     );
@@ -829,10 +839,10 @@ export const make = <Types extends Type.Any>(
         concurrency: 1,
       }),
       (read) => ({
-        instances: Arr.map(read, ({ decoded }) => decoded),
+        instances: Array.map(read, ({ decoded }) => decoded),
         rest: Dataset.difference(
           dataset,
-          Dataset.fromIterable(Arr.flatMap(read, ({ held }) => held)),
+          Dataset.fromIterable(Array.flatMap(read, ({ held }) => held)),
         ),
       }),
     );
@@ -846,7 +856,7 @@ export const make = <Types extends Type.Any>(
     predicateOf: (type, field) =>
       Option.map(
         Option.flatMap(plan(type.name), (found) =>
-          Arr.findFirst(found.fields, (f) => f.name === field),
+          Array.findFirst(found.fields, (candidate) => candidate.name === field),
         ),
         (found) => found.predicate,
       ),

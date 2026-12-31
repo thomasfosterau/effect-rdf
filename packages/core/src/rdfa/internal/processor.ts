@@ -3,8 +3,8 @@
  * tree, with the HTML+RDFa 1.1 host language rules.
  */
 import * as Html from '@thomasfosterau/effect-xml/Html';
-import * as Arr from 'effect/Array';
-import * as R from 'effect/Record';
+import * as Array from 'effect/Array';
+import * as Record from 'effect/Record';
 import * as Option from 'effect/Option';
 import * as Iri from '../../Iri.ts';
 import * as Term from '../../Term.ts';
@@ -104,18 +104,20 @@ const tokens = (value: string): ReadonlyArray<string> =>
 const lookupIgnoringCase = (
   map: Readonly<Record<string, string>>,
   key: string,
-): Option.Option<string> => Option.orElse(R.get(map, key), () => R.get(map, key.toLowerCase()));
+): Option.Option<string> =>
+  Option.orElse(Record.get(map, key), () => Record.get(map, key.toLowerCase()));
 
 const RESOURCE_ATTRIBUTES = ['resource', 'href', 'src'] as const;
 
 /** `xmlns:prefix` declarations. */
 const xmlnsDeclarations = (element: Html.HtmlElement): Array<readonly [string, string]> => {
   const found: Array<readonly [string, string]> = [];
-  for (const a of element.attributes) {
-    const prefix = a.qualifiedName.startsWith('xmlns:')
-      ? a.qualifiedName.slice(6).toLowerCase()
+  for (const attribute of element.attributes) {
+    const prefix = attribute.qualifiedName.startsWith('xmlns:')
+      ? attribute.qualifiedName.slice(6).toLowerCase()
       : '';
-    if (prefix !== '' && prefix !== '_' && a.value !== '') found.push([prefix, a.value]);
+    if (prefix !== '' && prefix !== '_' && attribute.value !== '')
+      found.push([prefix, attribute.value]);
   }
   return found;
 };
@@ -124,13 +126,13 @@ const xmlnsDeclarations = (element: Html.HtmlElement): Array<readonly [string, s
 const prefixDeclarations = (value: string): Array<readonly [string, string]> => {
   const found: Array<readonly [string, string]> = [];
   const parts = tokens(value);
-  for (let i = 0; i + 1 < parts.length; i += 1) {
-    const match = PREFIX_DECLARATION.exec(parts[i] ?? '');
-    const iri = parts[i + 1] ?? '';
+  for (let index = 0; index + 1 < parts.length; index += 1) {
+    const match = PREFIX_DECLARATION.exec(parts[index] ?? '');
+    const iri = parts[index + 1] ?? '';
     if (match === null || iri.endsWith(':')) continue;
     const prefix = (match[1] ?? '').toLowerCase();
     if (prefix !== '_') found.push([prefix, iri]);
-    i += 1;
+    index += 1;
   }
   return found;
 };
@@ -147,7 +149,7 @@ const linkAttribute = (
   hasProperty: boolean,
 ): Option.Option<string> => {
   const value = attributeOf(element, name);
-  return hasProperty ? Option.filter(Option.map(value, curiesOnly), (v) => v !== '') : value;
+  return hasProperty ? Option.filter(Option.map(value, curiesOnly), (text) => text !== '') : value;
 };
 
 /** One element being processed: its attributes as the steps read them. */
@@ -291,17 +293,17 @@ class Processor {
       ...xmlnsDeclarations(element),
       ...prefixDeclarations(Option.getOrElse(attributeOf(element, 'prefix'), () => '')),
     ];
-    if (Arr.isReadonlyArrayEmpty(found)) return inherited;
+    if (Array.isReadonlyArrayEmpty(found)) return inherited;
     for (const [prefix, iri] of found) {
       this.declared[prefix] = iri;
-      const previous = R.get(inherited, prefix);
+      const previous = Record.get(inherited, prefix);
       if (Option.isSome(previous) && previous.value !== iri)
         this.messages.push({
           kind: 'PrefixRedefinition',
           description: `Prefix ${prefix} redefined from <${previous.value}> to <${iri}>`,
         });
     }
-    return { ...inherited, ...R.fromEntries(found) };
+    return { ...inherited, ...Record.fromEntries(found) };
   }
 
   /** The first of `@resource`, `@href` and `@src` that names a resource. */
@@ -337,7 +339,10 @@ class Processor {
       ...context,
       vocabulary,
       prefixes: this.prefixesOf(element, context.prefixes),
-      language: Option.match(lang, { onNone: () => context.language, onSome: (l) => l.trim() }),
+      language: Option.match(lang, {
+        onNone: () => context.language,
+        onSome: (line) => line.trim(),
+      }),
     };
   }
 
@@ -360,11 +365,17 @@ class Processor {
       context,
       local,
       isRoot,
-      about: Option.flatMap(attributeOf(element, 'about'), (v) =>
-        this.safeCurieOrCurieOrIri(v, local),
+      about: Option.flatMap(attributeOf(element, 'about'), (value) =>
+        this.safeCurieOrCurieOrIri(value, local),
       ),
-      rels: Option.match(rel, { onNone: () => [], onSome: (v) => this.predicates(v, local) }),
-      revs: Option.match(rev, { onNone: () => [], onSome: (v) => this.predicates(v, local) }),
+      rels: Option.match(rel, {
+        onNone: () => [],
+        onSome: (value) => this.predicates(value, local),
+      }),
+      revs: Option.match(rev, {
+        onNone: () => [],
+        onSome: (value) => this.predicates(value, local),
+      }),
       hasRelOrRev: Option.isSome(rel) || Option.isSome(rev),
       hasTypeof: Option.isSome(attributeOf(element, 'typeof')),
       hasProperty,
@@ -540,7 +551,7 @@ class Processor {
     let incomplete: ReadonlyArray<Incomplete> = [];
     if (Option.isSome(parentObject)) {
       this.links(step, subject, parentObject.value, lists);
-    } else if (!Arr.isReadonlyArrayEmpty([...step.rels, ...step.revs])) {
+    } else if (!Array.isReadonlyArrayEmpty([...step.rels, ...step.revs])) {
       incomplete = this.incompleteLinks(step, lists);
       parentObject = Option.some(this.blank());
     }
@@ -601,14 +612,14 @@ class Processor {
   }
 
   emitList(subject: Resource, predicate: Term.NamedNode, items: ReadonlyArray<Value>): void {
-    if (Arr.isReadonlyArrayEmpty(items)) {
+    if (Array.isReadonlyArrayEmpty(items)) {
       this.emit(subject, predicate, RDF_NIL);
       return;
     }
     const nodes = items.map(() => this.blank());
-    nodes.forEach((node, i) => {
-      this.emit(node, RDF_FIRST, items[i] ?? RDF_NIL);
-      this.emit(node, RDF_REST, nodes[i + 1] ?? RDF_NIL);
+    nodes.forEach((node, index) => {
+      this.emit(node, RDF_FIRST, items[index] ?? RDF_NIL);
+      this.emit(node, RDF_REST, nodes[index + 1] ?? RDF_NIL);
     });
     this.emit(subject, predicate, nodes[0] ?? RDF_NIL);
   }
@@ -675,15 +686,15 @@ class Processor {
 }
 
 const attributeOf = (element: Html.HtmlElement, name: string): Option.Option<string> => {
-  const found = element.attributes.find((a) => a.qualifiedName === name);
+  const found = element.attributes.find((attribute) => attribute.qualifiedName === name);
   return found === undefined ? Option.none() : Option.some(found.value);
 };
 
-const sameResource = (a: Option.Option<Resource>, b: Option.Option<Resource>): boolean =>
-  Option.isSome(a) &&
-  Option.isSome(b) &&
-  Term.isNamedNode(a.value) === Term.isNamedNode(b.value) &&
-  a.value.value === b.value.value;
+const sameResource = (left: Option.Option<Resource>, right: Option.Option<Resource>): boolean =>
+  Option.isSome(left) &&
+  Option.isSome(right) &&
+  Term.isNamedNode(left.value) === Term.isNamedNode(right.value) &&
+  left.value.value === right.value.value;
 
 const listFor = (lists: ListMapping, predicate: Term.NamedNode): Array<Value> => {
   const known = lists.get(predicate.value);
@@ -695,7 +706,9 @@ const listFor = (lists: ListMapping, predicate: Term.NamedNode): Array<Value> =>
 
 /** The first `<base href>` in the document, resolved against the given base. */
 export const documentBase = (root: Html.HtmlElement, base: string): string => {
-  const found = root.descendants('base', 'html').find((e) => Option.isSome(e.attribute('href')));
+  const found = root
+    .descendants('base', 'html')
+    .find((descendant) => Option.isSome(descendant.attribute('href')));
   const href = found === undefined ? Option.none<string>() : found.attribute('href');
   const resolved = Option.isSome(href) ? Iri.resolve(href.value, base) : base;
   const hash = resolved.indexOf('#');
@@ -703,15 +716,17 @@ export const documentBase = (root: Html.HtmlElement, base: string): string => {
 };
 
 const key = (term: Value): string => `${term._tag}|${term.value}`;
-const tripleKey = (t: Statement): string =>
-  `${key(t.subject)} ${t.predicate.value} ${key(t.object)}${
-    Term.isLiteral(t.object) ? `@${t.object.language}^^${t.object.datatype.value}` : ''
+const tripleKey = (statement: Statement): string =>
+  `${key(statement.subject)} ${statement.predicate.value} ${key(statement.object)}${
+    Term.isLiteral(statement.object)
+      ? `@${statement.object.language}^^${statement.object.datatype.value}`
+      : ''
   }`;
 
-const isPatternType = (t: Statement): boolean =>
-  t.predicate.value === RDF_TYPE.value &&
-  Term.isNamedNode(t.object) &&
-  t.object.value === RDFA_PATTERN;
+const isPatternType = (statement: Statement): boolean =>
+  statement.predicate.value === RDF_TYPE.value &&
+  Term.isNamedNode(statement.object) &&
+  statement.object.value === RDFA_PATTERN;
 
 /** Copying state: the statements so far, their keys, and the patterns copied. */
 interface Copying {
@@ -726,11 +741,17 @@ const copyPattern = (state: Copying, copy: Statement): boolean => {
   const pattern = key(copy.object);
   state.copied.add(pattern);
   let changed = false;
-  for (const t of state.out.filter((s) => key(s.subject) === pattern && !isPatternType(s))) {
-    const added: Statement = { subject: copy.subject, predicate: t.predicate, object: t.object };
-    const k = tripleKey(added);
-    if (state.seen.has(k)) continue;
-    state.seen.add(k);
+  for (const statement of state.out.filter(
+    (value) => key(value.subject) === pattern && !isPatternType(value),
+  )) {
+    const added: Statement = {
+      subject: copy.subject,
+      predicate: statement.predicate,
+      object: statement.object,
+    };
+    const tripleKeyText = tripleKey(added);
+    if (state.seen.has(tripleKeyText)) continue;
+    state.seen.add(tripleKeyText);
     state.out.push(added);
     changed = true;
   }
@@ -741,7 +762,8 @@ const copyPattern = (state: Copying, copy: Statement): boolean => {
 const copyPass = (state: Copying): boolean => {
   let changed = false;
   const copies = state.out.filter(
-    (t) => t.predicate.value === RDFA_COPY && state.patterns.has(key(t.object)),
+    (statement) =>
+      statement.predicate.value === RDFA_COPY && state.patterns.has(key(statement.object)),
   );
   for (const copy of copies) changed = copyPattern(state, copy) || changed;
   return changed;
@@ -757,13 +779,13 @@ const copyProperties = (triples: ReadonlyArray<Statement>): ReadonlyArray<Statem
     out: [...triples],
     seen: new Set(triples.map(tripleKey)),
     copied: new Set(),
-    patterns: new Set(triples.filter(isPatternType).map((t) => key(t.subject))),
+    patterns: new Set(triples.filter(isPatternType).map((triple) => key(triple.subject))),
   };
   while (copyPass(state));
   return state.out.filter(
-    (t) =>
-      !state.copied.has(key(t.subject)) &&
-      !(t.predicate.value === RDFA_COPY && state.copied.has(key(t.object))),
+    (statement) =>
+      !state.copied.has(key(statement.subject)) &&
+      !(statement.predicate.value === RDFA_COPY && state.copied.has(key(statement.object))),
   );
 };
 /** Runs the processing sequence over a document's root element. */

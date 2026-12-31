@@ -5,7 +5,7 @@ import { RdfJson } from '../../src/rdfjson/index.ts';
 
 // RDF/JSON describes one graph: every quad is moved into the default graph.
 const representable = (ds: Dataset.Dataset): Dataset.Dataset =>
-  Dataset.map(ds, (q) => Term.quad(q.subject, q.predicate, q.object));
+  Dataset.map(ds, (quad) => Term.quad(quad.subject, quad.predicate, quad.object));
 
 // Property: parsing what the serialiser writes gives back an isomorphic graph, over generated
 // datasets (core's `DatasetSchema` arbitrary). Triple terms and base directions need the RDF 1.2
@@ -19,6 +19,7 @@ describe('round trip (property)', () => {
         const input = representable(ds);
         const text = yield* RdfJson.serialize(input, { extensions: true });
         const back = yield* RdfJson.parse(text);
+
         return Isomorphism.isomorphic(back.dataset, input);
       }),
     { arbitrary: { runs: 50 } },

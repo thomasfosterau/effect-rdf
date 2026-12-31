@@ -13,7 +13,7 @@ import * as Parser from '@thomasfosterau/effect-parse/Parser';
 import * as Token from '@thomasfosterau/effect-parse/Token';
 import * as Iri from '../../Iri.ts';
 import * as PrefixMap from '../../PrefixMap.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
@@ -83,17 +83,17 @@ interface Partial {
 }
 
 /** A token, with every field present so that all tokens have the same shape. */
-const make = (t: Partial, start: number, end: number): Tok => ({
-  type: t.type,
-  text: t.text,
-  kind: t.type === 'KEYWORD' || t.type === 'PUNCT' ? t.text : t.type,
+const make = (partial: Partial, start: number, end: number): Tok => ({
+  type: partial.type,
+  text: partial.text,
+  kind: partial.type === 'KEYWORD' || partial.type === 'PUNCT' ? partial.text : partial.type,
   start,
   end,
-  iri: t.iri ?? '',
+  iri: partial.iri ?? '',
   error: Option.none(),
-  suffix: t.suffix ?? '',
-  min: t.min ?? 0,
-  max: t.max ?? 0,
+  suffix: partial.suffix ?? '',
+  min: partial.min ?? 0,
+  max: partial.max ?? 0,
 });
 
 const KEYWORDS = MutableHashSet.fromIterable([
@@ -206,7 +206,7 @@ const repeatRange = Parser.delimited(
       onSome: (upper) =>
         Option.match(upper, {
           onNone: () => -1,
-          onSome: (u) => (u === '*' ? -1 : parseInt(u, 10)),
+          onSome: (url) => (url === '*' ? -1 : parseInt(url, 10)),
         }),
     });
     return { type: 'REPEAT_RANGE', text: '', min: lo, max: hi };
@@ -214,9 +214,10 @@ const repeatRange = Parser.delimited(
 );
 
 const word = Token.takeWhile(TurtleGrammar.alpha, { min: 1 }).pipe(
-  Parser.filterMap((w): Option.Option<Partial> => {
-    if (w === 'a' || w === 'true' || w === 'false') return Option.some({ type: 'PUNCT', text: w });
-    const upper = w.toUpperCase();
+  Parser.filterMap((text): Option.Option<Partial> => {
+    if (text === 'a' || text === 'true' || text === 'false')
+      return Option.some({ type: 'PUNCT', text });
+    const upper = text.toUpperCase();
     return MutableHashSet.has(KEYWORDS, upper)
       ? Option.some({ type: 'KEYWORD', text: upper })
       : Option.none();
@@ -225,7 +226,7 @@ const word = Token.takeWhile(TurtleGrammar.alpha, { min: 1 }).pipe(
 
 /** One token, in the order of preference of the ShEx 2 lexer. */
 const punctuation = (...ps: ReadonlyArray<string>): Parser.Parser<Partial> =>
-  Parser.alt(...ps.map((p) => Token.literal(p))).pipe(
+  Parser.alt(...ps.map((path) => Token.literal(path))).pipe(
     Parser.map((text): Partial => ({ type: 'PUNCT', text })),
   );
 
@@ -233,7 +234,7 @@ const names = PrefixedNames.make();
 
 const prefixedOrWord = Parser.alt(names.search(pname('PNAME')), word);
 
-const numericOr = (p: string) => Parser.alt(numeric, punctuation(p));
+const numericOr = (path: string) => Parser.alt(numeric, punctuation(path));
 
 /**
  * One token. The first character selects the candidates, which are tried in
@@ -262,9 +263,9 @@ const token: Parser.Parser<Partial> = Parser.dispatch(
     '.': numericOr('.'),
     '+': numericOr('+'),
     '-': numericOr('-'),
-    ...Record.fromEntries(Arr.map('0123456789'.split(''), (d) => [d, numeric] as const)),
+    ...Record.fromEntries(Array.map('0123456789'.split(''), (part) => [part, numeric] as const)),
     ...Record.fromEntries(
-      Arr.map('=}&,()[]$!~;*?%'.split(''), (p) => [p, punctuation(p)] as const),
+      Array.map('=}&,()[]$!~;*?%'.split(''), (part) => [part, punctuation(part)] as const),
     ),
   },
   prefixedOrWord,
@@ -294,7 +295,7 @@ const lexer = Compiler.jit(
         skip,
         // A malformed token ends the token stream (see `tokenize`).
         Parser.withSpan(Parser.backtrack(token)).pipe(
-          Parser.map(([t, { start, end }]) => make(t, start, end)),
+          Parser.map(([partial, { start, end }]) => make(partial, start, end)),
         ),
       ),
     ),
@@ -304,12 +305,12 @@ const lexer = Compiler.jit(
 
 /** Why no token could be read at `offset` (the messages of the ShEx 2 lexer). */
 const describe = (input: string, offset: number): string => {
-  const c = input.charAt(offset);
-  if (c === '<') return 'invalid IRI reference';
-  if (c === '/') return 'invalid regular expression';
-  if (c === '"' || c === "'") return 'invalid string literal';
-  const w = /^[A-Za-z]+/.exec(input.slice(offset, offset + 64));
-  if (w !== null) return `unexpected word "${w[0]}"`;
+  const character = input.charAt(offset);
+  if (character === '<') return 'invalid IRI reference';
+  if (character === '/') return 'invalid regular expression';
+  if (character === '"' || character === "'") return 'invalid string literal';
+  const match = /^[A-Za-z]+/.exec(input.slice(offset, offset + 64));
+  if (match !== null) return `unexpected word "${match[0]}"`;
   return `invalid character ${quote(String.fromCodePoint(input.codePointAt(offset) ?? 0))}`;
 };
 
@@ -358,32 +359,32 @@ export const resolve = (
   let prefixes = initialPrefixes;
   const resolveRef = (iri: string) =>
     Option.isNone(base) || Iri.isAbsolute(iri) ? iri : Iri.resolve(iri, base.value);
-  const expand = (t: Tok): boolean => {
-    const ns = PrefixMap.get(prefixes, t.text);
+  const expand = (tok: Tok): boolean => {
+    const ns = PrefixMap.get(prefixes, tok.text);
     if (Option.isNone(ns)) {
-      t.error = Option.some(`unknown prefix "${t.text}:"`);
+      tok.error = Option.some(`unknown prefix "${tok.text}:"`);
       return false;
     }
-    t.iri = ns.value + t.iri;
+    tok.iri = ns.value + tok.iri;
     return true;
   };
-  const resolveIri: Step = (t) => {
-    t.iri = resolveRef(t.iri);
+  const resolveIri: Step = (tok) => {
+    tok.iri = resolveRef(tok.iri);
     return 0;
   };
-  const expandName: Step = (t) => {
-    expand(t);
+  const expandName: Step = (tok) => {
+    expand(tok);
     return 0;
   };
-  const directive: Step = (t, i) => {
-    const next = tokens[i + 1];
-    if (t.text === 'BASE' && next?.type === 'IRIREF') {
+  const directive: Step = (tok, index) => {
+    const next = tokens[index + 1];
+    if (tok.text === 'BASE' && next?.type === 'IRIREF') {
       next.iri = resolveRef(next.iri);
       base = Option.some(next.iri);
       return 1;
     }
-    if (t.text === 'PREFIX' && next?.type === 'PNAME' && next.iri === '') {
-      const value = tokens[i + 2];
+    if (tok.text === 'PREFIX' && next?.type === 'PNAME' && next.iri === '') {
+      const value = tokens[index + 2];
       if (value?.type === 'IRIREF') value.iri = resolveRef(value.iri);
       else if (value?.type !== 'PNAME' || !expand(value)) return 0;
       prefixes = PrefixMap.set(prefixes, next.text, value.iri);
@@ -402,8 +403,8 @@ export const resolve = (
   );
   const steps: { [K in TokenType]?: Step } = {};
   // The accumulator counts the tokens after a directive that its step consumed.
-  Arr.reduce(tokens, 0, (consumed, t, i) =>
-    consumed > 0 ? consumed - 1 : (steps[t.type] ??= stepOf(t.type))(t, i),
+  Array.reduce(tokens, 0, (consumed, tok, index) =>
+    consumed > 0 ? consumed - 1 : (steps[tok.type] ??= stepOf(tok.type))(tok, index),
   );
   return { baseIri: base, prefixes };
 };

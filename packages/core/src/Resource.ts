@@ -23,7 +23,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Equal from 'effect/Equal';
 import * as Option from 'effect/Option';
@@ -237,16 +237,16 @@ const resolveSuspend = (ast: SchemaAST.AST): SchemaAST.AST =>
 // `T | undefined` (what `Schema.optional` wraps a field in) without the `undefined`.
 const withoutUndefined = (ast: SchemaAST.AST): SchemaAST.AST => {
   if (!SchemaAST.isUnion(ast)) return ast;
-  const defined = Arr.filter(ast.types, (t) => !SchemaAST.isUndefined(t));
+  const defined = Array.filter(ast.types, (type) => !SchemaAST.isUndefined(type));
   return defined.length === 1 && defined.length < ast.types.length
-    ? Option.getOrElse(Arr.head(defined), () => ast)
+    ? Option.getOrElse(Array.head(defined), () => ast)
     : ast;
 };
 
 // An array of encoded values (`Schema.Array(codec)`), as opposed to a codec whose type is an array.
 const arrayItem = (ast: SchemaAST.AST): Option.Option<SchemaAST.AST> =>
-  SchemaAST.isArrays(ast) && ast.encoding === undefined && Arr.isReadonlyArrayEmpty(ast.elements)
-    ? Arr.head(ast.rest)
+  SchemaAST.isArrays(ast) && ast.encoding === undefined && Array.isReadonlyArrayEmpty(ast.elements)
+    ? Array.head(ast.rest)
     : Option.none();
 
 // A nested resource: a struct whose encoded side is itself a record of terms.
@@ -265,12 +265,12 @@ const fieldNamed = (name: Key, signature: SchemaAST.PropertySignature): Option.O
   const optional = SchemaAST.isOptional(declared);
   const inner = withoutUndefined(declared);
   const element = arrayItem(inner);
-  const annotated = Arr.getSomes([
+  const annotated = Array.getSomes([
     Option.fromUndefinedOr(propertyOf(declared)),
     Option.fromUndefinedOr(propertyOf(inner)),
-    Option.flatMap(element, (e) => Option.fromUndefinedOr(propertyOf(e))),
+    Option.flatMap(element, (ast) => Option.fromUndefinedOr(propertyOf(ast))),
   ]);
-  return Option.map(Arr.head(annotated), (found) =>
+  return Option.map(Array.head(annotated), (found) =>
     Option.match(element, {
       onNone: () => ({
         name,
@@ -335,15 +335,15 @@ const valuesOf = (
     inverse === true
       ? Dataset.subjectsOf(context.dataset, predicate, subject, context.options.graph)
       : Dataset.objectsOf(context.dataset, subject, predicate, context.options.graph);
-  const sorted = Arr.sort(terms, Term.Order);
+  const sorted = Array.sort(terms, Term.Order);
   const languages = field.property.languages ?? context.options.languages;
   if (languages === undefined) return sorted;
   if (field.cardinality === 'one') {
-    return Arr.fromOption(
-      Arr.findFirst(languages, (tag) => Arr.findFirst(sorted, hasLanguage(tag))),
+    return Array.fromOption(
+      Array.findFirst(languages, (tag) => Array.findFirst(sorted, hasLanguage(tag))),
     );
   }
-  return Arr.dedupe(Arr.flatMap(languages, (tag) => Arr.filter(sorted, hasLanguage(tag))));
+  return Array.dedupe(Array.flatMap(languages, (tag) => Array.filter(sorted, hasLanguage(tag))));
 };
 
 const describePredicate = (field: Field): string =>
@@ -438,14 +438,14 @@ const encodedField = (
 ): Effect.Effect<Option.Option<unknown>, SchemaIssue.Issue> => {
   const values = valuesOf(context, subject, field);
   if (field.cardinality === 'many') {
-    return Arr.isReadonlyArrayEmpty(values) && field.optional
+    return Array.isReadonlyArrayEmpty(values) && field.optional
       ? Effect.succeedNone
       : Effect.asSome(encodedValues(context, field, values, visits));
   }
-  return Arr.match(values, {
+  return Array.match(values, {
     onEmpty: () => (field.optional ? Effect.succeedNone : Effect.fail(missing(field))),
     onNonEmpty: ([first, ...rest]) => {
-      if (Arr.isArrayNonEmpty(rest)) return Effect.fail(tooMany(field, values));
+      if (Array.isArrayNonEmpty(rest)) return Effect.fail(tooMany(field, values));
       return field.cardinality === 'list'
         ? Effect.asSome(
             Effect.flatMap(listItems(context, field, first), (items) =>
@@ -464,7 +464,7 @@ const hasType = (
   subject: Term.Subject,
   type: Term.NamedNode,
 ): Effect.Effect<void, SchemaIssue.Issue> =>
-  Arr.isReadonlyArrayNonEmpty(
+  Array.isReadonlyArrayNonEmpty(
     Dataset.match(
       context.dataset,
       context.options.graph === undefined
@@ -493,7 +493,7 @@ const gather = (
 ): Effect.Effect<Record.ReadonlyRecord<Key, unknown>, SchemaIssue.Issue> =>
   Effect.gen(function* () {
     const struct = yield* expectStruct(ast);
-    if (Arr.some(visits, ([seen, at]) => seen === struct && Equal.equals(at, subject))) {
+    if (Array.some(visits, ([seen, at]) => seen === struct && Equal.equals(at, subject))) {
       return yield* Effect.fail(
         new SchemaIssue.InvalidValue(
           { message: `Cycle: ${subject.toString()} is already being decoded as this resource` },
@@ -526,7 +526,8 @@ const gather = (
         }),
       { concurrency: 1 },
     );
-    return Record.fromEntries(Arr.getSomes(entries));
+
+    return Record.fromEntries(Array.getSomes(entries));
   });
 
 const contextOf = (dataset: Dataset.Dataset, options: DecodeOptions): DecodeContext => ({
@@ -592,7 +593,7 @@ export const decodeAll =
         ),
       onSome: (type) =>
         Effect.forEach(
-          Arr.sort(Dataset.subjectsOf(dataset, rdf.type, type, options?.graph), Term.Order),
+          Array.sort(Dataset.subjectsOf(dataset, rdf.type, type, options?.graph), Term.Order),
           (subject) =>
             Effect.mapBoth(decodeIssue(schema, dataset, subject, options ?? {}), {
               onFailure: (issue) => toSchemaError(new SchemaIssue.Pointer([subject.key], issue)),
@@ -614,8 +615,8 @@ interface Emitted {
 // What a struct encodes to: one entry per field.
 type EncodedRecord = Record.ReadonlyRecord<Key, unknown>;
 
-const isEncodedRecord = (u: unknown): u is EncodedRecord =>
-  Predicate.isObject(u) && !Term.isTerm(u);
+const isEncodedRecord = (input: unknown): input is EncodedRecord =>
+  Predicate.isObject(input) && !Term.isTerm(input);
 
 const read = (record: EncodedRecord, key: Key): Option.Option<unknown> =>
   Option.filter(Record.get(record, key), Predicate.isNotUndefined);
@@ -653,13 +654,13 @@ const collection = (
   items: ReadonlyArray<Term.Object>,
   graph: Term.Graph,
 ): readonly [Term.Object, ReadonlyArray<Term.Quad>] => {
-  const nodes = Arr.map(items, () => Term.blankNode());
-  const rests: ReadonlyArray<Term.Object> = [...Arr.drop(nodes, 1), rdf.nil];
-  const quads = Arr.flatMap(Arr.zip(nodes, Arr.zip(items, rests)), ([node, [item, rest]]) => [
+  const nodes = Array.map(items, () => Term.blankNode());
+  const rests: ReadonlyArray<Term.Object> = [...Array.drop(nodes, 1), rdf.nil];
+  const quads = Array.flatMap(Array.zip(nodes, Array.zip(items, rests)), ([node, [item, rest]]) => [
     new Term.Quad(node, rdf.first, item, graph),
     new Term.Quad(node, rdf.rest, rest, graph),
   ]);
-  return [Option.getOrElse(Arr.head(nodes), (): Term.Object => rdf.nil), quads];
+  return [Option.getOrElse(Array.head(nodes), (): Term.Object => rdf.nil), quads];
 };
 
 // The term for one encoded value of a field, with the quads of a nested resource.
@@ -675,7 +676,7 @@ const emitField = (
   Effect.gen(function* () {
     const items: ReadonlyArray<unknown> = Option.match(read(record, field.name), {
       onNone: () => [],
-      onSome: (v) => (field.cardinality !== 'one' && Arr.isArray(v) ? v : [v]),
+      onSome: (value) => (field.cardinality !== 'one' && Array.isArray(value) ? value : [value]),
     });
     const nested = nestedStruct(field.item);
     const emitted = yield* Effect.forEach(
@@ -698,8 +699,8 @@ const emitField = (
       },
       { concurrency: 1 },
     );
-    const inner = Arr.flatMap(emitted, ([, quads]) => quads);
-    const terms = Arr.map(emitted, ([term]) => term);
+    const inner = Array.flatMap(emitted, ([, quads]) => quads);
+    const terms = Array.map(emitted, ([term]) => term);
     if (field.cardinality === 'list' && Option.isSome(read(record, field.name))) {
       const [head, links] = collection(terms, graph);
       const link = yield* statement(field, subject, head, graph);
@@ -708,6 +709,7 @@ const emitField = (
     const links = yield* Effect.forEach(terms, (term) => statement(field, subject, term, graph), {
       concurrency: 1,
     });
+
     return [...links, ...inner];
   });
 
@@ -729,12 +731,12 @@ const emit = (
       ),
       (): Term.Subject => Term.blankNode(),
     );
-    const typed = Arr.map(
-      Arr.fromOption(describedType(struct)),
+    const typed = Array.map(
+      Array.fromOption(describedType(struct)),
       (type) => new Term.Quad(subject, rdf.type, type, graph),
     );
-    const fields = Arr.filter(
-      Arr.getSomes(Arr.map(struct.propertySignatures, fieldOf)),
+    const fields = Array.filter(
+      Array.getSomes(Array.map(struct.propertySignatures, fieldOf)),
       (field) => !Option.contains(id, field.name),
     );
     const quads = yield* Effect.forEach(
@@ -742,7 +744,8 @@ const emit = (
       (field) => emitField(field, subject, record, graph),
       { concurrency: 1 },
     );
-    return { subject, quads: [...typed, ...Arr.flatten(quads)] };
+
+    return { subject, quads: [...typed, ...Array.flatten(quads)] };
   });
 
 const encodeIssue = <S extends Schema.Constraint>(
@@ -758,6 +761,7 @@ const encodeIssue = <S extends Schema.Constraint>(
       value,
       parseOptions ?? options.parseOptions,
     );
+
     return isEncodedRecord(record)
       ? yield* emit(struct, subject, record, options.graph ?? Term.defaultGraph)
       : yield* Effect.fail(unexpected('a record'));

@@ -4,6 +4,7 @@
  * point at `src/`, so siblings are consumed from source and no task needs a
  * build first.
  */
+import * as Record from 'effect/Record';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { defineConfig } from 'vite-plus';
@@ -93,9 +94,7 @@ export const packageConfig = ({
           command: 'vp test run --coverage',
           cache: false,
         },
-        ...Object.fromEntries(
-          Object.entries(tasks).map(([name, { command }]) => [name, { command, cache: false }]),
-        ),
+        ...Record.map(tasks, ({ command }) => ({ command, cache: false })),
       },
     },
     pack: {

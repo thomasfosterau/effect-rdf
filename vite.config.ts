@@ -46,6 +46,9 @@ export default defineConfig({
       perf: 'error',
     },
     rules: {
+      // `PrefixMap.make`, `Namespace.make`, `JsonLdError.make` and the rest build
+      // plain values, not services; the rule matches the `make` name alone.
+      'effect/no-service-constructor-imports': 'off',
       'no-console': 'error',
       'eslint/no-unused-vars': [
         'error',
@@ -60,10 +63,6 @@ export default defineConfig({
       'eslint/no-underscore-dangle': ['error', { allow: ['_tag'] }],
       // Every export's doc comment carries `@since` and `@category` (AGENTS.md).
       'jsdoc/check-tag-names': ['error', { definedTags: ['since', 'category'] }],
-      // Hard-codes abbreviations (`Arr`, `P`, `R`, …) with no options, so it is
-      // unsatisfiable under the full-name convention (`import * as Option from
-      // "effect/Option"`) this family shares with its consumers.
-      'effect/prefer-namespace-imports': 'off',
       // `Shape` is this workspace's (and Effect 4's) name for a service's
       // interface — `Context.Service<X, XShape>()` (AGENTS.md) — and in the
       // SHACL and ShEx packages "shape" is the specifications' own domain
@@ -83,6 +82,18 @@ export default defineConfig({
       'vite-plus/prefer-vite-plus-imports': 'error',
     },
     overrides: [
+      // `Term` exports its own `Predicate` type, so `effect/Predicate` can't take
+      // that name there.
+      {
+        files: ['packages/core/src/Term.ts'],
+        rules: { 'effect/prefer-namespace-imports': 'off' },
+      },
+      // Each schema here checks an interface written out beside it (`Shape`,
+      // `TripleExpr`), since the types are recursive; that interface is its type.
+      {
+        files: ['packages/core/src/shex/ShExJ.ts'],
+        rules: { 'effect/require-schema-type-alias': 'off' },
+      },
       // The RDF/JS data model spells an absent direction `''` or `null`, and
       // these interfaces mirror it for interop with RDF/JS libraries.
       {
@@ -138,7 +149,7 @@ export default defineConfig({
           'effect/avoid-process-env': 'off',
           'effect/imperative-loops': 'off',
           'effect/no-length-comparison': 'off',
-          'effect/prefer-arr-match': 'off',
+          'effect/prefer-array-match': 'off',
           'effect/avoid-native-object-helpers': 'off',
           'effect/use-console-service': 'off',
           'effect/use-filesystem-service': 'off',

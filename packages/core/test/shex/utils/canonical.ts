@@ -1,4 +1,4 @@
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
@@ -19,11 +19,13 @@ const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 const toJson = (schema: ShExJ.Schema): Schema.Json => decodeJson(encodeJson(schema));
 
 /** Whether a JSON value is an object (not an array or `null`). */
-export const isJsonObject = (v: Schema.Json): v is Schema.JsonObject =>
-  Predicate.isObject(v) && !Array.isArray(v);
+export const isJsonObject = (value: Schema.Json): value is Schema.JsonObject =>
+  Predicate.isObject(value) && !globalThis.Array.isArray(value);
 
-const isTripleExpression = (v: Schema.JsonObject): boolean =>
-  v['type'] === 'TripleConstraint' || v['type'] === 'EachOf' || v['type'] === 'OneOf';
+const isTripleExpression = (jsonObject: Schema.JsonObject): boolean =>
+  jsonObject['type'] === 'TripleConstraint' ||
+  jsonObject['type'] === 'EachOf' ||
+  jsonObject['type'] === 'OneOf';
 
 /**
  * Canonicalises a ShExJ schema for comparison modulo blank node labels and
@@ -35,54 +37,55 @@ const isTripleExpression = (v: Schema.JsonObject): boolean =>
 export const canonical = (schema: ShExJ.Schema): Schema.Json => {
   const json = toJson(schema);
   const referencedTe = MutableHashSet.empty<string>();
-  const collectRefs = (v: Schema.Json, key: Option.Option<string>): void => {
-    if (Predicate.isString(v)) {
+  const collectRefs = (value: Schema.Json, key: Option.Option<string>): void => {
+    if (Predicate.isString(value)) {
       if (
-        Option.exists(key, (k) => k === 'expression' || k === 'expressions') &&
-        v.startsWith('_:')
+        Option.exists(key, (text) => text === 'expression' || text === 'expressions') &&
+        value.startsWith('_:')
       )
-        MutableHashSet.add(referencedTe, v);
+        MutableHashSet.add(referencedTe, value);
       return;
     }
-    if (Array.isArray(v)) {
-      v.forEach((x) => collectRefs(x, key));
+    if (globalThis.Array.isArray(value)) {
+      value.forEach((item) => collectRefs(item, key));
       return;
     }
-    if (isJsonObject(v)) Record.toEntries(v).forEach(([k, x]) => collectRefs(x, Option.some(k)));
+    if (isJsonObject(value))
+      Record.toEntries(value).forEach(([text, item]) => collectRefs(item, Option.some(text)));
   };
   collectRefs(json, Option.none());
   const names = MutableHashMap.empty<string, string>();
   const rename = (label: string) =>
     Option.getOrElse(MutableHashMap.get(names, label), () => {
-      const n = `_:c${MutableHashMap.size(names)}`;
-      MutableHashMap.set(names, label, n);
-      return n;
+      const name = `_:c${MutableHashMap.size(names)}`;
+      MutableHashMap.set(names, label, name);
+      return name;
     });
-  const byKey = Order.mapInput(Order.String, ([k]: readonly [string, Schema.Json]) => k);
-  const go = (v: Schema.Json, key: Option.Option<string>): Schema.Json => {
-    if (Predicate.isString(v))
-      return v.startsWith('_:') && !Option.contains(key, 'value') ? rename(v) : v;
-    if (Array.isArray(v)) {
-      const items = v.map((x) => go(x, key));
-      return Option.contains(key, 'extra') && Arr.every(items, Predicate.isString)
-        ? Arr.sort(items, Order.String)
+  const byKey = Order.mapInput(Order.String, ([key]: readonly [string, Schema.Json]) => key);
+  const go = (value: Schema.Json, key: Option.Option<string>): Schema.Json => {
+    if (Predicate.isString(value))
+      return value.startsWith('_:') && !Option.contains(key, 'value') ? rename(value) : value;
+    if (globalThis.Array.isArray(value)) {
+      const items = value.map((item) => go(item, key));
+      return Option.contains(key, 'extra') && Array.every(items, Predicate.isString)
+        ? Array.sort(items, Order.String)
         : items;
     }
-    if (isJsonObject(v)) {
-      const isTe = isTripleExpression(v);
+    if (isJsonObject(value)) {
+      const isTe = isTripleExpression(value);
       return Record.fromEntries(
-        Arr.filterMap(Arr.sort(Record.toEntries(v), byKey), ([k, x]) =>
+        Array.filterMap(Array.sort(Record.toEntries(value), byKey), ([text, item]) =>
           isTe &&
-          k === 'id' &&
-          Predicate.isString(x) &&
-          x.startsWith('_:') &&
-          !MutableHashSet.has(referencedTe, x)
+          text === 'id' &&
+          Predicate.isString(item) &&
+          item.startsWith('_:') &&
+          !MutableHashSet.has(referencedTe, item)
             ? Result.failVoid
-            : Result.succeed([k, go(x, Option.some(k))] as const),
+            : Result.succeed([text, go(item, Option.some(text))] as const),
         ),
       );
     }
-    return v;
+    return value;
   };
   return go(json, Option.none());
 };

@@ -15,7 +15,7 @@
  * @since 0.1.0
  */
 import * as Match from 'effect/Match';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
@@ -186,7 +186,10 @@ export const json = (): Incremental => {
       out.push({
         _tag: 'Solution',
         bindings: B.fromEntries(
-          Arr.map(Record.toEntries(row.success), ([k, v]) => [k, Results.termFromJson(v)] as const),
+          Array.map(
+            Record.toEntries(row.success),
+            ([key, groundTerm]) => [key, Results.termFromJson(groundTerm)] as const,
+          ),
         ),
       });
     }
@@ -201,21 +204,21 @@ export const json = (): Incremental => {
     captureStart = -1;
     emit(capture, text);
   };
-  const valueStart = (i: number) => {
+  const valueStart = (index: number) => {
     if (capturing) return;
     const kind = interesting();
     if (Option.isSome(kind)) {
       capturing = true;
       capture = kind.value;
       captureDepth = stack.length;
-      captureStart = i;
+      captureStart = index;
       captureBuf = '';
     }
   };
-  const endPrimitive = (i: number) => {
+  const endPrimitive = (index: number) => {
     if (!primitive) return;
     primitive = false;
-    finish(i);
+    finish(index);
   };
   /** Ends the current string at its closing quote, `quote`. */
   const endString = (quote: number) => {
@@ -255,9 +258,9 @@ export const json = (): Incremental => {
     return chunk.length;
   };
 
-  /** Scans one token at `i` of the chunk (the groups are `JSON_TOKEN`'s, absent when unmatched). */
+  /** Scans one token at `index` of the chunk (the groups are `JSON_TOKEN`'s, absent when unmatched). */
   const token = (
-    i: number,
+    index: number,
     ws?: string,
     open?: string,
     close?: string,
@@ -271,26 +274,26 @@ export const json = (): Incremental => {
       return;
     }
     if (ws !== undefined) {
-      endPrimitive(i);
+      endPrimitive(index);
     } else if (open !== undefined) {
-      endPrimitive(i);
-      valueStart(i);
+      endPrimitive(index);
+      valueStart(index);
       const isObject = open === '{';
       stack.push({ type: isObject ? 'object' : 'array', key: '', expectKey: isObject });
     } else if (close !== undefined) {
-      endPrimitive(i);
+      endPrimitive(index);
       const frame = stack.pop();
       if (frame === undefined || frame.type !== (close === '}' ? 'object' : 'array')) {
         fail('json', 'Unbalanced brackets');
       }
-      finish(i + 1);
-      if (Arr.isReadonlyArrayEmpty(stack)) done = true;
+      finish(index + 1);
+      if (Array.isReadonlyArrayEmpty(stack)) done = true;
     } else if (punct !== undefined) {
-      endPrimitive(i);
+      endPrimitive(index);
       const top = stack[stack.length - 1];
       if (punct === ',' && top !== undefined && top.type === 'object') top.expectKey = true;
     } else if (body !== undefined) {
-      endPrimitive(i);
+      endPrimitive(index);
       const top = stack[stack.length - 1];
       inString = true;
       if (top !== undefined && top.type === 'object' && top.expectKey) {
@@ -298,19 +301,19 @@ export const json = (): Incremental => {
         keyRaw = body;
       } else {
         stringIsKey = false;
-        valueStart(i);
+        valueStart(index);
       }
       if (quote !== undefined) {
-        endString(i + 1 + body.length);
+        endString(index + 1 + body.length);
       } else if (backslash !== undefined) {
         escape = true;
         if (stringIsKey) keyRaw += '\\';
       }
     } else {
-      if (Arr.isReadonlyArrayEmpty(stack)) fail('json', 'Expected a JSON object');
+      if (Array.isReadonlyArrayEmpty(stack)) fail('json', 'Expected a JSON object');
       if (!primitive) {
         primitive = true;
-        valueStart(i);
+        valueStart(index);
       }
     }
   };
@@ -374,7 +377,8 @@ export const tsv = (): Incremental => {
         out.push({ _tag: 'Boolean', value: first === 'true' });
         return;
       }
-      variables = text === '' ? [] : text.split('\t').map((v) => v.trim().replace(/^[?$]/, ''));
+      variables =
+        text === '' ? [] : text.split('\t').map((part) => part.trim().replace(/^[?$]/, ''));
       out.push(variablesEvent(variables));
       return;
     }
@@ -384,8 +388,8 @@ export const tsv = (): Incremental => {
     }
     const cells = text.split('\t');
     const entries: Array<readonly [string, Term.GroundTerm]> = [];
-    variables.forEach((variable, i) => {
-      const cell = (cells[i] ?? '').trim();
+    variables.forEach((variable, index) => {
+      const cell = (cells[index] ?? '').trim();
       if (cell === '') return;
       const term = Results.parseTerm(cell);
       if (Option.isNone(term)) fail('tsv', `Invalid term: ${cell}`);
@@ -401,7 +405,7 @@ export const tsv = (): Incremental => {
       if (nl >= 0) {
         const complete = buffer.slice(0, nl);
         buffer = buffer.slice(nl + 1);
-        complete.split('\n').forEach((l) => line(l, out));
+        complete.split('\n').forEach((part) => line(part, out));
       }
       return out;
     },
@@ -440,22 +444,22 @@ export const xml = (): Incremental => {
   const step = (out: Array<ResultEvent>): boolean => {
     return Match.value(phase).pipe(
       Match.when('root', () => {
-        const m = ROOT.exec(buffer);
-        if (m === null) return false;
-        if (m[1] !== undefined || m[0].endsWith('/>')) {
+        const match = ROOT.exec(buffer);
+        if (match === null) return false;
+        if (match[1] !== undefined || match[0].endsWith('/>')) {
           phase = 'whole';
           return false;
         }
-        root = buffer.slice(0, m.index + m[0].length);
-        buffer = buffer.slice(m.index + m[0].length);
+        root = buffer.slice(0, match.index + match[0].length);
+        buffer = buffer.slice(match.index + match[0].length);
         phase = 'head';
         return true;
       }),
       Match.when('head', () => {
-        const m = HEAD_END.exec(buffer);
-        if (m === null) return false;
-        head = buffer.slice(0, m.index + m[0].length);
-        buffer = buffer.slice(m.index + m[0].length);
+        const match = HEAD_END.exec(buffer);
+        if (match === null) return false;
+        head = buffer.slice(0, match.index + match[0].length);
+        buffer = buffer.slice(match.index + match[0].length);
         const parsed = parseXmlResults(`${root}${head}</sparql>`);
         out.push(variablesEvent(isBooleanResult(parsed) ? [] : parsed.variables));
         phase = 'body';
@@ -485,7 +489,7 @@ export const xml = (): Incremental => {
         const last = Iterable.reduce(
           buffer.matchAll(RESULT_END),
           -1,
-          (_, m) => m.index + m[0].length,
+          (_, match) => match.index + match[0].length,
         );
         if (last < 0) return false;
         pushSolutions(
@@ -557,15 +561,18 @@ const QUOTE_OR_LINE_BREAK = /["\n]/g;
 const scanRecords = (text: string, from: number, quoted: boolean): RecordScan => {
   const scan: RecordScan = { quoted, first: -1, last: -1 };
   // `replace` drives the scan: one callback per quote or line break, nothing is kept.
-  (from === 0 ? text : text.slice(from)).replace(QUOTE_OR_LINE_BREAK, (c, offset: number) => {
-    if (c === '"') {
-      scan.quoted = !scan.quoted;
-    } else if (!scan.quoted) {
-      if (scan.first < 0) scan.first = from + offset;
-      scan.last = from + offset;
-    }
-    return '';
-  });
+  (from === 0 ? text : text.slice(from)).replace(
+    QUOTE_OR_LINE_BREAK,
+    (character, offset: number) => {
+      if (character === '"') {
+        scan.quoted = !scan.quoted;
+      } else if (!scan.quoted) {
+        if (scan.first < 0) scan.first = from + offset;
+        scan.last = from + offset;
+      }
+      return '';
+    },
+  );
   return scan;
 };
 
@@ -596,20 +603,24 @@ export const csv = (): Incremental => {
       ),
     );
     if (Result.isSuccess(parsed)) return parsed.success;
-    const e = parsed.failure;
+    const failure = parsed.failure;
     // Report lines of the whole document, not of the records parsed
-    if (e instanceof Results.ResultsParseError && e.line !== undefined && Option.isSome(header)) {
-      const line = e.line - headerLines + lines;
-      throw e.column === undefined
-        ? new Results.ResultsParseError({ format: e.format, message: e.message, line })
+    if (
+      failure instanceof Results.ResultsParseError &&
+      failure.line !== undefined &&
+      Option.isSome(header)
+    ) {
+      const line = failure.line - headerLines + lines;
+      throw failure.column === undefined
+        ? new Results.ResultsParseError({ format: failure.format, message: failure.message, line })
         : new Results.ResultsParseError({
-            format: e.format,
-            message: e.message,
+            format: failure.format,
+            message: failure.message,
             line,
-            column: e.column,
+            column: failure.column,
           });
     }
-    throw e;
+    throw failure;
   };
   const records = (input: string, out: Array<ResultEvent>) => {
     if (boolean || input === '') return;
@@ -699,18 +710,18 @@ export const run = <E, R>(
   make: () => Incremental,
   format: string,
 ): Stream.Stream<ResultEvent, E | Results.ResultsParseError, R> => {
-  const step = (f: () => ReadonlyArray<ResultEvent>) =>
+  const step = (transform: () => ReadonlyArray<ResultEvent>) =>
     Effect.try({
-      try: f,
-      catch: (e) =>
-        e instanceof Results.ResultsParseError
-          ? e
+      try: transform,
+      catch: (entry) =>
+        entry instanceof Results.ResultsParseError
+          ? entry
           : new Results.ResultsParseError({
               format,
               message:
-                Predicate.hasProperty(e, 'message') && Predicate.isString(e.message)
-                  ? e.message
-                  : String(e),
+                Predicate.hasProperty(entry, 'message') && Predicate.isString(entry.message)
+                  ? entry.message
+                  : String(entry),
             }),
     });
   return Stream.suspend(() => {
@@ -751,8 +762,11 @@ export const parserFor = (
       () => Option.some({ make: csv, format: 'csv' }),
     ),
     Match.orElse((found) => {
-      const c = found.value;
-      return Option.some({ make: () => buffered(c), format: c.format.extensions[0] ?? 'csv' });
+      const value = found.value;
+      return Option.some({
+        make: () => buffered(value),
+        format: value.format.extensions[0] ?? 'csv',
+      });
     }),
   );
 };

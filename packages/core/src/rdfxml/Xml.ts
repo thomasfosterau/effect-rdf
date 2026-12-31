@@ -21,7 +21,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import * as Match from 'effect/Match';
@@ -297,16 +297,16 @@ export const normalizeInput: (input: string) => string = Builder.normalizeInput;
 export const parseResult = (input: string): Result.Result<Document, XmlParseError> =>
   Result.try({
     try: () => Builder.parseText(input),
-    catch: (e) => {
-      if (e instanceof Builder.Failure) {
+    catch: (entry) => {
+      if (entry instanceof Builder.Failure) {
         return new XmlParseError({
-          message: e.message,
-          offset: e.position.offset,
-          line: e.position.line,
-          column: e.position.column,
+          message: entry.message,
+          offset: entry.position.offset,
+          line: entry.position.line,
+          column: entry.position.column,
         });
       }
-      throw e;
+      throw entry;
     },
   });
 
@@ -330,8 +330,8 @@ export const parse = (input: string): Effect.Effect<Document, XmlParseError> =>
  * @category canonicalization
  */
 export const escapeText = (value: string): string =>
-  value.replace(/[&<>\r]/g, (c) =>
-    c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&#xD;',
+  value.replace(/[&<>\r]/g, (character) =>
+    character === '&' ? '&amp;' : character === '<' ? '&lt;' : character === '>' ? '&gt;' : '&#xD;',
   );
 
 /**
@@ -341,21 +341,22 @@ export const escapeText = (value: string): string =>
  * @category canonicalization
  */
 export const escapeAttribute = (value: string): string =>
-  value.replace(/[&<"\t\n\r]/g, (c) =>
-    c === '&'
+  value.replace(/[&<"\t\n\r]/g, (character) =>
+    character === '&'
       ? '&amp;'
-      : c === '<'
+      : character === '<'
         ? '&lt;'
-        : c === '"'
+        : character === '"'
           ? '&quot;'
-          : c === '\t'
+          : character === '\t'
             ? '&#x9;'
-            : c === '\n'
+            : character === '\n'
               ? '&#xA;'
               : '&#xD;',
   );
 
-const compareStrings = (a: string, b: string): Ordering.Ordering => (a < b ? -1 : a > b ? 1 : 0);
+const compareStrings = (left: string, right: string): Ordering.Ordering =>
+  left < right ? -1 : left > right ? 1 : 0;
 
 /**
  * Serialises a sequence of nodes (with all their descendants, but none of
@@ -367,24 +368,29 @@ const compareStrings = (a: string, b: string): Ordering.Ordering => (a < b ? -1 
  * @category canonicalization
  */
 export const canonicalize = (nodes: ReadonlyArray<Node>): string =>
-  nodes.map((n) => canonicalNode(n, HashMap.empty())).join('');
+  nodes.map((node) => canonicalNode(node, HashMap.empty())).join('');
 
-const byPrefix = Order.make<readonly [string, string]>((a, b) => compareStrings(a[0], b[0]));
+const byPrefix = Order.make<readonly [string, string]>((left, right) =>
+  compareStrings(left[0], right[0]),
+);
 
 const byExpandedName = Order.make<Attribute>(
-  (a, b) =>
+  (left, right) =>
     compareStrings(
-      Option.getOrElse(a.namespace, () => ''),
-      Option.getOrElse(b.namespace, () => ''),
-    ) || compareStrings(a.localName, b.localName),
+      Option.getOrElse(left.namespace, () => ''),
+      Option.getOrElse(right.namespace, () => ''),
+    ) || compareStrings(left.localName, right.localName),
 );
 
 /** The prefixes an element visibly utilises: its own, and those of its prefixed attributes. */
 const utilizedPrefixes = (node: Element): ReadonlyArray<string> =>
-  Arr.dedupe(
-    Arr.filter(
-      [node.prefix, ...node.attributes.map((a) => a.prefix).filter((p) => p !== '')],
-      (p) => p !== 'xml',
+  Array.dedupe(
+    Array.filter(
+      [
+        node.prefix,
+        ...node.attributes.map((attribute) => attribute.prefix).filter((path) => path !== ''),
+      ],
+      (path) => path !== 'xml',
     ),
   );
 
@@ -399,25 +405,30 @@ const canonicalNode: (node: Node, rendered: HashMap.HashMap<string, string>) => 
     node.data === '' ? `<?${node.target}?>` : `<?${node.target} ${node.data}?>`,
   ),
   Match.tag('Element', (node, _node, rendered) => {
-    const decls = Arr.sort(
-      Arr.filterMap(utilizedPrefixes(node), (p) => {
-        const uri = Option.getOrElse(HashMap.get(node.inScopeNamespaces, p), () => '');
-        return Option.getOrElse(HashMap.get(rendered, p), () => '') === uri
+    const decls = Array.sort(
+      Array.filterMap(utilizedPrefixes(node), (utilizedPrefix) => {
+        const uri = Option.getOrElse(HashMap.get(node.inScopeNamespaces, utilizedPrefix), () => '');
+        return Option.getOrElse(HashMap.get(rendered, utilizedPrefix), () => '') === uri
           ? Result.failVoid
-          : Result.succeed([p, uri] as const);
+          : Result.succeed([utilizedPrefix, uri] as const);
       }),
       byPrefix,
     );
-    const next = decls.reduce((m, [p, uri]) => HashMap.set(m, p, uri), rendered);
+    const next = decls.reduce(
+      (accumulated, [path, uri]) => HashMap.set(accumulated, path, uri),
+      rendered,
+    );
     const namespaces = decls
-      .map(([p, uri]) =>
-        p === '' ? ` xmlns="${escapeAttribute(uri)}"` : ` xmlns:${p}="${escapeAttribute(uri)}"`,
+      .map(([path, uri]) =>
+        path === ''
+          ? ` xmlns="${escapeAttribute(uri)}"`
+          : ` xmlns:${path}="${escapeAttribute(uri)}"`,
       )
       .join('');
-    const attributes = Arr.sort(node.attributes, byExpandedName)
-      .map((a) => ` ${a.name}="${escapeAttribute(a.value)}"`)
+    const attributes = Array.sort(node.attributes, byExpandedName)
+      .map((attribute) => ` ${attribute.name}="${escapeAttribute(attribute.value)}"`)
       .join('');
-    const children = node.children.map((c) => canonicalNode(c, next)).join('');
+    const children = node.children.map((child) => canonicalNode(child, next)).join('');
     return `<${node.name}${namespaces}${attributes}>${children}</${node.name}>`;
   }),
   Match.exhaustive,

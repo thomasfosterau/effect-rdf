@@ -21,7 +21,7 @@ import { withLayer } from './support/layer.ts';
 const some = <A>(option: Option.Option<A>, label: string): A =>
   Option.getOrElse(option, () => assert.fail(`${label}: expected a value`));
 
-const ex = (s: string) => Term.namedNode(`http://example.org/${s}`);
+const ex = (text: string) => Term.namedNode(`http://example.org/${text}`);
 const data = Dataset.make(
   Term.quad(ex('alice'), ex('name'), Term.literal('Alice')),
   Term.quad(ex('bob'), ex('name'), Term.literal('Bob')),
@@ -40,13 +40,13 @@ const formats = Effect.runSync(
 );
 
 const withServer = <A, E>(
-  f: (client: HttpClient.HttpClient) => Effect.Effect<A, E>,
+  transform: (client: HttpClient.HttpClient) => Effect.Effect<A, E>,
   options?: Options.Options,
   services: Layer.Layer<SparqlServer.Requirements> = SparqlServer.layerMemoryServices(data),
 ) =>
   Effect.gen(function* () {
     const client = yield* Testing.makeClient(options);
-    return yield* f(client);
+    return yield* transform(client);
   }).pipe(withLayer(services));
 
 const get = (client: HttpClient.HttpClient, path: string, headers: Record<string, string> = {}) =>
@@ -69,10 +69,10 @@ const post = (
   return client.execute(request);
 };
 
-const q = (query: string) => `/sparql?query=${encodeURIComponent(query)}`;
+const callback = (query: string) => `/sparql?query=${encodeURIComponent(query)}`;
 
-const mediaType = (r: HttpClientResponse.HttpClientResponse) =>
-  ((r.headers['content-type'] ?? '').split(';')[0] ?? '').trim();
+const mediaType = (httpClientResponse: HttpClientResponse.HttpClientResponse) =>
+  ((httpClientResponse.headers['content-type'] ?? '').split(';')[0] ?? '').trim();
 
 const SELECT = 'SELECT ?s ?name WHERE { ?s <http://example.org/name> ?name } ORDER BY ?name';
 
@@ -83,30 +83,30 @@ describe('SPARQL endpoint', () => {
         yield* Effect.forEach(
           Results.codecs,
           Effect.fnUntraced(function* (codec) {
-            const r = yield* get(client, q(SELECT), { accept: codec.format.mediaType });
-            expect(r.status).toBe(200);
-            expect(mediaType(r)).toBe(codec.format.mediaType);
-            const parsed = yield* codec.parse(yield* r.text);
+            const result = yield* get(client, callback(SELECT), { accept: codec.format.mediaType });
+            expect(result.status).toBe(200);
+            expect(mediaType(result)).toBe(codec.format.mediaType);
+            const parsed = yield* codec.parse(yield* result.text);
             assert(Predicate.isTagged(parsed, 'ResultSet'));
             expect(parsed.bindings).toHaveLength(3);
           }),
           { concurrency: 1, discard: true },
         );
         // Default: JSON.
-        const r = yield* get(client, q(SELECT));
-        expect(mediaType(r)).toBe('application/sparql-results+json');
+        const httpClientResponse = yield* get(client, callback(SELECT));
+        expect(mediaType(httpClientResponse)).toBe('application/sparql-results+json');
         // Wildcards and q-values.
-        const xml = yield* get(client, q(SELECT), {
+        const xml = yield* get(client, callback(SELECT), {
           accept: 'text/html;q=0.9, application/sparql-results+xml',
         });
         expect(mediaType(xml)).toBe('application/sparql-results+xml');
         // An explicit exclusion beats a wildcard.
-        const excluded = yield* get(client, q(SELECT), {
+        const excluded = yield* get(client, callback(SELECT), {
           accept: 'application/sparql-results+json;q=0, application/json;q=0, */*',
         });
         expect(excluded.status).toBe(200);
         expect(mediaType(excluded)).not.toMatch(/json/);
-        const none = yield* get(client, q(SELECT), { accept: '*/*;q=0' });
+        const none = yield* get(client, callback(SELECT), { accept: '*/*;q=0' });
         expect(none.status).toBe(406);
       }),
     ),
@@ -117,8 +117,12 @@ describe('SPARQL endpoint', () => {
       Effect.forEach(
         ['application/sparql-results+json', 'application/sparql-results+xml'],
         Effect.fnUntraced(function* (accept) {
-          const r = yield* get(client, q('ASK { ?s ?p "Bob" }'), { accept });
-          const parsed = yield* some(Results.codecFor(accept), accept).parse(yield* r.text);
+          const httpClientResponse = yield* get(client, callback('ASK { ?s ?p "Bob" }'), {
+            accept,
+          });
+          const parsed = yield* some(Results.codecFor(accept), accept).parse(
+            yield* httpClientResponse.text,
+          );
           expect(parsed).toEqual({ _tag: 'Boolean', value: true });
         }),
         { concurrency: 1, discard: true },
@@ -134,18 +138,26 @@ describe('SPARQL endpoint', () => {
         yield* Effect.forEach(
           formats.serializers,
           Effect.fnUntraced(function* (serializer) {
-            const r = yield* get(client, q(construct), { accept: serializer.format.mediaType });
-            expect(r.status).toBe(200);
-            expect(mediaType(r)).toBe(serializer.format.mediaType);
-            const parser = some(Serialization.parserFor(formats, mediaType(r)), mediaType(r));
-            const parsed = yield* parser.parse(yield* r.text, { baseIri: BASE });
+            const result = yield* get(client, callback(construct), {
+              accept: serializer.format.mediaType,
+            });
+            expect(result.status).toBe(200);
+            expect(mediaType(result)).toBe(serializer.format.mediaType);
+            const parser = some(
+              Serialization.parserFor(formats, mediaType(result)),
+              mediaType(result),
+            );
+            const parsed = yield* parser.parse(yield* result.text, { baseIri: BASE });
             expect(Isomorphism.isomorphic(parsed.dataset, expected)).toBe(true);
           }),
           { concurrency: 1, discard: true },
         );
-        const d = yield* get(client, q('DESCRIBE <http://example.org/alice>'));
-        expect(mediaType(d)).toBe('text/turtle');
-        expect(yield* d.text).toContain('Alice');
+        const httpClientResponse = yield* get(
+          client,
+          callback('DESCRIBE <http://example.org/alice>'),
+        );
+        expect(mediaType(httpClientResponse)).toBe('text/turtle');
+        expect(yield* httpClientResponse.text).toContain('Alice');
       }),
     ),
   );
@@ -153,12 +165,18 @@ describe('SPARQL endpoint', () => {
   it.effect('answers 406 when no format is acceptable', () =>
     withServer((client) =>
       Effect.gen(function* () {
-        const r = yield* get(client, q(SELECT), { accept: 'image/png' });
-        expect(r.status).toBe(406);
-        const c = yield* get(client, q('CONSTRUCT WHERE { ?s ?p ?o }'), {
-          accept: 'application/sparql-results+json',
+        const firstHttpClientResponse = yield* get(client, callback(SELECT), {
+          accept: 'image/png',
         });
-        expect(c.status).toBe(406);
+        expect(firstHttpClientResponse.status).toBe(406);
+        const secondHttpClientResponse = yield* get(
+          client,
+          callback('CONSTRUCT WHERE { ?s ?p ?o }'),
+          {
+            accept: 'application/sparql-results+json',
+          },
+        );
+        expect(secondHttpClientResponse.status).toBe(406);
       }),
     ),
   );
@@ -190,11 +208,11 @@ describe('SPARQL endpoint', () => {
   it.effect('protocol dataset overrides FROM', () =>
     withServer((client) =>
       Effect.gen(function* () {
-        const r = yield* get(
+        const httpClientResponse = yield* get(
           client,
-          `${q('SELECT * FROM <http://example.org/g1> { ?s ?p ?o }')}&default-graph-uri=${encodeURIComponent('http://example.org/nothing')}`,
+          `${callback('SELECT * FROM <http://example.org/g1> { ?s ?p ?o }')}&default-graph-uri=${encodeURIComponent('http://example.org/nothing')}`,
         );
-        const set = yield* Results.Json.parse(yield* r.text);
+        const set = yield* Results.Json.parse(yield* httpClientResponse.text);
         expect(Predicate.isTagged(set, 'ResultSet') && set.bindings.length).toBe(0);
       }),
     ),
@@ -203,10 +221,10 @@ describe('SPARQL endpoint', () => {
   it.effect('rejects malformed requests', () =>
     withServer((client) =>
       Effect.gen(function* () {
-        expect((yield* get(client, q('SELECT * {'))).status).toBe(400);
-        const syntax = yield* get(client, q('SELECT * {'));
+        expect((yield* get(client, callback('SELECT * {'))).status).toBe(400);
+        const syntax = yield* get(client, callback('SELECT * {'));
         expect(yield* syntax.text).toMatch(/line 1/);
-        expect((yield* get(client, `${q('ASK {}')}&query=x`)).status).toBe(400);
+        expect((yield* get(client, `${callback('ASK {}')}&query=x`)).status).toBe(400);
         expect(
           (yield* get(client, `/sparql?update=${encodeURIComponent('CLEAR ALL')}`)).status,
         ).toBe(400);
@@ -235,14 +253,14 @@ describe('SPARQL endpoint', () => {
   it.effect('runs updates and reports conflicts and errors', () =>
     withServer((client) =>
       Effect.gen(function* () {
-        const r = yield* post(
+        const httpClientResponse = yield* post(
           client,
           '/sparql',
           'INSERT DATA { <http://example.org/dave> <http://example.org/name> "Dave" }',
           'application/sparql-update',
         );
-        expect(r.status).toBe(204);
-        const check = yield* get(client, q('ASK { ?s ?p "Dave" }'));
+        expect(httpClientResponse.status).toBe(204);
+        const check = yield* get(client, callback('ASK { ?s ?p "Dave" }'));
         expect(yield* check.text).toContain('true');
         const form = yield* post(
           client,
@@ -266,7 +284,10 @@ describe('SPARQL endpoint', () => {
           'application/sparql-update',
         );
         expect(using.status).toBe(204);
-        const seen = yield* get(client, q('SELECT ?s { ?s <http://example.org/seen> true }'));
+        const seen = yield* get(
+          client,
+          callback('SELECT ?s { ?s <http://example.org/seen> true }'),
+        );
         const set = yield* Results.Json.parse(yield* seen.text);
         expect(Predicate.isTagged(set, 'ResultSet') && set.bindings.length).toBe(1);
       }),
@@ -319,7 +340,10 @@ describe('SPARQL endpoint', () => {
           const form = 'application/x-www-form-urlencoded';
           const update = `update=${encodeURIComponent('CLEAR ALL')}`;
           const status = (headers: Record<string, string>) =>
-            Effect.map(post(client, '/sparql', update, form, headers), (r) => r.status);
+            Effect.map(
+              post(client, '/sparql', update, form, headers),
+              (httpClientResponse) => httpClientResponse.status,
+            );
           expect(yield* status({ origin: 'http://evil.example' })).toBe(403);
           expect(yield* status({ 'sec-fetch-site': 'cross-site' })).toBe(403);
           expect(yield* status({ origin: 'null' })).toBe(403);
@@ -330,9 +354,9 @@ describe('SPARQL endpoint', () => {
           );
           expect(put.status).toBe(403);
           // Queries stay open to any origin, and so do same-origin and CORS-admitted writes.
-          expect((yield* get(client, q('ASK {}'), { origin: 'http://evil.example' })).status).toBe(
-            200,
-          );
+          expect(
+            (yield* get(client, callback('ASK {}'), { origin: 'http://evil.example' })).status,
+          ).toBe(200);
           expect(yield* status({ origin: 'http://app.example' })).toBe(204);
           expect(yield* status({ origin: 'http://localhost' })).toBe(204);
           expect(yield* status({})).toBe(204);
@@ -345,13 +369,17 @@ describe('SPARQL endpoint', () => {
     withServer(
       (client) =>
         Effect.gen(function* () {
-          const r = yield* get(client, q(SELECT));
-          const set = yield* Results.Json.parse(yield* r.text);
+          const firstHttpClientResponse = yield* get(client, callback(SELECT));
+          const set = yield* Results.Json.parse(yield* firstHttpClientResponse.text);
           expect(Predicate.isTagged(set, 'ResultSet') && set.bindings.length).toBe(2);
-          const c = yield* get(client, q('CONSTRUCT WHERE { ?s ?p ?o }'), {
-            accept: 'application/n-triples',
-          });
-          expect((yield* c.text).trim().split('\n')).toHaveLength(2);
+          const secondHttpClientResponse = yield* get(
+            client,
+            callback('CONSTRUCT WHERE { ?s ?p ?o }'),
+            {
+              accept: 'application/n-triples',
+            },
+          );
+          expect((yield* secondHttpClientResponse.text).trim().split('\n')).toHaveLength(2);
         }),
       { maxResults: 2 },
     ),
@@ -362,11 +390,11 @@ describe('SPARQL endpoint', () => {
       (client) =>
         Effect.gen(function* () {
           const accept = { accept: 'application/sparql-results+json' };
-          const plain = yield* get(client, q(SELECT), accept);
+          const plain = yield* get(client, callback(SELECT), accept);
           expect(plain.headers['content-encoding']).toBeUndefined();
           expect(plain.headers['vary']).toContain('Accept-Encoding');
           const text = yield* plain.text;
-          const zipped = yield* get(client, q(SELECT), {
+          const zipped = yield* get(client, callback(SELECT), {
             ...accept,
             'accept-encoding': 'br;q=1, gzip;q=0.5',
           });
@@ -380,7 +408,7 @@ describe('SPARQL endpoint', () => {
             catch: (cause) => String(cause),
           });
           expect(unzipped).toBe(text);
-          const refused = yield* get(client, q(SELECT), {
+          const refused = yield* get(client, callback(SELECT), {
             ...accept,
             'accept-encoding': 'gzip;q=0, *',
           });
@@ -393,8 +421,10 @@ describe('SPARQL endpoint', () => {
   it.effect('does not compress unless asked', () =>
     withServer((client) =>
       Effect.gen(function* () {
-        const r = yield* get(client, q(SELECT), { 'accept-encoding': 'gzip' });
-        expect(r.headers['content-encoding']).toBeUndefined();
+        const httpClientResponse = yield* get(client, callback(SELECT), {
+          'accept-encoding': 'gzip',
+        });
+        expect(httpClientResponse.headers['content-encoding']).toBeUndefined();
       }),
     ),
   );
@@ -419,10 +449,13 @@ describe('SPARQL endpoint', () => {
     return withServer(
       (client) =>
         Effect.gen(function* () {
-          const r = yield* get(client, q(SELECT));
-          expect(r.status).toBe(503);
-          const c = yield* get(client, q('CONSTRUCT WHERE { ?s ?p ?o }'));
-          expect(c.status).toBe(503);
+          const firstHttpClientResponse = yield* get(client, callback(SELECT));
+          expect(firstHttpClientResponse.status).toBe(503);
+          const secondHttpClientResponse = yield* get(
+            client,
+            callback('CONSTRUCT WHERE { ?s ?p ?o }'),
+          );
+          expect(secondHttpClientResponse.status).toBe(503);
         }),
       { queryTimeout: '50 millis' },
       services,
@@ -432,12 +465,12 @@ describe('SPARQL endpoint', () => {
   it.effect('reports evaluation errors before the first result as 500', () =>
     withServer((client) =>
       Effect.gen(function* () {
-        const r = yield* get(
+        const httpClientResponse = yield* get(
           client,
-          q('SELECT * { SERVICE <http://remote.example/sparql> { ?s ?p ?o } }'),
+          callback('SELECT * { SERVICE <http://remote.example/sparql> { ?s ?p ?o } }'),
         );
-        expect(r.status).toBe(500);
-        expect(yield* r.text).toContain('SERVICE');
+        expect(httpClientResponse.status).toBe(500);
+        expect(yield* httpClientResponse.text).toContain('SERVICE');
       }),
     ),
   );
@@ -445,9 +478,11 @@ describe('SPARQL endpoint', () => {
   it.effect('serves a service description', () =>
     withServer((client) =>
       Effect.gen(function* () {
-        const r = yield* get(client, '/sparql', { accept: 'application/n-triples' });
-        expect(r.status).toBe(200);
-        const text = yield* r.text;
+        const httpClientResponse = yield* get(client, '/sparql', {
+          accept: 'application/n-triples',
+        });
+        expect(httpClientResponse.status).toBe(200);
+        const text = yield* httpClientResponse.text;
         expect(text).toContain(
           '<http://www.w3.org/ns/sparql-service-description#endpoint> <http://localhost/sparql>',
         );
@@ -462,8 +497,12 @@ describe('SPARQL endpoint', () => {
     withServer(
       (client) =>
         Effect.gen(function* () {
-          const r = yield* get(client, q('ASK {}'), { origin: 'http://app.example' });
-          expect(r.headers['access-control-allow-origin']).toBe('http://app.example');
+          const httpClientResponse = yield* get(client, callback('ASK {}'), {
+            origin: 'http://app.example',
+          });
+          expect(httpClientResponse.headers['access-control-allow-origin']).toBe(
+            'http://app.example',
+          );
           const pre = yield* client.execute(
             HttpClientRequest.options(`${BASE}/sparql`, {
               headers: {
@@ -475,7 +514,7 @@ describe('SPARQL endpoint', () => {
           expect(pre.status).toBe(204);
           expect(pre.headers['access-control-allow-methods']).toContain('POST');
           expect(pre.headers['access-control-allow-headers']).toBe('content-type');
-          const other = yield* get(client, q('ASK {}'), { origin: 'http://evil.example' });
+          const other = yield* get(client, callback('ASK {}'), { origin: 'http://evil.example' });
           expect(other.headers['access-control-allow-origin']).toBeUndefined();
         }),
       { cors: { allowedOrigins: ['http://app.example'] } },
@@ -485,11 +524,11 @@ describe('SPARQL endpoint', () => {
   it.effect('uses the endpoint URL as the base IRI', () =>
     withServer((client) =>
       Effect.gen(function* () {
-        const r = yield* get(client, q('SELECT (<rel> AS ?x) {}'));
-        const set = yield* Results.Json.parse(yield* r.text);
+        const httpClientResponse = yield* get(client, callback('SELECT (<rel> AS ?x) {}'));
+        const set = yield* Results.Json.parse(yield* httpClientResponse.text);
         assert(Predicate.isTagged(set, 'ResultSet'), 'Expected a result set');
-        const x = set.bindings[0]?.map.get('x');
-        expect(Term.isNamedNode(x) && x.value).toBe('http://localhost/rel');
+        const groundTerm = set.bindings[0]?.map.get('x');
+        expect(Term.isNamedNode(groundTerm) && groundTerm.value).toBe('http://localhost/rel');
       }),
     ),
   );
@@ -505,38 +544,42 @@ describe('Graph Store Protocol', () => {
   it.effect('PUT, GET, POST, DELETE and HEAD on named and default graphs', () =>
     withServer((client) =>
       Effect.gen(function* () {
-        const g = `?graph=${encodeURIComponent('http://example.org/g2')}`;
-        expect((yield* put(client, g, '<http://a> <http://b> <http://c> .')).status).toBe(201);
-        expect((yield* put(client, g, '<http://a> <http://b> <http://d> .')).status).toBe(204);
-        const r = yield* get(client, `${gsp}${g}`, { accept: 'application/n-triples' });
-        expect(yield* r.text).toBe('<http://a> <http://b> <http://d> .\n');
-        const p = yield* client.execute(
-          HttpClientRequest.post(`${BASE}${gsp}${g}`).pipe(
+        const text = `?graph=${encodeURIComponent('http://example.org/g2')}`;
+        expect((yield* put(client, text, '<http://a> <http://b> <http://c> .')).status).toBe(201);
+        expect((yield* put(client, text, '<http://a> <http://b> <http://d> .')).status).toBe(204);
+        const firstHttpClientResponse = yield* get(client, `${gsp}${text}`, {
+          accept: 'application/n-triples',
+        });
+        expect(yield* firstHttpClientResponse.text).toBe('<http://a> <http://b> <http://d> .\n');
+        const secondHttpClientResponse = yield* client.execute(
+          HttpClientRequest.post(`${BASE}${gsp}${text}`).pipe(
             HttpClientRequest.bodyText(
               '{"@id":"http://a","http://b":{"@id":"http://e"}}',
               'application/ld+json',
             ),
           ),
         );
-        expect(p.status).toBe(204);
-        const after = yield* get(client, `${gsp}${g}`, { accept: 'application/n-triples' });
+        expect(secondHttpClientResponse.status).toBe(204);
+        const after = yield* get(client, `${gsp}${text}`, { accept: 'application/n-triples' });
         expect((yield* after.text).trim().split('\n')).toHaveLength(2);
-        expect((yield* client.execute(HttpClientRequest.head(`${BASE}${gsp}${g}`))).status).toBe(
+        expect((yield* client.execute(HttpClientRequest.head(`${BASE}${gsp}${text}`))).status).toBe(
           200,
         );
-        expect((yield* client.execute(HttpClientRequest.delete(`${BASE}${gsp}${g}`))).status).toBe(
-          204,
-        );
-        expect((yield* get(client, `${gsp}${g}`)).status).toBe(404);
-        expect((yield* client.execute(HttpClientRequest.head(`${BASE}${gsp}${g}`))).status).toBe(
+        expect(
+          (yield* client.execute(HttpClientRequest.delete(`${BASE}${gsp}${text}`))).status,
+        ).toBe(204);
+        expect((yield* get(client, `${gsp}${text}`)).status).toBe(404);
+        expect((yield* client.execute(HttpClientRequest.head(`${BASE}${gsp}${text}`))).status).toBe(
           404,
         );
-        expect((yield* client.execute(HttpClientRequest.delete(`${BASE}${gsp}${g}`))).status).toBe(
-          404,
-        );
+        expect(
+          (yield* client.execute(HttpClientRequest.delete(`${BASE}${gsp}${text}`))).status,
+        ).toBe(404);
         // The default graph.
-        const d = yield* get(client, `${gsp}?default`, { accept: 'application/n-triples' });
-        expect((yield* d.text).trim().split('\n')).toHaveLength(3);
+        const thirdHttpClientResponse = yield* get(client, `${gsp}?default`, {
+          accept: 'application/n-triples',
+        });
+        expect((yield* thirdHttpClientResponse.text).trim().split('\n')).toHaveLength(3);
         expect(
           (yield* client.execute(HttpClientRequest.delete(`${BASE}${gsp}?default`))).status,
         ).toBe(204);
@@ -553,7 +596,7 @@ describe('Graph Store Protocol', () => {
         // Relative IRIs resolve against the graph IRI.
         const check = yield* get(
           client,
-          q(
+          callback(
             'ASK { GRAPH <http://localhost/rdf-graph-store/people/1> { <http://localhost/rdf-graph-store/people/1#me> ?p ?o } }',
           ),
         );

@@ -7,7 +7,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Iterable from 'effect/Iterable';
 import * as Match from 'effect/Match';
 import * as HashMap from 'effect/HashMap';
@@ -80,20 +80,22 @@ interface Assigned {
 }
 
 /** A failure reason as the messages print it (`undefined` when there is none). */
-const show = (o: Outcome): string => Option.getOrElse(o, () => 'undefined');
+const show = (outcome: Outcome): string => Option.getOrElse(outcome, () => 'undefined');
 
 const bagKey = (bag: ReadonlyArray<number>): string => bag.join(',');
 
 const dedupe = (bags: ReadonlyArray<ReadonlyArray<number>>): Array<ReadonlyArray<number>> =>
-  Arr.fromIterable(
-    MutableHashMap.values(MutableHashMap.fromIterable(Arr.map(bags, (b) => [bagKey(b), b]))),
+  Array.fromIterable(
+    MutableHashMap.values(
+      MutableHashMap.fromIterable(Array.map(bags, (bag) => [bagKey(bag), bag])),
+    ),
   );
 
 /** The first of the alternatives of a `ShapeOr` that `n` satisfies, preferring the target. */
 const satisfiesOr = (
-  e: ShExJ.ShapeOr,
+  shapeOr: ShExJ.ShapeOr,
   engine: Engine,
-  n: Term.Term,
+  term: Term.Term,
   ctx: Ctx,
   deps: Deps,
 ): Outcome => {
@@ -101,20 +103,22 @@ const satisfiesOr = (
   // alternative that goes through the target.
   let first: Outcome = Option.none();
   let passed = false;
-  const throughTarget = Arr.some(e.shapeExprs, (c) => {
-    const before = Option.match(ctx.target, { onNone: () => 0, onSome: (t) => t.count });
-    const r = engine.satisfies(n, c, ctx, deps, Option.none());
-    if (Option.isNone(r)) {
-      if (Option.match(ctx.target, { onNone: () => true, onSome: (t) => t.count > before })) {
+  const throughTarget = Array.some(shapeOr.shapeExprs, (shapeExpr) => {
+    const before = Option.match(ctx.target, { onNone: () => 0, onSome: (target) => target.count });
+    const outcome = engine.satisfies(term, shapeExpr, ctx, deps, Option.none());
+    if (Option.isNone(outcome)) {
+      if (
+        Option.match(ctx.target, { onNone: () => true, onSome: (target) => target.count > before })
+      ) {
         return true;
       }
       passed = true;
-    } else if (Option.isNone(first)) first = r;
+    } else if (Option.isNone(first)) first = outcome;
     return false;
   });
   return throughTarget || passed
     ? success
-    : Option.some(`${n.key} matches none of the alternatives (${show(first)})`);
+    : Option.some(`${term.key} matches none of the alternatives (${show(first)})`);
 };
 
 // Built once: `satisfies` runs it for every shape expression of every node it checks.
@@ -127,45 +131,50 @@ const satisfiesExpr: (
   declLabel: Option.Option<string>,
 ) => Outcome = Match.fn(
   (
-    e: ShExJ.ShapeExpr,
+    shapeExpr: ShExJ.ShapeExpr,
     _engine: Engine,
     _n: Term.Term,
     _ctx: Ctx,
     _deps: Deps,
     _declLabel: Option.Option<string>,
-  ) => e,
+  ) => shapeExpr,
 ).pipe(
   Match.withReturnType<Outcome>(),
-  Match.when({ type: 'ShapeAnd' }, (e, _e, engine, n, ctx, deps) =>
-    Arr.findFirst(e.shapeExprs, (c) => engine.satisfies(n, c, ctx, deps, Option.none())),
+  Match.when({ type: 'ShapeAnd' }, (shapeAnd, _e, engine, term, ctx, deps) =>
+    Array.findFirst(shapeAnd.shapeExprs, (shapeExpr) =>
+      engine.satisfies(term, shapeExpr, ctx, deps, Option.none()),
+    ),
   ),
-  Match.when({ type: 'ShapeOr' }, (e, _e, engine, n, ctx, deps) =>
-    satisfiesOr(e, engine, n, ctx, deps),
+  Match.when({ type: 'ShapeOr' }, (shapeOr, _e, engine, term, ctx, deps) =>
+    satisfiesOr(shapeOr, engine, term, ctx, deps),
   ),
-  Match.when({ type: 'ShapeNot' }, (e, _e, engine, n, ctx, deps) =>
-    Option.isNone(engine.satisfies(n, e.shapeExpr, ctx, deps, Option.none()))
-      ? Option.some(`${n.key} matches a negated shape expression`)
+  Match.when({ type: 'ShapeNot' }, (shapeNot, _e, engine, term, ctx, deps) =>
+    Option.isNone(engine.satisfies(term, shapeNot.shapeExpr, ctx, deps, Option.none()))
+      ? Option.some(`${term.key} matches a negated shape expression`)
       : success,
   ),
-  Match.when({ type: 'NodeConstraint' }, (e, _e, engine, n) => {
-    const r = checkNodeConstraint(n, e);
-    if (Option.isSome(r)) return r;
-    return engine.runSemActs(e.semActs, { site: 'nodeConstraint', node: Option.some(n) });
+  Match.when({ type: 'NodeConstraint' }, (nodeConstraint, _e, engine, term) => {
+    const option = checkNodeConstraint(term, nodeConstraint);
+    if (Option.isSome(option)) return option;
+    return engine.runSemActs(nodeConstraint.semActs, {
+      site: 'nodeConstraint',
+      node: Option.some(term),
+    });
   }),
-  Match.when({ type: 'ShapeExternal' }, (_e, _input, engine, n, ctx, deps, declLabel) =>
+  Match.when({ type: 'ShapeExternal' }, (_e, _input, engine, term, ctx, deps, declLabel) =>
     Option.match(
-      Option.flatMap(declLabel, (l) => MutableHashMap.get(engine.externs, l)),
+      Option.flatMap(declLabel, (line) => MutableHashMap.get(engine.externs, line)),
       {
         onNone: () =>
           Option.some(
             `no definition available for external shape ${Option.getOrElse(declLabel, () => 'undefined')}`,
           ),
-        onSome: (ext) => engine.satisfies(n, ext.shapeExpr, ctx, deps, Option.none()),
+        onSome: (ext) => engine.satisfies(term, ext.shapeExpr, ctx, deps, Option.none()),
       },
     ),
   ),
-  Match.when({ type: 'Shape' }, (e, _e, engine, n, ctx, deps) =>
-    engine.matchesShape(n, e, ctx, deps),
+  Match.when({ type: 'Shape' }, (shape, _e, engine, term, ctx, deps) =>
+    engine.matchesShape(term, shape, ctx, deps),
   ),
   Match.exhaustive,
 );
@@ -187,21 +196,21 @@ const extensionTcsOf: (
   seen: MutableHashSet.MutableHashSet<string>,
 ) => void = Match.fn(
   (
-    e: ShExJ.ShapeExpr,
+    shapeExpr: ShExJ.ShapeExpr,
     _engine: Engine,
     _out: Array<ShExJ.TripleConstraint>,
     _seen: MutableHashSet.MutableHashSet<string>,
-  ) => e,
+  ) => shapeExpr,
 ).pipe(
-  Match.when({ type: 'Shape' }, (e, _e, engine, out, seen) => {
-    addAll(out, engine.localTcs(e));
-    e.extends?.forEach((x) => engine.extensionTcs(x, out, seen));
+  Match.when({ type: 'Shape' }, (shape, _e, engine, out, seen) => {
+    addAll(out, engine.localTcs(shape));
+    shape.extends?.forEach((extend) => engine.extensionTcs(extend, out, seen));
   }),
-  Match.when({ type: Match.is('ShapeAnd', 'ShapeOr') }, (e, _e, engine, out, seen) => {
-    e.shapeExprs.forEach((c) => engine.extensionTcs(c, out, seen));
+  Match.when({ type: Match.is('ShapeAnd', 'ShapeOr') }, (entry, _e, engine, out, seen) => {
+    entry.shapeExprs.forEach((shapeExpr) => engine.extensionTcs(shapeExpr, out, seen));
   }),
-  Match.when({ type: 'ShapeNot' }, (e, _e, engine, out, seen) => {
-    engine.extensionTcs(e.shapeExpr, out, seen);
+  Match.when({ type: 'ShapeNot' }, (shapeNot, _e, engine, out, seen) => {
+    engine.extensionTcs(shapeNot.shapeExpr, out, seen);
   }),
   Match.orElse(() => undefined),
 );
@@ -213,11 +222,11 @@ const arcsOf = (
   valueOf: (q: Term.Quad) => Term.Term,
 ): Array<Arc> => {
   const seen = MutableHashSet.empty<string>();
-  return Arr.filterMap(Arr.fromIterable(quads), (q) => {
-    const t = Term.triple(q.subject, q.predicate, q.object);
-    if (MutableHashSet.has(seen, t.key)) return Result.failVoid;
-    MutableHashSet.add(seen, t.key);
-    return Result.succeed({ triple: t, dir, predicate: q.predicate.value, value: valueOf(q) });
+  return Array.filterMap(Array.fromIterable(quads), (quad) => {
+    const triple = Term.triple(quad.subject, quad.predicate, quad.object);
+    if (MutableHashSet.has(seen, triple.key)) return Result.failVoid;
+    MutableHashSet.add(seen, triple.key);
+    return Result.succeed({ triple, dir, predicate: quad.predicate.value, value: valueOf(quad) });
   });
 };
 
@@ -247,17 +256,17 @@ export class Engine {
   // Data access
   // ---------------------------------------------------------------------------
 
-  neighbourhood(n: Term.Term): ReadonlyArray<Arc> {
-    return Option.getOrElse(MutableHashMap.get(this.neighbourhoods, n.key), () => {
+  neighbourhood(term: Term.Term): ReadonlyArray<Arc> {
+    return Option.getOrElse(MutableHashMap.get(this.neighbourhoods, term.key), () => {
       const arcs = [
-        ...(Term.isResource(n) || Term.isTriple(n)
-          ? arcsOf(Dataset.match(this.dataset, { subject: n }), 'out', (q) => q.object)
+        ...(Term.isResource(term) || Term.isTriple(term)
+          ? arcsOf(Dataset.match(this.dataset, { subject: term }), 'out', (quad) => quad.object)
           : []),
-        ...(!Term.isVariable(n) && !Term.isDefaultGraph(n)
-          ? arcsOf(Dataset.match(this.dataset, { object: n }), 'in', (q) => q.subject)
+        ...(!Term.isVariable(term) && !Term.isDefaultGraph(term)
+          ? arcsOf(Dataset.match(this.dataset, { object: term }), 'in', (quad) => quad.subject)
           : []),
       ];
-      MutableHashMap.set(this.neighbourhoods, n.key, arcs);
+      MutableHashMap.set(this.neighbourhoods, term.key, arcs);
       return arcs;
     });
   }
@@ -267,9 +276,9 @@ export class Engine {
   // ---------------------------------------------------------------------------
 
   runSemActs(acts: ReadonlyArray<ShExJ.SemAct> = [], context: SemAct.SemActContext): Outcome {
-    return Arr.findFirst(acts, (act) => {
-      const r = this.handler(act, context);
-      return Option.isSome(r) && !r.value
+    return Array.findFirst(acts, (act) => {
+      const option = this.handler(act, context);
+      return Option.isSome(option) && !option.value
         ? Option.some(`semantic action <${act.name}> failed`)
         : Option.none();
     });
@@ -279,19 +288,19 @@ export class Engine {
   // Shape labels
   // ---------------------------------------------------------------------------
 
-  /** Validates `n` against a shape label (or a descendant) on its full neighbourhood. */
-  validateLabel(n: Term.Term, label: string, deps: Deps): Outcome {
-    return this.memoized(`${n.key}\u0000${label}`, deps, (local) =>
-      this.satisfiesDescendant(n, label, local),
+  /** Validates `term` against a shape label (or a descendant) on its full neighbourhood. */
+  validateLabel(term: Term.Term, label: string, deps: Deps): Outcome {
+    return this.memoized(`${term.key}\u0000${label}`, deps, (local) =>
+      this.satisfiesDescendant(term, label, local),
     );
   }
 
-  /** Validates `n` against the start shape expression. */
-  validateStart(n: Term.Term, deps: Deps): Outcome {
+  /** Validates `term` against the start shape expression. */
+  validateStart(term: Term.Term, deps: Deps): Outcome {
     const start = this.index.schema.start;
     if (start === undefined) return Option.some('the schema has no start shape');
-    return this.memoized(`${n.key}\u0000\u0000START`, deps, (local) =>
-      this.satisfies(n, start, FULL, local, Option.none()),
+    return this.memoized(`${term.key}\u0000\u0000START`, deps, (local) =>
+      this.satisfies(term, start, FULL, local, Option.none()),
     );
   }
 
@@ -313,53 +322,59 @@ export class Engine {
     const result = Result.try(() => check(local));
     MutableHashSet.remove(this.inProgress, key);
     if (Result.isFailure(result)) throw result.failure;
-    const r = result.success;
+    const resultSuccess = result.success;
     MutableHashSet.remove(local, key);
-    if (Option.isSome(r) || MutableHashSet.size(local) === 0)
-      MutableHashMap.set(this.cache, key, r);
-    Iterable.forEach(local, (d) => MutableHashSet.add(deps, d));
-    return r;
+    if (Option.isSome(resultSuccess) || MutableHashSet.size(local) === 0)
+      MutableHashMap.set(this.cache, key, resultSuccess);
+    Iterable.forEach(local, (digits) => MutableHashSet.add(deps, digits));
+    return resultSuccess;
   }
 
-  private satisfiesDescendant(n: Term.Term, label: string, deps: Deps): Outcome {
+  private satisfiesDescendant(term: Term.Term, label: string, deps: Deps): Outcome {
     const decl = HashMap.get(this.index.shapes, label);
     if (Option.isNone(decl)) return Option.some(`unknown shape ${label}`);
     const candidates = [
       label,
       ...Option.getOrElse(HashMap.get(this.index.descendants, label), () => []),
-    ].filter((l) => !Option.exists(HashMap.get(this.index.shapes, l), (d) => d.abstract === true));
-    if (Arr.isReadonlyArrayEmpty(candidates))
+    ].filter(
+      (line) =>
+        !Option.exists(
+          HashMap.get(this.index.shapes, line),
+          (shapeDecl) => shapeDecl.abstract === true,
+        ),
+    );
+    if (Array.isReadonlyArrayEmpty(candidates))
       return Option.some(`${label} is abstract and has no concrete extension`);
     let first: Outcome = Option.none();
-    const found = Arr.some(candidates, (c) => {
+    const found = Array.some(candidates, (candidate) => {
       const target: Option.Option<Target> =
-        c === label ? Option.none() : Option.some({ label, count: 0 });
-      const r = this.satisfiesDecl(
-        n,
-        c,
+        candidate === label ? Option.none() : Option.some({ label, count: 0 });
+      const outcome = this.satisfiesDecl(
+        term,
+        candidate,
         { arcs: Option.none(), target, partitionClosed: false },
         deps,
       );
       if (
-        Option.isNone(r) &&
-        Option.match(target, { onNone: () => true, onSome: (t) => t.count > 0 })
+        Option.isNone(outcome) &&
+        Option.match(target, { onNone: () => true, onSome: (value) => value.count > 0 })
       )
         return true;
       if (Option.isNone(first))
-        first = Option.orElse(r, () =>
-          Option.some(`${n.key} matches ${c} but not through ${label}`),
+        first = Option.orElse(outcome, () =>
+          Option.some(`${term.key} matches ${candidate} but not through ${label}`),
         );
       return false;
     });
     return found ? success : first;
   }
 
-  private satisfiesDecl(n: Term.Term, label: string, ctx: Ctx, deps: Deps): Outcome {
+  private satisfiesDecl(term: Term.Term, label: string, ctx: Ctx, deps: Deps): Outcome {
     const found = HashMap.get(this.index.shapes, label);
     if (Option.isNone(found)) return Option.some(`unknown shape ${label}`);
     const decl = found.value;
-    return Arr.findFirst([...(decl.restricts ?? []), decl.shapeExpr], (e) =>
-      this.satisfies(n, e, ctx, deps, Option.some(label)),
+    return Array.findFirst([...(decl.restricts ?? []), decl.shapeExpr], (shapeExprOrRef) =>
+      this.satisfies(term, shapeExprOrRef, ctx, deps, Option.some(label)),
     );
   }
 
@@ -368,20 +383,24 @@ export class Engine {
   // ---------------------------------------------------------------------------
 
   satisfies(
-    n: Term.Term,
-    e: ShExJ.ShapeExprOrRef,
+    term: Term.Term,
+    shapeExprOrRef: ShExJ.ShapeExprOrRef,
     ctx: Ctx,
     deps: Deps,
     declLabel: Option.Option<string>,
   ): Outcome {
-    if (Predicate.isString(e)) {
-      if (Option.isNone(ctx.arcs)) return this.validateLabel(n, e, deps);
-      const r = this.satisfiesDecl(n, e, ctx, deps);
-      if (Option.isNone(r) && Option.isSome(ctx.target) && ctx.target.value.label === e)
+    if (Predicate.isString(shapeExprOrRef)) {
+      if (Option.isNone(ctx.arcs)) return this.validateLabel(term, shapeExprOrRef, deps);
+      const outcome = this.satisfiesDecl(term, shapeExprOrRef, ctx, deps);
+      if (
+        Option.isNone(outcome) &&
+        Option.isSome(ctx.target) &&
+        ctx.target.value.label === shapeExprOrRef
+      )
         ctx.target.value.count++;
-      return r;
+      return outcome;
     }
-    return satisfiesExpr(e, this, n, ctx, deps, declLabel);
+    return satisfiesExpr(shapeExprOrRef, this, term, ctx, deps, declLabel);
   }
 
   // ---------------------------------------------------------------------------
@@ -403,7 +422,7 @@ export class Engine {
     }
     if (te.type === 'TripleConstraint') {
       if (!out.includes(te)) out.push(te);
-    } else te.expressions.forEach((c) => this.tcsOf(c, out, seen));
+    } else te.expressions.forEach((expression) => this.tcsOf(expression, out, seen));
   }
 
   localTcs(shape: ShExJ.Shape): ReadonlyArray<ShExJ.TripleConstraint> {
@@ -417,45 +436,50 @@ export class Engine {
 
   /** All triple constraints of the shapes an extension refers to (recursively). */
   extensionTcs(
-    e: ShExJ.ShapeExprOrRef,
+    shapeExprOrRef: ShExJ.ShapeExprOrRef,
     out: Array<ShExJ.TripleConstraint>,
     seen: MutableHashSet.MutableHashSet<string>,
   ): void {
-    if (Predicate.isString(e)) {
-      if (MutableHashSet.has(seen, e)) return;
-      MutableHashSet.add(seen, e);
-      const decl = HashMap.get(this.index.shapes, e);
+    if (Predicate.isString(shapeExprOrRef)) {
+      if (MutableHashSet.has(seen, shapeExprOrRef)) return;
+      MutableHashSet.add(seen, shapeExprOrRef);
+      const decl = HashMap.get(this.index.shapes, shapeExprOrRef);
       if (Option.isSome(decl)) {
-        decl.value.restricts?.forEach((r) => this.extensionTcs(r, out, seen));
+        decl.value.restricts?.forEach((restrict) => this.extensionTcs(restrict, out, seen));
         this.extensionTcs(decl.value.shapeExpr, out, seen);
       }
       return;
     }
-    extensionTcsOf(e, this, out, seen);
+    extensionTcsOf(shapeExprOrRef, this, out, seen);
   }
 
-  matchesShape(n: Term.Term, shape: ShExJ.Shape, ctx: Ctx, deps: Deps): Outcome {
-    const arcs = Option.getOrElse(ctx.arcs, () => this.neighbourhood(n));
+  matchesShape(term: Term.Term, shape: ShExJ.Shape, ctx: Ctx, deps: Deps): Outcome {
+    const arcs = Option.getOrElse(ctx.arcs, () => this.neighbourhood(term));
     const closed = shape.closed === true || ctx.partitionClosed;
     const local = this.localTcs(shape);
     const extensions = shape.extends ?? [];
-    const extTcs = Arr.map(extensions, (x) => {
+    const extTcs = Array.map(extensions, (extension) => {
       const out: Array<ShExJ.TripleConstraint> = [];
-      this.extensionTcs(x, out, MutableHashSet.empty());
+      this.extensionTcs(extension, out, MutableHashSet.empty());
       return out;
     });
-    const all = Arr.dedupeWith([...local, ...Arr.flatten(extTcs)], (a, b) => a === b);
-    const localIndex: LocalIndex = new WeakMap(Arr.map(local, (tc, i) => [tc, i] as const));
+    const all = Array.dedupeWith(
+      [...local, ...Array.flatten(extTcs)],
+      (left, right) => left === right,
+    );
+    const localIndex: LocalIndex = new WeakMap(
+      Array.map(local, (tc, index) => [tc, index] as const),
+    );
     const extGroupsOf = new WeakMap<ShExJ.TripleConstraint, Array<number>>();
-    extTcs.forEach((group, i) =>
+    extTcs.forEach((group, index) =>
       group.forEach((tc) => {
         if (localIndex.has(tc)) return;
-        const g = extGroupsOf.get(tc);
-        if (g === undefined) extGroupsOf.set(tc, [i]);
-        else g.push(i);
+        const value = extGroupsOf.get(tc);
+        if (value === undefined) extGroupsOf.set(tc, [index]);
+        else value.push(index);
       }),
     );
-    const byPredicate = Arr.groupBy(
+    const byPredicate = Array.groupBy(
       all,
       (tc) => `${tc.inverse === true ? 'in' : 'out'} ${tc.predicate}`,
     );
@@ -471,12 +495,12 @@ export class Engine {
     ) => {
       const ck = `${all.indexOf(tc)} ${arc.value.key}`;
       return Option.getOrElse(MutableHashMap.get(valueCache, ck), () => {
-        const r = this.satisfies(arc.value, valueExpr, FULL, deps, Option.none());
-        MutableHashMap.set(valueCache, ck, r);
-        return r;
+        const outcome = this.satisfies(arc.value, valueExpr, FULL, deps, Option.none());
+        MutableHashMap.set(valueCache, ck, outcome);
+        return outcome;
       });
     };
-    const arcFailure = Arr.findFirst(arcs, (arc): Outcome => {
+    const arcFailure = Array.findFirst(arcs, (arc): Outcome => {
       const tcs = byPredicate[`${arc.dir} ${arc.predicate}`];
       if (tcs === undefined) {
         return arc.dir === 'out' && closed
@@ -484,14 +508,14 @@ export class Engine {
           : success;
       }
       let firstReason: Outcome = Option.none();
-      const ok = Arr.filter(tcs, (tc) => {
+      const ok = Array.filter(tcs, (tc) => {
         if (tc.valueExpr === undefined) return true;
-        const r = valueOutcome(tc, tc.valueExpr, arc);
-        if (Option.isNone(r)) return true;
-        if (Option.isNone(firstReason)) firstReason = r;
+        const outcome = valueOutcome(tc, tc.valueExpr, arc);
+        if (Option.isNone(outcome)) return true;
+        if (Option.isNone(firstReason)) firstReason = outcome;
         return false;
       });
-      if (Arr.isReadonlyArrayEmpty(ok)) {
+      if (Array.isReadonlyArrayEmpty(ok)) {
         return MutableHashSet.has(extra, arc.predicate)
           ? success
           : Option.some(
@@ -510,16 +534,16 @@ export class Engine {
     let firstFailure: Outcome = Option.none();
 
     const tryAssignment = (): Outcome => {
-      const counts = Array.from({ length: local.length }, () => 0);
+      const counts = globalThis.Array.from({ length: local.length }, () => 0);
       const partitions: Array<Array<Arc>> = extensions.map(() => []);
-      const keyParts = Arr.filterMap(assignment, ({ arc, tc }) => {
+      const keyParts = Array.filterMap(assignment, ({ arc, tc }) => {
         const li = localIndex.get(tc);
         if (li !== undefined) {
           counts[li] = (counts[li] ?? 0) + 1;
           return hasTcSemActs ? Result.succeed(`L${li}`) : Result.failVoid;
         }
         const groups = extGroupsOf.get(tc) ?? [];
-        groups.forEach((g) => partitions[g]?.push(arc));
+        groups.forEach((group) => partitions[group]?.push(arc));
         return Result.succeed(`E${groups.join('.')}`);
       });
       const key = `${counts.join(',')}|${keyParts.join('-')}`;
@@ -528,58 +552,63 @@ export class Engine {
       // Local triple expression.
       if (shape.expression !== undefined) {
         if (!this.matchBag(shape.expression, counts, localIndex)) {
-          return Option.some(`the triples of ${n.key} do not match the triple expression`);
+          return Option.some(`the triples of ${term.key} do not match the triple expression`);
         }
-      } else if (counts.some((c) => c > 0)) return Option.some('unexpected triples');
+      } else if (counts.some((count) => count > 0)) return Option.some('unexpected triples');
       // Extensions.
-      const extFailure = Arr.findFirst(extensions, (x, i) =>
+      const extFailure = Array.findFirst(extensions, (extension, index) =>
         this.satisfies(
-          n,
-          x,
-          { arcs: Option.some(partitions[i] ?? []), target: ctx.target, partitionClosed: closed },
+          term,
+          extension,
+          {
+            arcs: Option.some(partitions[index] ?? []),
+            target: ctx.target,
+            partitionClosed: closed,
+          },
           deps,
           Option.none(),
         ),
       );
       if (Option.isSome(extFailure)) return extFailure;
       // Semantic actions.
-      const matched = Arr.map(assignment, ({ arc }) => arc.triple);
-      const tcFailure = Arr.findFirst(assignment, ({ arc, tc }) =>
+      const matched = Array.map(assignment, ({ arc }) => arc.triple);
+      const tcFailure = Array.findFirst(assignment, ({ arc, tc }) =>
         localIndex.has(tc)
           ? this.runSemActs(tc.semActs, {
               site: 'tripleConstraint',
-              node: Option.some(n),
+              node: Option.some(term),
               triple: arc.triple,
             })
           : success,
       );
       if (Option.isSome(tcFailure)) return tcFailure;
       if (shape.expression !== undefined) {
-        const r = this.groupSemActs(shape.expression, counts, localIndex, n, matched);
-        if (Option.isSome(r)) return r;
+        const outcome = this.groupSemActs(shape.expression, counts, localIndex, term, matched);
+        if (Option.isSome(outcome)) return outcome;
       }
       return this.runSemActs(shape.semActs, {
         site: 'shape',
-        node: Option.some(n),
+        node: Option.some(term),
         triples: matched,
       });
     };
 
-    const search = (i: number): boolean => {
-      const choice = choices[i];
+    const search = (index: number): boolean => {
+      const choice = choices[index];
       if (choice === undefined) {
-        const r = tryAssignment();
-        if (Option.isNone(r)) return true;
-        if (r.value !== 'duplicate partition' && Option.isNone(firstFailure)) firstFailure = r;
+        const outcome = tryAssignment();
+        if (Option.isNone(outcome)) return true;
+        if (outcome.value !== 'duplicate partition' && Option.isNone(firstFailure))
+          firstFailure = outcome;
         return false;
       }
-      return Arr.some(choice.tcs, (tc) => {
-        assignment[i] = { arc: choice.arc, tc };
-        return search(i + 1);
+      return Array.some(choice.tcs, (tc) => {
+        assignment[index] = { arc: choice.arc, tc };
+        return search(index + 1);
       });
     };
     if (search(0)) return success;
-    return Option.orElse(firstFailure, () => Option.some(`${n.key} does not match the shape`));
+    return Option.orElse(firstFailure, () => Option.some(`${term.key} does not match the shape`));
   }
 
   // ---------------------------------------------------------------------------
@@ -593,7 +622,7 @@ export class Engine {
     localIndex: LocalIndex,
   ): boolean {
     const zero = bagKey(counts.map(() => 0));
-    return this.step(te, counts, localIndex, 0).some((b) => bagKey(b) === zero);
+    return this.step(te, counts, localIndex, 0).some((bound) => bagKey(bound) === zero);
   }
 
   private resolveTe(te: ShExJ.TripleExprOrRef): Option.Option<ShExJ.TripleExpr> {
@@ -612,41 +641,45 @@ export class Engine {
     const te = resolved.value;
     const { min, max } = cardinality(te);
     if (te.type === 'TripleConstraint') {
-      const k = localIndex.get(te);
-      if (k === undefined) return min === 0 ? [bag] : [];
-      const avail = bag[k] ?? 0;
+      const position = localIndex.get(te);
+      if (position === undefined) return min === 0 ? [bag] : [];
+      const avail = bag[position] ?? 0;
       const hi = Math.min(max, avail);
       return hi < min
         ? []
-        : Arr.map(Arr.range(min, hi), (c) => {
+        : Array.map(Array.range(min, hi), (code) => {
             const nb = bag.slice();
-            nb[k] = avail - c;
+            nb[position] = avail - code;
             return nb;
           });
     }
-    const once = (b: ReadonlyArray<number>): Array<ReadonlyArray<number>> =>
+    const once = (bound: ReadonlyArray<number>): Array<ReadonlyArray<number>> =>
       te.type === 'OneOf'
-        ? dedupe(te.expressions.flatMap((x) => this.step(x, b, localIndex, depth + 1)))
-        : Arr.reduce(te.expressions, [b], (sets: Array<ReadonlyArray<number>>, x) =>
-            Arr.isReadonlyArrayEmpty(sets)
+        ? dedupe(
+            te.expressions.flatMap((expression) =>
+              this.step(expression, bound, localIndex, depth + 1),
+            ),
+          )
+        : Array.reduce(te.expressions, [bound], (sets: Array<ReadonlyArray<number>>, expression) =>
+            Array.isReadonlyArrayEmpty(sets)
               ? sets
-              : dedupe(sets.flatMap((s) => this.step(x, s, localIndex, depth + 1))),
+              : dedupe(sets.flatMap((set) => this.step(expression, set, localIndex, depth + 1))),
           );
     const result = MutableHashMap.empty<string, ReadonlyArray<number>>();
     if (min === 0) MutableHashMap.set(result, bagKey(bag), bag);
-    iterate({ i: 1, frontier: [bag] }, ({ i, frontier }) => {
-      if (i > max || Arr.isReadonlyArrayEmpty(frontier)) return Option.none();
+    iterate({ i: 1, frontier: [bag] }, ({ i: index, frontier }) => {
+      if (index > max || Array.isReadonlyArrayEmpty(frontier)) return Option.none();
       const next = dedupe(frontier.flatMap(once));
-      if (i < min) return Option.some({ i: i + 1, frontier: next });
-      const fresh = Arr.filter(next, (b) => {
-        const k = bagKey(b);
-        if (MutableHashMap.has(result, k)) return false;
-        MutableHashMap.set(result, k, b);
+      if (index < min) return Option.some({ i: index + 1, frontier: next });
+      const fresh = Array.filter(next, (bound) => {
+        const bagKeyText = bagKey(bound);
+        if (MutableHashMap.has(result, bagKeyText)) return false;
+        MutableHashMap.set(result, bagKeyText, bound);
         return true;
       });
-      return Option.some({ i: i + 1, frontier: fresh });
+      return Option.some({ i: index + 1, frontier: fresh });
     });
-    return Arr.fromIterable(MutableHashMap.values(result));
+    return Array.fromIterable(MutableHashMap.values(result));
   }
 
   /** Runs the semantic actions of the groups (EachOf/OneOf) that took part in a match. */
@@ -654,7 +687,7 @@ export class Engine {
     te0: ShExJ.TripleExprOrRef,
     counts: ReadonlyArray<number>,
     localIndex: LocalIndex,
-    n: Term.Term,
+    term: Term.Term,
     triples: ReadonlyArray<Term.Triple>,
   ): Outcome {
     const visit = (
@@ -669,24 +702,24 @@ export class Engine {
       if (Option.isNone(resolved)) return unused;
       const te = resolved.value;
       if (te.type === 'TripleConstraint') {
-        const k = localIndex.get(te);
-        return { used: k !== undefined && (counts[k] ?? 0) > 0, r: success };
+        const position = localIndex.get(te);
+        return { used: position !== undefined && (counts[position] ?? 0) > 0, r: success };
       }
       let used = false;
-      const failed = Arr.findFirst(te.expressions, (x) => {
-        const v = visit(x, seen);
-        if (Option.isSome(v.r)) return Option.some(v);
-        used ||= v.used;
+      const failed = Array.findFirst(te.expressions, (expression) => {
+        const visitResult = visit(expression, seen);
+        if (Option.isSome(visitResult.r)) return Option.some(visitResult);
+        used ||= visitResult.used;
         return Option.none();
       });
       if (Option.isSome(failed)) return failed.value;
       if (used || cardinality(te).min > 0) {
-        const r = this.runSemActs(te.semActs, {
+        const semActs = this.runSemActs(te.semActs, {
           site: 'tripleExpression',
-          node: Option.some(n),
+          node: Option.some(term),
           triples,
         });
-        if (Option.isSome(r)) return { used, r };
+        if (Option.isSome(semActs)) return { used, r: semActs };
       }
       return { used, r: success };
     };

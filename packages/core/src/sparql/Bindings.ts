@@ -7,7 +7,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Equal from 'effect/Equal';
 import * as Hash from 'effect/Hash';
 import { NodeInspectSymbol } from 'effect/Inspectable';
@@ -15,7 +15,7 @@ import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import { pipeArguments, type Pipeable } from 'effect/Pipeable';
-import { hasProperty } from 'effect/Predicate';
+import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
 import type * as Term from '../Term.ts';
 import * as StringMap from './internal/stringMap.ts';
@@ -68,8 +68,8 @@ export class Bindings
   /** A canonical string identifying this solution (used for hashing and DISTINCT). */
   get key(): string {
     if (Option.isSome(this.#key)) return this.#key.value;
-    const key = Arr.sort(this.map, byName)
-      .map(([n, t]) => `${n}=${t.key}`)
+    const key = Array.sort(this.map, byName)
+      .map(([name, groundTerm]) => `${name}=${groundTerm.key}`)
       .join('\u0000');
     this.#key = Option.some(key);
     return key;
@@ -92,11 +92,13 @@ export class Bindings
   }
 
   toJSON(): Readonly<Record<string, string>> {
-    return Record.fromEntries(Array.from(this.map, ([k, v]) => [k, v.toString()]));
+    return Record.fromEntries(
+      globalThis.Array.from(this.map, ([key, value]) => [key, value.toString()]),
+    );
   }
 
   toString(): string {
-    return `{ ${Array.from(this.map, ([k, v]) => `?${k} → ${v.toString()}`).join(', ')} }`;
+    return `{ ${globalThis.Array.from(this.map, ([key, value]) => `?${key} → ${value.toString()}`).join(', ')} }`;
   }
 
   [NodeInspectSymbol](): Readonly<Record<string, string>> {
@@ -108,9 +110,11 @@ export class Bindings
  * @since 0.1.0
  * @category guards
  */
-export const isBindings = (u: unknown): u is Bindings => hasProperty(u, TypeId);
+export const isBindings = (input: unknown): input is Bindings =>
+  Predicate.hasProperty(input, TypeId);
 
-const isEqualBindings = (that: Equal.Equal): that is Bindings => hasProperty(that, TypeId);
+const isEqualBindings = (that: Equal.Equal): that is Bindings =>
+  Predicate.hasProperty(that, TypeId);
 
 /**
  * The empty solution mapping (the join identity).
@@ -128,8 +132,8 @@ export const fromEntries = (
   entries: Iterable<readonly [string, Term.GroundTerm | undefined]>,
 ): Bindings => {
   const map = StringMap.empty<Term.GroundTerm>();
-  Iterable.forEach(entries, ([k, v]) => {
-    if (v !== undefined) map.set(k, v);
+  Iterable.forEach(entries, ([key, value]) => {
+    if (value !== undefined) map.set(key, value);
   });
   return new Bindings(map);
 };
@@ -174,7 +178,8 @@ export const has = (self: Bindings, name: string): boolean => self.map.has(name)
  * @since 0.1.0
  * @category getters
  */
-export const variables = (self: Bindings): ReadonlyArray<string> => Array.from(self.map.keys());
+export const variables = (self: Bindings): ReadonlyArray<string> =>
+  globalThis.Array.from(self.map.keys());
 
 /**
  * Binds a variable (replacing any existing binding).
@@ -208,11 +213,11 @@ export const remove = (self: Bindings, name: string): Bindings => {
  * @since 0.1.0
  * @category predicates
  */
-export const compatible = (a: Bindings, b: Bindings): boolean => {
-  const [small, large] = a.map.size <= b.map.size ? [a, b] : [b, a];
-  return !Iterable.some(small.map, ([k, v]) => {
-    const w = large.map.get(k);
-    return w !== undefined && w.key !== v.key;
+export const compatible = (left: Bindings, right: Bindings): boolean => {
+  const [small, large] = left.map.size <= right.map.size ? [left, right] : [right, left];
+  return !Iterable.some(small.map, ([key, value]) => {
+    const groundTerm = large.map.get(key);
+    return groundTerm !== undefined && groundTerm.key !== value.key;
   });
 };
 
@@ -222,9 +227,9 @@ export const compatible = (a: Bindings, b: Bindings): boolean => {
  * @since 0.1.0
  * @category predicates
  */
-export const sharesVariable = (a: Bindings, b: Bindings): boolean => {
-  const [small, large] = a.map.size <= b.map.size ? [a, b] : [b, a];
-  return Iterable.some(small.map.keys(), (k) => large.map.has(k));
+export const sharesVariable = (left: Bindings, right: Bindings): boolean => {
+  const [small, large] = left.map.size <= right.map.size ? [left, right] : [right, left];
+  return Iterable.some(small.map.keys(), (key) => large.map.has(key));
 };
 
 /**
@@ -233,15 +238,15 @@ export const sharesVariable = (a: Bindings, b: Bindings): boolean => {
  * @since 0.1.0
  * @category combinators
  */
-export const merge = (a: Bindings, b: Bindings): Bindings | undefined => {
-  if (b.map.size === 0) return a;
-  if (a.map.size === 0) return b;
-  const map = StringMap.copy(a.map);
+export const merge = (left: Bindings, right: Bindings): Bindings | undefined => {
+  if (right.map.size === 0) return left;
+  if (left.map.size === 0) return right;
+  const map = StringMap.copy(left.map);
   // The first variable bound to different terms, if any (the others are merged in on the way).
-  const clash = Iterable.some(b.map, ([k, v]) => {
-    const w = map.get(k);
-    if (w !== undefined) return w.key !== v.key;
-    map.set(k, v);
+  const clash = Iterable.some(right.map, ([key, value]) => {
+    const groundTerm = map.get(key);
+    if (groundTerm !== undefined) return groundTerm.key !== value.key;
+    map.set(key, value);
     return false;
   });
   return clash ? undefined : new Bindings(map);
@@ -255,9 +260,9 @@ export const merge = (a: Bindings, b: Bindings): Bindings | undefined => {
  */
 export const project = (self: Bindings, names: ReadonlyArray<string>): Bindings => {
   const map = StringMap.empty<Term.GroundTerm>();
-  names.forEach((n) => {
-    const v = self.map.get(n);
-    if (v !== undefined) map.set(n, v);
+  names.forEach((name) => {
+    const groundTerm = self.map.get(name);
+    if (groundTerm !== undefined) map.set(name, groundTerm);
   });
   return map.size === self.map.size ? self : new Bindings(map);
 };

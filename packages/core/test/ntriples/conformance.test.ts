@@ -35,17 +35,17 @@ const readManifest = (dir: string): ReadonlyArray<Entry> => {
   const ids = MutableHashSet.fromIterable([
     ...listed
       .split('\n')
-      .map((l) => l.replace(/#.*$/, '').trim())
-      .flatMap((l) => l.split(/\s+/))
-      .filter((l) => l !== ''),
+      .map((part) => part.replace(/#.*$/, '').trim())
+      .flatMap((line) => line.split(/\s+/))
+      .filter((line) => line !== ''),
     // Recover `<#x>` entries whose `#` was stripped above.
-    ...Array.from(listed.matchAll(/<#[^>]+>/g), (m) => m[0]),
+    ...Array.from(listed.matchAll(/<#[^>]+>/g), (match) => match[0]),
   ]);
   const block = /^(\S+)\s+(?:rdf:type|a)\s+rdft:(\w+)\s*;([\s\S]*?)(?:^\s*\.\s*$|\s\.\s*$)/gm;
-  return Array.from(text.matchAll(block)).flatMap((m): Array<Entry> => {
-    const id = m[1];
-    const type = m[2];
-    const body = m[3];
+  return Array.from(text.matchAll(block)).flatMap((match): Array<Entry> => {
+    const id = match[1];
+    const type = match[2];
+    const body = match[3];
     if (id === undefined || type === undefined || body === undefined) return [];
     if (!MutableHashSet.has(ids, id)) return [];
     const action = /mf:action\s+<([^>]+)>/.exec(body)?.[1];
@@ -74,8 +74,8 @@ const manifests = [
 ];
 
 const chunked = (text: string, size: number): Stream.Stream<string> => {
-  const chunks = Array.from({ length: Math.ceil(text.length / size) }, (_, i) =>
-    text.slice(i * size, (i + 1) * size),
+  const chunks = Array.from({ length: Math.ceil(text.length / size) }, (_, index) =>
+    text.slice(index * size, (index + 1) * size),
   );
   return Stream.fromIterable(chunks);
 };
@@ -107,7 +107,7 @@ const positive = (codec: Codec, entry: Entry): Effect.Effect<void, Failure> =>
         const streamed = yield* Stream.runCollect(
           codec.parseStream(chunked(input, size), { blankNodePrefix: '' }),
         );
-        expect(streamed.map((q) => q.key)).toEqual(quads.map((q) => q.key));
+        expect(streamed.map((quad) => quad.key)).toEqual(quads.map((quad) => quad.key));
       }),
       { concurrency: 1, discard: true },
     );

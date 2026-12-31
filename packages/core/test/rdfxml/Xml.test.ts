@@ -9,34 +9,36 @@ import { Xml } from '../../src/rdfxml/index.ts';
 import { growth, LINEAR } from '../utils/growth.ts';
 
 const parseOk = (input: string): Xml.Document => {
-  const r = Xml.parseResult(input);
-  if (Result.isFailure(r)) assert.fail(r.failure.message);
-  return r.success;
+  const result = Xml.parseResult(input);
+  if (Result.isFailure(result)) assert.fail(result.failure.message);
+  return result.success;
 };
 
 const parseErr = (input: string): Xml.XmlParseError => {
-  const r = Xml.parseResult(input);
-  if (Result.isSuccess(r)) assert.fail('expected a parse error');
-  return r.failure;
+  const result = Xml.parseResult(input);
+  if (Result.isSuccess(result)) assert.fail('expected a parse error');
+  return result.failure;
 };
 
 const elements = (el: Xml.Element): Array<Xml.Element> =>
-  el.children.filter((c): c is Xml.Element => Predicate.isTagged(c, 'Element'));
+  el.children.filter((child): child is Xml.Element => Predicate.isTagged(child, 'Element'));
 
 const laughs = (body: string) =>
   `<!DOCTYPE a [<!ENTITY l0 "${body}">${Array.from(
     { length: 9 },
-    (_, i) => `<!ENTITY l${i + 1} "${`&l${i};`.repeat(10)}">`,
+    (_, index) => `<!ENTITY l${index + 1} "${`&l${index};`.repeat(10)}">`,
   ).join('')}]><a>&l9;</a>`;
 
-const attributes = (n: number) => Array.from({ length: n }, (_, i) => `a${i}="${i}"`).join(' ');
+const attributes = (count: number) =>
+  Array.from({ length: count }, (_, index) => `a${index}="${index}"`).join(' ');
 
-const deep = (n: number) => '<a>'.repeat(n) + '</a>'.repeat(n);
+const deep = (count: number) => '<a>'.repeat(count) + '</a>'.repeat(count);
 
-const chain = (n: number, open: string, close: string) =>
+const chain = (count: number, open: string, close: string) =>
   `<!DOCTYPE a [${Array.from(
-    { length: n },
-    (_, i) => `<!ENTITY e${i} "${open}${i + 1 < n ? `&e${i + 1};` : ''}${close}">`,
+    { length: count },
+    (_, index) =>
+      `<!ENTITY e${index} "${open}${index + 1 < count ? `&e${index + 1};` : ''}${close}">`,
   ).join('')}]>`;
 
 describe('Xml.parse', () => {
@@ -55,7 +57,13 @@ describe('Xml.parse', () => {
       const root = doc.root;
       expect(root.localName).toBe('root');
       expect(root.namespace).toEqual(Option.some('urn:a'));
-      expect(root.attributes.map((a) => [a.namespace, a.localName, a.value])).toEqual([
+      expect(
+        root.attributes.map((attribute) => [
+          attribute.namespace,
+          attribute.localName,
+          attribute.value,
+        ]),
+      ).toEqual([
         [Option.some('urn:a'), 'x', '1'],
         [Option.none(), 'y', '2'],
       ]);
@@ -114,9 +122,13 @@ describe('Xml.parse', () => {
     expect(Option.getOrUndefined(HashMap.get(doctype?.entities ?? HashMap.empty(), 'name'))).toBe(
       'World',
     );
-    const attrs = Record.fromEntries(doc.root.attributes.map((a) => [a.localName, a.value]));
+    const attrs = Record.fromEntries(
+      doc.root.attributes.map((attribute) => [attribute.localName, attribute.value]),
+    );
     expect(attrs).toEqual({ tok: 'a', a: 'Hello World', kind: 'default' });
-    expect(doc.root.attributes.find((a) => a.localName === 'kind')?.defaulted).toBe(true);
+    expect(doc.root.attributes.find((attribute) => attribute.localName === 'kind')?.defaulted).toBe(
+      true,
+    );
     expect(doc.root.children).toMatchObject([
       { _tag: 'Text', value: 'Hello World! ' },
       { _tag: 'Element', localName: 'b', namespace: Option.some('urn:b') },
@@ -125,11 +137,11 @@ describe('Xml.parse', () => {
   });
 
   it('reports well-formedness errors with positions', () => {
-    const e = parseErr('<r>\n  <a></b>\n</r>');
-    expect(e._tag).toBe('XmlParseError');
-    expect(e.message).toContain('Mismatched end tag');
-    expect(e.line).toBe(2);
-    expect(e.column).toBe(6);
+    const err = parseErr('<r>\n  <a></b>\n</r>');
+    expect(err._tag).toBe('XmlParseError');
+    expect(err.message).toContain('Mismatched end tag');
+    expect(err.line).toBe(2);
+    expect(err.column).toBe(6);
   });
 
   it.each([
@@ -186,23 +198,27 @@ describe('Xml.parse', () => {
   });
 
   it('parses many references to entities with markup in linear time', () => {
-    const entities = Array.from({ length: 3000 }, (_, i) => `<!ENTITY e${i} "<b/>">`).join('');
-    const document = (n: number) => `<!DOCTYPE a [${entities}]><a>${'&e0;'.repeat(n)}</a>`;
+    const entities = Array.from({ length: 3000 }, (_, index) => `<!ENTITY e${index} "<b/>">`).join(
+      '',
+    );
+    const document = (count: number) => `<!DOCTYPE a [${entities}]><a>${'&e0;'.repeat(count)}</a>`;
     expect(parseOk(document(20_000)).root.children).toHaveLength(20_000);
-    expect(growth((n) => parseOk(document(n)), 20_000)).toBeLessThan(LINEAR);
+    expect(growth((count) => parseOk(document(count)), 20_000)).toBeLessThan(LINEAR);
   });
 
-  it.each([3, 40])('finds duplicate attributes in a start tag with %i attributes', (n) => {
-    expect(parseOk(`<e ${attributes(n)}/>`).root.attributes).toHaveLength(n);
-    expect(parseErr(`<e ${attributes(n)} a1="x"/>`).message).toContain('Duplicate attribute "a1"');
+  it.each([3, 40])('finds duplicate attributes in a start tag with %i attributes', (count) => {
+    expect(parseOk(`<e ${attributes(count)}/>`).root.attributes).toHaveLength(count);
+    expect(parseErr(`<e ${attributes(count)} a1="x"/>`).message).toContain(
+      'Duplicate attribute "a1"',
+    );
     expect(
-      parseErr(`<e xmlns:p="u" xmlns:q="u" ${attributes(n)} p:z="1" q:z="2"/>`).message,
+      parseErr(`<e xmlns:p="u" xmlns:q="u" ${attributes(count)} p:z="1" q:z="2"/>`).message,
     ).toContain('Duplicate attribute "{u}z"');
     const root = parseOk(
-      `<!DOCTYPE e [<!ATTLIST e a1 CDATA "d" b CDATA "d">]><e ${attributes(n)}/>`,
+      `<!DOCTYPE e [<!ATTLIST e a1 CDATA "d" b CDATA "d">]><e ${attributes(count)}/>`,
     ).root;
-    expect(root.attributes.find((a) => a.name === 'a1')?.value).toBe('1');
-    expect(root.attributes.find((a) => a.name === 'b')?.defaulted).toBe(true);
+    expect(root.attributes.find((attribute) => attribute.name === 'a1')?.value).toBe('1');
+    expect(root.attributes.find((attribute) => attribute.name === 'b')?.defaulted).toBe(true);
   });
 
   it('reports positions on later lines and back on earlier ones', () => {
@@ -216,7 +232,7 @@ describe('Xml.parse', () => {
 
   it('counts \\r\\n, \\r and \\n as line ends, and offsets in the input as written', () => {
     const children = elements(parseOk('<a>\r\n<b/>\r<c/>\n<d/></a>').root);
-    expect(children.map((c) => c.position)).toEqual([
+    expect(children.map((child) => child.position)).toEqual([
       { offset: 5, line: 2, column: 1 },
       { offset: 10, line: 3, column: 1 },
       { offset: 15, line: 4, column: 1 },
@@ -235,10 +251,13 @@ describe('Xml.parse', () => {
       '<?xml version="1.0"?>\n<!-- c -->\n<?pi x?>\n<!DOCTYPE a [<!ENTITY e "x&#65;y"><!ENTITY % p "q"><!ENTITY s SYSTEM "s.xml"><!ENTITY e "ignored">]><a>&e;</a>',
     );
     expect(doc.root.children).toMatchObject([{ _tag: 'Text', value: 'xAy' }]);
-    expect([...Option.match(doc.doctype, { onNone: () => [], onSome: (d) => d.entities })]).toEqual(
-      [['e', 'xAy']],
-    );
-    expect(doc.prolog.map((n) => n._tag)).toEqual(['Comment', 'ProcessingInstruction']);
+    expect([
+      ...Option.match(doc.doctype, {
+        onNone: () => [],
+        onSome: (documentType) => documentType.entities,
+      }),
+    ]).toEqual([['e', 'xAy']]);
+    expect(doc.prolog.map((node) => node._tag)).toEqual(['Comment', 'ProcessingInstruction']);
   });
 
   it('reads no internal subset without a DOCTYPE in the prolog', () => {

@@ -5,7 +5,7 @@
  * @since 0.1.0
  */
 import * as BigDecimal from 'effect/BigDecimal';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as HashSet from 'effect/HashSet';
 import * as Match from 'effect/Match';
 import * as MutableHashMap from 'effect/MutableHashMap';
@@ -35,7 +35,7 @@ const MONTH = '(?:0[1-9]|1[0-2])';
 const DAY = '(?:0[1-9]|[12]\\d|3[01])';
 const TIME = '(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?|24:00:00(?:\\.0+)?)';
 
-const re = (s: string) => new RegExp(`^${s}$`);
+const re = (text: string) => new RegExp(`^${text}$`);
 
 const INTEGER = /^[+-]?\d+$/;
 const LANGUAGE = /^[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*$/;
@@ -106,7 +106,7 @@ const integerBounds = MutableHashMap.fromIterable<string, Bounds>(
  * @since 0.1.0
  */
 export const numericDatatypes: HashSet.HashSet<string> = HashSet.fromIterable([
-  ...Arr.map(Arr.fromIterable(MutableHashMap.keys(integerBounds)), (t) => XSD + t),
+  ...Array.map(Array.fromIterable(MutableHashMap.keys(integerBounds)), (key) => XSD + key),
   `${XSD}decimal`,
   `${XSD}float`,
   `${XSD}double`,
@@ -158,9 +158,11 @@ export const isValidLexical = (datatype: string, value: string): boolean => {
   const bounds = MutableHashMap.get(integerBounds, local);
   if (Option.isSome(bounds)) {
     if (!INTEGER.test(value)) return false;
-    const n = BigInt(value);
+    const count = BigInt(value);
     const [min, max] = bounds.value;
-    return !Option.exists(min, (m) => n < m) && !Option.exists(max, (m) => n > m);
+    return (
+      !Option.exists(min, (size) => count < size) && !Option.exists(max, (size) => count > size)
+    );
   }
   const pattern = MutableHashMap.get(lexical, local);
   if (Option.isNone(pattern)) return true;
@@ -235,13 +237,13 @@ export type Value =
   | { readonly _tag: 'Other'; readonly lexical: string; readonly datatype: string };
 
 /** The numbers a pattern's groups match in `v` (the lexical form is valid, so it matches). */
-const numbers = (pattern: RegExp, v: string): ReadonlyArray<number> =>
-  (pattern.exec(v) ?? []).slice(1).map(Number);
+const numbers = (pattern: RegExp, value: string): ReadonlyArray<number> =>
+  (pattern.exec(value) ?? []).slice(1).map(Number);
 
 const DATE = /^(-?\d+)-(\d\d)-(\d\d)/;
 
-const parseTimezone = (s: string): Option.Option<number> =>
-  Option.map(Option.fromNullishOr(/(Z|[+-]\d\d:\d\d)$/.exec(s)?.[1]), (zone) =>
+const parseTimezone = (text: string): Option.Option<number> =>
+  Option.map(Option.fromNullishOr(/(Z|[+-]\d\d:\d\d)$/.exec(text)?.[1]), (zone) =>
     zone === 'Z'
       ? 0
       : (zone.startsWith('-') ? -1 : 1) *
@@ -249,112 +251,117 @@ const parseTimezone = (s: string): Option.Option<number> =>
   );
 
 const toEpoch = (
-  y: number,
+  yValue: number,
   mo: number,
-  d: number,
+  delta: number,
   h: number,
   mi: number,
-  s: number,
+  start: number,
   tz: Option.Option<number>,
 ) => {
   const date = new Date(0);
-  date.setUTCFullYear(y, mo - 1, d);
+  date.setUTCFullYear(yValue, mo - 1, delta);
   date.setUTCHours(h, mi, 0, 0);
-  return date.getTime() + s * 1000 - Option.getOrElse(tz, () => 0) * 60_000;
+  return date.getTime() + start * 1000 - Option.getOrElse(tz, () => 0) * 60_000;
 };
 
 // Built once: `toValue` runs for every literal a comparison, filter or index touches.
 const valueOf = Match.fn((local: string, _v: string, _dt: string) => local).pipe(
   Match.withReturnType<Value>(),
-  Match.when('boolean', (_local, _l, v) => ({ _tag: 'Boolean', value: v === 'true' || v === '1' })),
-  Match.when('decimal', (_local, _l, v) => {
+  Match.when('boolean', (_local, _l, value) => ({
+    _tag: 'Boolean',
+    value: value === 'true' || value === '1',
+  })),
+  Match.when('decimal', (_local, _l, value) => {
     const normalized =
-      v.startsWith('.') || v.startsWith('-.') || v.startsWith('+.') ? v.replace('.', '0.') : v;
+      value.startsWith('.') || value.startsWith('-.') || value.startsWith('+.')
+        ? value.replace('.', '0.')
+        : value;
     return {
       _tag: 'Decimal',
       value: BigDecimal.fromStringUnsafe(normalized.endsWith('.') ? `${normalized}0` : normalized),
     };
   }),
-  Match.when('double', (_local, _l, v) => ({ _tag: 'Double', value: parseXsdFloat(v) })),
-  Match.when('float', (_local, _l, v) => ({
+  Match.when('double', (_local, _l, value) => ({ _tag: 'Double', value: parseXsdFloat(value) })),
+  Match.when('float', (_local, _l, value) => ({
     _tag: 'Float',
-    value: Math.fround(parseXsdFloat(v)),
+    value: Math.fround(parseXsdFloat(value)),
   })),
-  Match.when(Match.is('dateTime', 'dateTimeStamp'), (_local, _l, v) => {
-    const [y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0] = numbers(
+  Match.when(Match.is('dateTime', 'dateTimeStamp'), (_local, _l, value) => {
+    const [yValue = 0, mo = 0, delta = 0, step = 0, mi = 0, start = 0] = numbers(
       /^(-?\d+)-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d(?:\.\d+)?)/,
-      v,
+      value,
     );
-    const tz = parseTimezone(v);
+    const tz = parseTimezone(value);
     return {
       _tag: 'DateTime',
       kind: 'dateTime',
-      epochMillis: toEpoch(y, mo, d, h, mi, s, tz),
+      epochMillis: toEpoch(yValue, mo, delta, step, mi, start, tz),
       timezone: tz,
     };
   }),
-  Match.when('date', (_local, _l, v) => {
-    const [y = 0, mo = 0, d = 0] = numbers(DATE, v);
-    const tz = parseTimezone(v);
+  Match.when('date', (_local, _l, value) => {
+    const [yValue = 0, mo = 0, delta = 0] = numbers(DATE, value);
+    const tz = parseTimezone(value);
     return {
       _tag: 'DateTime',
       kind: 'date',
-      epochMillis: toEpoch(y, mo, d, 0, 0, 0, tz),
+      epochMillis: toEpoch(yValue, mo, delta, 0, 0, 0, tz),
       timezone: tz,
     };
   }),
-  Match.when('time', (_local, _l, v) => {
-    const [h = 0, mi = 0, s = 0] = numbers(/^(\d\d):(\d\d):(\d\d(?:\.\d+)?)/, v);
-    const tz = parseTimezone(v);
+  Match.when('time', (_local, _l, value) => {
+    const [step = 0, mi = 0, start = 0] = numbers(/^(\d\d):(\d\d):(\d\d(?:\.\d+)?)/, value);
+    const tz = parseTimezone(value);
     return {
       _tag: 'DateTime',
       kind: 'time',
-      epochMillis: toEpoch(1972, 12, 31, h, mi, s, tz),
+      epochMillis: toEpoch(1972, 12, 31, step, mi, start, tz),
       timezone: tz,
     };
   }),
-  Match.when(Match.is('gYear', 'gYearMonth', 'gMonth', 'gMonthDay', 'gDay'), (local, _l, v) => {
-    const tz = parseTimezone(v);
-    const body = Option.isNone(tz) ? v : v.replace(/(Z|[+-]\d\d:\d\d)$/, '');
-    let y = 1972;
+  Match.when(Match.is('gYear', 'gYearMonth', 'gMonth', 'gMonthDay', 'gDay'), (local, _l, value) => {
+    const tz = parseTimezone(value);
+    const body = Option.isNone(tz) ? value : value.replace(/(Z|[+-]\d\d:\d\d)$/, '');
+    let yValue = 1972;
     let mo = 12;
-    let d = 31;
-    if (local === 'gYear') y = +body;
+    let delta = 31;
+    if (local === 'gYear') yValue = +body;
     else if (local === 'gYearMonth') {
-      const [year = y, month = mo] = numbers(/^(-?\d+)-(\d\d)$/, body);
-      y = year;
+      const [year = yValue, month = mo] = numbers(/^(-?\d+)-(\d\d)$/, body);
+      yValue = year;
       mo = month;
     } else if (local === 'gMonth') mo = +body.slice(2);
-    else if (local === 'gMonthDay') [mo, d] = [+body.slice(2, 4), +body.slice(5, 7)];
-    else d = +body.slice(3);
-    if (local === 'gYear' || local === 'gYearMonth' || local === 'gMonth') d = 1;
+    else if (local === 'gMonthDay') [mo, delta] = [+body.slice(2, 4), +body.slice(5, 7)];
+    else delta = +body.slice(3);
+    if (local === 'gYear' || local === 'gYearMonth' || local === 'gMonth') delta = 1;
     return {
       _tag: 'DateTime',
       kind: local,
-      epochMillis: toEpoch(y, mo, d, 0, 0, 0, tz),
+      epochMillis: toEpoch(yValue, mo, delta, 0, 0, 0, tz),
       timezone: tz,
     };
   }),
-  Match.when(Match.is('duration', 'yearMonthDuration', 'dayTimeDuration'), (_local, _l, v) => {
-    const m =
+  Match.when(Match.is('duration', 'yearMonthDuration', 'dayTimeDuration'), (_local, _l, value) => {
+    const match =
       /^(-)?P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(
-        v,
+        value,
       ) ?? [];
-    const sign = m[1] === '-' ? -1 : 1;
-    const months = sign * (Number(m[2] ?? 0) * 12 + Number(m[3] ?? 0));
+    const sign = match[1] === '-' ? -1 : 1;
+    const months = sign * (Number(match[2] ?? 0) * 12 + Number(match[3] ?? 0));
     const seconds =
       sign *
-      (Number(m[4] ?? 0) * 86400 +
-        Number(m[5] ?? 0) * 3600 +
-        Number(m[6] ?? 0) * 60 +
-        Number(m[7] ?? 0));
+      (Number(match[4] ?? 0) * 86400 +
+        Number(match[5] ?? 0) * 3600 +
+        Number(match[6] ?? 0) * 60 +
+        Number(match[7] ?? 0));
     return {
       _tag: 'Duration',
       months: months === 0 ? 0 : months,
       seconds: seconds === 0 ? 0 : seconds,
     };
   }),
-  Match.orElse((_local, _l, v, dt) => ({ _tag: 'Other', lexical: v, datatype: dt })),
+  Match.orElse((_local, _l, value, dt) => ({ _tag: 'Other', lexical: value, datatype: dt })),
 );
 
 /**
@@ -365,19 +372,25 @@ const valueOf = Match.fn((local: string, _v: string, _dt: string) => local).pipe
  */
 export const toValue = (self: Literal): Value => {
   const dt = self.datatype.value;
-  const v = self.value;
+  const value = self.value;
   if (dt === XSD_STRING || dt === RDF_LANG_STRING || dt === RDF_DIR_LANG_STRING) {
-    return { _tag: 'String', value: v, language: self.language, direction: self.direction };
+    return { _tag: 'String', value, language: self.language, direction: self.direction };
   }
-  if (!dt.startsWith(XSD) || !isValidLexical(dt, v))
-    return { _tag: 'Other', lexical: v, datatype: dt };
+  if (!dt.startsWith(XSD) || !isValidLexical(dt, value))
+    return { _tag: 'Other', lexical: value, datatype: dt };
   const local = dt.slice(XSD.length);
-  if (MutableHashMap.has(integerBounds, local)) return { _tag: 'Integer', value: BigInt(v) };
-  return valueOf(local, v, dt);
+  if (MutableHashMap.has(integerBounds, local)) return { _tag: 'Integer', value: BigInt(value) };
+  return valueOf(local, value, dt);
 };
 
-const parseXsdFloat = (v: string): number =>
-  v === 'INF' || v === '+INF' ? Infinity : v === '-INF' ? -Infinity : v === 'NaN' ? NaN : Number(v);
+const parseXsdFloat = (value: string): number =>
+  value === 'INF' || value === '+INF'
+    ? Infinity
+    : value === '-INF'
+      ? -Infinity
+      : value === 'NaN'
+        ? NaN
+        : Number(value);
 
 // -----------------------------------------------------------------------------
 // Canonical forms
@@ -388,15 +401,15 @@ const parseXsdFloat = (v: string): number =>
  *
  * @since 0.1.0
  */
-export const canonicalDouble = (n: number): string => {
-  if (Number.isNaN(n)) return 'NaN';
-  if (n === Infinity) return 'INF';
-  if (n === -Infinity) return '-INF';
-  if (n === 0) return Object.is(n, -0) ? '-0.0E0' : '0.0E0';
+export const canonicalDouble = (count: number): string => {
+  if (Number.isNaN(count)) return 'NaN';
+  if (count === Infinity) return 'INF';
+  if (count === -Infinity) return '-INF';
+  if (count === 0) return Object.is(count, -0) ? '-0.0E0' : '0.0E0';
   // `toExponential` always produces `<mantissa>e<exponent>`
-  const [mantissa = '', exponent = ''] = n.toExponential().split('e');
-  const m = mantissa.includes('.') ? mantissa : `${mantissa}.0`;
-  return `${m}E${exponent.replace('+', '')}`;
+  const [mantissa = '', exponent = ''] = count.toExponential().split('e');
+  const currentMantissa = mantissa.includes('.') ? mantissa : `${mantissa}.0`;
+  return `${currentMantissa}E${exponent.replace('+', '')}`;
 };
 
 /**
@@ -406,14 +419,14 @@ export const canonicalDouble = (n: number): string => {
  *
  * @since 0.6.0
  */
-export const canonicalFloat = (n: number): string => {
-  const f = Math.fround(n);
-  if (!Number.isFinite(f) || f === 0) return canonicalDouble(f);
-  const shortest = Arr.findFirst(Arr.range(1, 9), (p) => {
-    const d = Number(f.toPrecision(p));
-    return Math.fround(d) === f ? Option.some(d) : Option.none();
+export const canonicalFloat = (count: number): string => {
+  const rounded = Math.fround(count);
+  if (!Number.isFinite(rounded) || rounded === 0) return canonicalDouble(rounded);
+  const shortest = Array.findFirst(Array.range(1, 9), (point) => {
+    const numberValue = Number(rounded.toPrecision(point));
+    return Math.fround(numberValue) === rounded ? Option.some(numberValue) : Option.none();
   });
-  return canonicalDouble(Option.getOrElse(shortest, () => f));
+  return canonicalDouble(Option.getOrElse(shortest, () => rounded));
 };
 
 /**
@@ -422,9 +435,9 @@ export const canonicalFloat = (n: number): string => {
  *
  * @since 0.1.0
  */
-export const canonicalDecimal = (d: BigDecimal.BigDecimal): string => {
-  const s = BigDecimal.format(BigDecimal.normalize(d));
-  return s.includes('.') ? s : `${s}.0`;
+export const canonicalDecimal = (bigDecimal: BigDecimal.BigDecimal): string => {
+  const formatText = BigDecimal.format(BigDecimal.normalize(bigDecimal));
+  return formatText.includes('.') ? formatText : `${formatText}.0`;
 };
 
 // Built once: `canonicalize` runs for every literal a serializer or the dataset canonicalises.
@@ -563,20 +576,21 @@ export const fromJs = (value: string | number | bigint | boolean | Date): Litera
 // Built once: `toJs` runs for every literal a result row or JSON conversion reads.
 const jsOf = Match.type<Value>().pipe(
   Match.withReturnType<Option.Option<string | number | bigint | boolean | Date>>(),
-  Match.tag('String', (v) => Option.some(v.value)),
-  Match.tag('Boolean', (v) => Option.some(v.value)),
-  Match.tag('Integer', (v) =>
+  Match.tag('String', (value) => Option.some(value.value)),
+  Match.tag('Boolean', (value) => Option.some(value.value)),
+  Match.tag('Integer', (value) =>
     Option.some(
-      v.value <= BigInt(Number.MAX_SAFE_INTEGER) && v.value >= BigInt(Number.MIN_SAFE_INTEGER)
-        ? Number(v.value)
-        : v.value,
+      value.value <= BigInt(Number.MAX_SAFE_INTEGER) &&
+        value.value >= BigInt(Number.MIN_SAFE_INTEGER)
+        ? Number(value.value)
+        : value.value,
     ),
   ),
-  Match.tag('Decimal', (v) => Option.some(BigDecimal.toNumberUnsafe(v.value))),
-  Match.tag('Double', 'Float', (v) => Option.some(v.value)),
-  Match.tag('DateTime', (v) =>
-    v.kind === 'dateTime' || v.kind === 'date'
-      ? Option.some(new Date(v.epochMillis))
+  Match.tag('Decimal', (value) => Option.some(BigDecimal.toNumberUnsafe(value.value))),
+  Match.tag('Double', 'Float', (value) => Option.some(value.value)),
+  Match.tag('DateTime', (value) =>
+    value.kind === 'dateTime' || value.kind === 'date'
+      ? Option.some(new Date(value.epochMillis))
       : Option.none(),
   ),
   Match.orElse(() => Option.none()),

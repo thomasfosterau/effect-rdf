@@ -1,7 +1,7 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Predicate from 'effect/Predicate';
-import * as R from 'effect/Record';
+import * as Record from 'effect/Record';
 import * as Schema from 'effect/Schema';
 import { Term } from '@thomasfosterau/effect-rdf';
 import { Xml } from '../../src/rdfxml/index.ts';
@@ -28,44 +28,48 @@ const resultSet = (
   return {
     _tag: 'ResultSet',
     variables,
-    bindings: rows.map((row) => Bindings.make(R.fromEntries(variables.map((v, i) => [v, row[i]])))),
+    bindings: rows.map((row) =>
+      Bindings.make(Record.fromEntries(variables.map((variable, index) => [variable, row[index]]))),
+    ),
   };
 };
 
 // Blank-node labels are scoped to one document, so a format may relabel them, one to one.
 const sameTerm = (
-  a: Term.GroundTerm | undefined,
-  b: Term.GroundTerm | undefined,
+  firstGroundTerm: Term.GroundTerm | undefined,
+  secondGroundTerm: Term.GroundTerm | undefined,
   labels: Record<string, string>,
 ): boolean => {
-  if (a === undefined || b === undefined) return a === b;
-  if (Term.isBlankNode(a) && Term.isBlankNode(b)) {
-    if (R.has(labels, b.value)) return labels[b.value] === a.value;
-    if (R.values(labels).includes(a.value)) return false;
-    labels[b.value] = a.value;
+  if (firstGroundTerm === undefined || secondGroundTerm === undefined)
+    return firstGroundTerm === secondGroundTerm;
+  if (Term.isBlankNode(firstGroundTerm) && Term.isBlankNode(secondGroundTerm)) {
+    if (Record.has(labels, secondGroundTerm.value))
+      return labels[secondGroundTerm.value] === firstGroundTerm.value;
+    if (Record.values(labels).includes(firstGroundTerm.value)) return false;
+    labels[secondGroundTerm.value] = firstGroundTerm.value;
     return true;
   }
-  if (Term.isTriple(a) && Term.isTriple(b)) {
+  if (Term.isTriple(firstGroundTerm) && Term.isTriple(secondGroundTerm)) {
     return (
-      sameTerm(a.subject, b.subject, labels) &&
-      sameTerm(a.predicate, b.predicate, labels) &&
-      sameTerm(a.object, b.object, labels)
+      sameTerm(firstGroundTerm.subject, secondGroundTerm.subject, labels) &&
+      sameTerm(firstGroundTerm.predicate, secondGroundTerm.predicate, labels) &&
+      sameTerm(firstGroundTerm.object, secondGroundTerm.object, labels)
     );
   }
-  return a.key === b.key;
+  return firstGroundTerm.key === secondGroundTerm.key;
 };
 
-const same = (a: Results.ParsedResult, b: Results.ResultSet): boolean => {
+const same = (parsedResult: Results.ParsedResult, second: Results.ResultSet): boolean => {
   const labels: Record<string, string> = {};
   return (
-    Predicate.isTagged(a, 'ResultSet') &&
-    a.variables.join(' ') === b.variables.join(' ') &&
-    a.bindings.length === b.bindings.length &&
-    a.bindings.every((row, i) =>
-      b.variables.every((v) =>
+    Predicate.isTagged(parsedResult, 'ResultSet') &&
+    parsedResult.variables.join(' ') === second.variables.join(' ') &&
+    parsedResult.bindings.length === second.bindings.length &&
+    parsedResult.bindings.every((row, index) =>
+      second.variables.every((variable) =>
         sameTerm(
-          Bindings.getUndefined(row, v),
-          Bindings.getUndefined(b.bindings[i] ?? Bindings.empty, v),
+          Bindings.getUndefined(row, variable),
+          Bindings.getUndefined(second.bindings[index] ?? Bindings.empty, variable),
           labels,
         ),
       ),
@@ -73,9 +77,11 @@ const same = (a: Results.ParsedResult, b: Results.ResultSet): boolean => {
   );
 };
 
-const xmlSafe = (t: Term.GroundTerm | undefined): boolean =>
-  t === undefined ||
-  (Term.isTriple(t) ? xmlSafe(t.subject) && xmlSafe(t.object) : Xml.isValidText(t.value));
+const xmlSafe = (groundTerm: Term.GroundTerm | undefined): boolean =>
+  groundTerm === undefined ||
+  (Term.isTriple(groundTerm)
+    ? xmlSafe(groundTerm.subject) && xmlSafe(groundTerm.object)
+    : Xml.isValidText(groundTerm.value));
 
 const property = (codec: Results.ResultsCodec, keep: (t: Term.GroundTerm | undefined) => boolean) =>
   it.effect.prop(
@@ -85,9 +91,10 @@ const property = (codec: Results.ResultsCodec, keep: (t: Term.GroundTerm | undef
       Effect.gen(function* () {
         const input = resultSet(
           width,
-          rows.map((row) => row.map((t) => (keep(t) ? t : undefined))),
+          rows.map((row) => row.map((groundTerm) => (keep(groundTerm) ? groundTerm : undefined))),
         );
         const back = yield* codec.parse(codec.serializeString(input));
+
         return same(back, input);
       }),
     { arbitrary: { runs: 100 } },
@@ -110,7 +117,10 @@ describe('results round trip (property)', () => {
           (codec) => codec.parse(codec.serializeString({ _tag: 'Boolean', value })),
           { concurrency: 1 },
         );
-        return outcomes.every((r) => Predicate.isTagged(r, 'Boolean') && r.value === value);
+
+        return outcomes.every(
+          (outcome) => Predicate.isTagged(outcome, 'Boolean') && outcome.value === value,
+        );
       }),
   );
 });

@@ -14,7 +14,7 @@ import * as Dataset from '../Dataset.ts';
 import * as PrefixMap from '../PrefixMap.ts';
 import * as Serialization from '../Serialization.ts';
 import * as Term from '../Term.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import * as MutableHashMap from 'effect/MutableHashMap';
@@ -54,7 +54,8 @@ import * as Predicate from 'effect/Predicate';
 
 /** An empty context (`{}` or `[]`), which compaction leaves out of the output. */
 const isEmptyContext = (context: Json): boolean =>
-  isEmptyObject(context) || (Array.isArray(context) && Arr.isReadonlyArrayEmpty(context));
+  isEmptyObject(context) ||
+  (globalThis.Array.isArray(context) && Array.isReadonlyArrayEmpty(context));
 
 export type { JsonArray, JsonObjectValue, JsonValue } from './internal/json.ts';
 import type { JsonObjectValue, JsonValue } from './internal/json.ts';
@@ -183,8 +184,8 @@ type DocResult = Result.Result<LoadedDocument, JsonLdError.JsonLdError>;
 const getLoader = (options?: Options) =>
   options?.documentLoader !== undefined
     ? Effect.succeed(options.documentLoader)
-    : Effect.map(Effect.serviceOption(DocumentLoader.DocumentLoader), (o) =>
-        Option.getOrElse(o, () => DocumentLoader.none),
+    : Effect.map(Effect.serviceOption(DocumentLoader.DocumentLoader), (option) =>
+        Option.getOrElse(option, () => DocumentLoader.none),
       );
 
 /**
@@ -209,24 +210,24 @@ const makeEnv = (
  * Runs the algorithm once. A `NeedDocument` or `JsonLdError` it throws is the
  * failure; anything else is a bug and propagates (a defect in `run`).
  */
-/** Whether `e` is the engine's stack overflow (V8 and JavaScriptCore throw a `RangeError`). */
-const isStackOverflow = (e: unknown): boolean =>
-  e instanceof RangeError && /call stack/i.test(e.message);
+/** Whether `entry` is the engine's stack overflow (V8 and JavaScriptCore throw a `RangeError`). */
+const isStackOverflow = (entry: unknown): boolean =>
+  entry instanceof RangeError && /call stack/i.test(entry.message);
 
 const attempt = <A>(
-  f: (env: Env) => A,
+  transform: (env: Env) => A,
   env: Env,
 ): Result.Result<A, NeedDocument | JsonLdError.JsonLdError> =>
   Result.try({
-    try: () => f(env),
-    catch: (e) => {
-      if (e instanceof NeedDocument || JsonLdError.isJsonLdError(e)) return e;
+    try: () => transform(env),
+    catch: (entry) => {
+      if (entry instanceof NeedDocument || JsonLdError.isJsonLdError(entry)) return entry;
       // The algorithms recurse over the input's structure, so input nested deeper than the
       // stack allows overflows it: a typed failure, as for every other untrusted-input limit.
-      if (isStackOverflow(e)) {
+      if (isStackOverflow(entry)) {
         return JsonLdError.make('maximum nesting exceeded', 'the input is nested too deeply');
       }
-      throw e;
+      throw entry;
     },
   });
 
@@ -235,7 +236,10 @@ const attempt = <A>(
  * needs a document that has not been loaded yet it aborts with
  * `NeedDocument`, the document is loaded, and the algorithm is restarted.
  */
-const run = <A>(f: (env: Env) => A, options?: Options): Effect.Effect<A, JsonLdError.JsonLdError> =>
+const run = <A>(
+  transform: (env: Env) => A,
+  options?: Options,
+): Effect.Effect<A, JsonLdError.JsonLdError> =>
   Effect.gen(function* () {
     const loader = yield* getLoader(options);
     const docs = MutableHashMap.empty<string, DocResult>();
@@ -243,7 +247,7 @@ const run = <A>(f: (env: Env) => A, options?: Options): Effect.Effect<A, JsonLdE
     // Re-run `f` until it no longer stops on a document it has not seen: each
     // stop loads that one document into `docs`, which `f` reads on the next run.
     const go: Effect.Effect<A, JsonLdError.JsonLdError> = Effect.suspend(() => {
-      const step = attempt(f, env);
+      const step = attempt(transform, env);
       if (Result.isSuccess(step)) return Effect.succeed(step.success);
       const failure = step.failure;
       if (!(failure instanceof NeedDocument)) return Effect.fail(failure);
@@ -251,8 +255,8 @@ const run = <A>(f: (env: Env) => A, options?: Options): Effect.Effect<A, JsonLdE
         Effect.result(
           loader.load(failure.url, { profile: 'http://www.w3.org/ns/json-ld#context' }),
         ),
-        (r) => {
-          MutableHashMap.set(docs, failure.url, r);
+        (result) => {
+          MutableHashMap.set(docs, failure.url, result);
           return go;
         },
       );
@@ -268,8 +272,8 @@ interface ResolvedInput {
   readonly contextUrl: Option.Option<string>;
 }
 
-const isRemoteDocument = (u: unknown): u is DocumentLoader.RemoteDocument =>
-  isObject(u) && Predicate.isString(u['documentUrl']) && 'document' in u;
+const isRemoteDocument = (input: unknown): input is DocumentLoader.RemoteDocument =>
+  isObject(input) && Predicate.isString(input['documentUrl']) && 'document' in input;
 
 /** Resolves an input (an `Input`, or a frame, which is any JSON-LD input). */
 const resolveInput = (
@@ -282,10 +286,11 @@ const resolveInput = (
       const doc = yield* loader
         .load(input, options?.extractAllScripts === true ? { extractAllScripts: true } : {})
         .pipe(
-          Effect.mapError((e) =>
-            e.code === 'loading document failed' || e.code === 'multiple context link headers'
-              ? e
-              : JsonLdError.make('loading document failed', e.message),
+          Effect.mapError((error) =>
+            error.code === 'loading document failed' ||
+            error.code === 'multiple context link headers'
+              ? error
+              : JsonLdError.make('loading document failed', error.message),
           ),
         );
       return {
@@ -294,6 +299,7 @@ const resolveInput = (
         contextUrl: Option.fromUndefinedOr(doc.contextUrl),
       };
     }
+
     if (isRemoteDocument(input)) {
       return {
         document: input.document,
@@ -337,7 +343,7 @@ const expandSync = (
     expanded = expanded['@graph'];
   }
   if (expanded === null || expanded === undefined) expanded = [];
-  if (!Array.isArray(expanded)) expanded = [expanded];
+  if (!globalThis.Array.isArray(expanded)) expanded = [expanded];
   return expanded;
 };
 
@@ -375,8 +381,8 @@ const compactSync = (
     compactToRelative,
   };
   let compacted = compactElement(env, active, Option.none(), expanded, compactOptions);
-  if (Array.isArray(compacted)) {
-    compacted = Arr.isReadonlyArrayEmpty(compacted)
+  if (globalThis.Array.isArray(compacted)) {
+    compacted = Array.isReadonlyArrayEmpty(compacted)
       ? {}
       : { [compactIri(env, active, '@graph', null, true, false, compactOptions)]: compacted };
   }
@@ -475,7 +481,7 @@ const frameSync = (
   options?: FrameOptions,
 ): JsonObject => {
   const frameDocument: Json = resolvedFrame.document;
-  if (!isObject(frameDocument) && !Array.isArray(frameDocument)) {
+  if (!isObject(frameDocument) && !globalThis.Array.isArray(frameDocument)) {
     return fail('invalid frame', 'a frame must be a JSON object');
   }
   const context: Json = isObject(frameDocument) ? contextOf(frameDocument) : null;
@@ -484,8 +490,8 @@ const frameSync = (
   const frameContext = processContext(env, initialContext(frameBase), context, frameBase);
   const merged = !(
     isObject(frameDocument) &&
-    Record.keys(frameDocument).some((k) =>
-      Option.contains(expandIri(env, frameContext, k, true), '@graph'),
+    Record.keys(frameDocument).some((key) =>
+      Option.contains(expandIri(env, frameContext, key, true), '@graph'),
     )
   );
   const expanded = expandSync(env, resolved, false, { ...options, ordered: false });
@@ -510,12 +516,12 @@ const frameSync = (
   };
   const omitGraph = options?.omitGraph ?? is11;
   let compacted = compactElement(env, active, Option.none(), framed, compactOptions);
-  if (omitGraph && Array.isArray(compacted)) {
+  if (omitGraph && globalThis.Array.isArray(compacted)) {
     if (compacted.length === 1 && compactOptions.compactArrays) compacted = compacted[0];
   } else if (!omitGraph && isObject(compacted)) {
     compacted = [compacted];
   }
-  if (Array.isArray(compacted)) {
+  if (globalThis.Array.isArray(compacted)) {
     const graphKey = compactIri(env, active, '@graph', null, true, false, compactOptions);
     compacted = { [graphKey]: compacted };
   }
@@ -589,8 +595,10 @@ export const fromRdf = (
         ordered: options?.ordered ?? false,
         processingMode: options?.processingMode ?? 'json-ld-1.1',
       }),
-    catch: (e) =>
-      JsonLdError.isJsonLdError(e) ? e : JsonLdError.make('invalid JSON literal', String(e)),
+    catch: (entry) =>
+      JsonLdError.isJsonLdError(entry)
+        ? entry
+        : JsonLdError.make('invalid JSON literal', String(entry)),
   }).pipe(Effect.withSpan('JsonLd.fromRdf'));
 
 // -----------------------------------------------------------------------------
@@ -651,72 +659,72 @@ const JSON_WS = /[ \t\n\r]*/y;
 
 /** Finds the offset of the first JSON syntax error in `input`. */
 const jsonErrorOffset = (input: string): number => {
-  let i = 0;
+  let index = 0;
   const scan = (re: RegExp) => {
-    re.lastIndex = i;
+    re.lastIndex = index;
     re.exec(input);
-    i = re.lastIndex;
+    index = re.lastIndex;
   };
   const ws = () => scan(JSON_WS);
   const stop = (): never => {
-    throw i;
+    throw index;
   };
   const literal = (word: string) => {
-    if (input.startsWith(word, i)) i += word.length;
+    if (input.startsWith(word, index)) index += word.length;
     else stop();
   };
   const string = () => {
-    i++;
+    index++;
     // One character (or escape) per step, up to the closing quote.
     loop(true, () => {
-      if (i >= input.length || input[i] === '"') return Option.none();
-      if (input[i] === '\\') i++;
-      else if (input.charCodeAt(i) < 0x20) stop();
-      i++;
+      if (index >= input.length || input[index] === '"') return Option.none();
+      if (input[index] === '\\') index++;
+      else if (input.charCodeAt(index) < 0x20) stop();
+      index++;
       return Option.some(true);
     });
-    if (i >= input.length) stop();
-    i++;
+    if (index >= input.length) stop();
+    index++;
   };
   const value = (): void => {
     ws();
-    const c = input[i];
-    if (c === '{' || c === '[') {
-      const close = c === '{' ? '}' : ']';
-      i++;
+    const inputEntry = input[index];
+    if (inputEntry === '{' || inputEntry === '[') {
+      const close = inputEntry === '{' ? '}' : ']';
+      index++;
       ws();
-      if (input[i] === close) {
-        i++;
+      if (input[index] === close) {
+        index++;
         return;
       }
       // One member per step, until the closing bracket.
       loop(true, () => {
-        if (c === '{') {
+        if (inputEntry === '{') {
           ws();
-          if (input[i] !== '"') stop();
+          if (input[index] !== '"') stop();
           string();
           ws();
-          if (input[i] !== ':') stop();
-          i++;
+          if (input[index] !== ':') stop();
+          index++;
         }
         value();
         ws();
-        if (input[i] === ',') {
-          i++;
+        if (input[index] === ',') {
+          index++;
           return Option.some(true);
         }
-        if (input[i] !== close) stop();
-        i++;
+        if (input[index] !== close) stop();
+        index++;
         return Option.none();
       });
-    } else if (c === '"') string();
-    else if (c === 't') literal('true');
-    else if (c === 'f') literal('false');
-    else if (c === 'n') literal('null');
+    } else if (inputEntry === '"') string();
+    else if (inputEntry === 't') literal('true');
+    else if (inputEntry === 'f') literal('false');
+    else if (inputEntry === 'n') literal('null');
     else {
-      const m = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(input.slice(i));
-      if (m === null || m[0] === '') stop();
-      else i += m[0].length;
+      const match = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(input.slice(index));
+      if (match === null || match[0] === '') stop();
+      else index += match[0].length;
     }
   };
   // `stop` throws at the offending offset, which is `i`.
@@ -725,9 +733,9 @@ const jsonErrorOffset = (input: string): number => {
       try: () => {
         value();
         ws();
-        return i;
+        return index;
       },
-      catch: () => i,
+      catch: () => index,
     }),
   );
 };
@@ -751,10 +759,10 @@ export const parse = (
   Effect.gen(function* () {
     const json = yield* Effect.fromResult(parseJson(input)).pipe(
       Effect.mapError(
-        (e) =>
+        (error) =>
           new Serialization.RdfParseError({
             format: format.name,
-            message: `invalid JSON: ${String(e)}`,
+            message: `invalid JSON: ${String(error)}`,
             ...positionOf(input),
           }),
       ),
@@ -762,16 +770,17 @@ export const parse = (
     const base = options?.base ?? Option.fromUndefinedOr(options?.baseIri);
     const quads = yield* quadsOf(json, { ...options, base }).pipe(
       Effect.mapError(
-        (e) => new Serialization.RdfParseError({ format: format.name, message: e.message }),
+        (error) => new Serialization.RdfParseError({ format: format.name, message: error.message }),
       ),
     );
     const prefix = yield* Serialization.blankNodePrefix(options);
+
     const graph = options?.graph;
-    const relabel = (t: Term.Term): Term.Term =>
-      Term.isBlankNode(t) ? Term.blankNode(`${prefix}${t.value}`) : t;
+    const relabel = (term: Term.Term): Term.Term =>
+      Term.isBlankNode(term) ? Term.blankNode(`${prefix}${term.value}`) : term;
     const dataset = Dataset.fromIterable(
-      quads.map((q) => {
-        const relabelled = Term.mapTerms(q, relabel);
+      quads.map((quad) => {
+        const relabelled = Term.mapTerms(quad, relabel);
         return graph !== undefined && Term.isDefaultGraph(relabelled.graph)
           ? Term.quad(relabelled.subject, relabelled.predicate, relabelled.object, graph)
           : relabelled;
@@ -787,14 +796,18 @@ export const parse = (
 const prefixesOf = (json: Json): PrefixMap.PrefixMap => {
   const entries: Array<[string, string]> = [];
   const visit = (ctx: Json): void => {
-    if (Array.isArray(ctx)) ctx.forEach(visit);
+    if (globalThis.Array.isArray(ctx)) ctx.forEach(visit);
     else if (isObject(ctx)) {
-      Record.keys(ctx).forEach((k) => {
-        if (k.startsWith('@') || k.includes(':')) return;
-        const v = ctx[k];
-        const iri = isString(v) ? v : isObject(v) && isString(v['@id']) ? v['@id'] : undefined;
+      Record.keys(ctx).forEach((key) => {
+        if (key.startsWith('@') || key.includes(':')) return;
+        const ctxEntry = ctx[key];
+        const iri = isString(ctxEntry)
+          ? ctxEntry
+          : isObject(ctxEntry) && isString(ctxEntry['@id'])
+            ? ctxEntry['@id']
+            : undefined;
         if (iri !== undefined && /[/#:]$/.test(iri) && /^[a-z][a-z0-9+.-]*:/i.test(iri)) {
-          entries.push([k, iri]);
+          entries.push([key, iri]);
         }
       });
     }
@@ -828,7 +841,7 @@ export const serialize = (
       context =
         context === null
           ? prefixContext
-          : Array.isArray(context)
+          : globalThis.Array.isArray(context)
             ? [prefixContext, ...context]
             : [prefixContext, context];
     }
@@ -839,7 +852,8 @@ export const serialize = (
     )(output);
   }).pipe(
     Effect.mapError(
-      (e) => new Serialization.RdfSerializeError({ format: format.name, message: e.message }),
+      (error) =>
+        new Serialization.RdfSerializeError({ format: format.name, message: error.message }),
     ),
     Serialization.withSerializeSpan(trace),
   );

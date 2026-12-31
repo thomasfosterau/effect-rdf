@@ -13,16 +13,17 @@ const run = (value: string) =>
       { ?x :v ?v . ?v string:matches "^(a+)+$" } => { ?x :ok true } .
     `);
     const { inferred } = yield* Reasoner.reason(doc);
-    return inferred.statements.map((s) => s.key);
+
+    return inferred.statements.map((statement) => statement.key);
   });
 
 describe('N3 string:matches bounds', () => {
   it.effect('a catastrophic pattern is evaluated in linear time', () =>
     Effect.gen(function* () {
       const bad = yield* run(`${'a'.repeat(32)}!`);
-      expect(bad.filter((k) => k.includes('ok'))).toEqual([]);
+      expect(bad.filter((key) => key.includes('ok'))).toEqual([]);
       const good = yield* run('a'.repeat(32));
-      expect(good.filter((k) => k.includes('ok'))).toHaveLength(1);
+      expect(good.filter((key) => key.includes('ok'))).toHaveLength(1);
     }),
   );
 });

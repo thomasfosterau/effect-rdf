@@ -34,7 +34,7 @@
 import { Dataset, Term, Vocab } from '../../index.ts';
 import { Message, Path, Shapes, Sparql, Vocabulary } from '../../shacl/index.ts';
 import { type Ast, Bindings, Engine, Store } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
@@ -106,7 +106,7 @@ const readParameter = (
 ): Result.Result<ReadonlyArray<Parameter>, Sparql.SparqlEvaluationError> => {
   const paths = isNode(parameter) ? Dataset.objectsOf(shapes, parameter, sh.path) : [];
   const path =
-    paths.length === 1 ? Option.filter(Arr.head(paths), Term.isNamedNode) : Option.none();
+    paths.length === 1 ? Option.filter(Array.head(paths), Term.isNamedNode) : Option.none();
   if (Option.isNone(path)) {
     return Result.fail(
       evaluationError(`parameter ${parameter.key} of ${declaration.key} needs one IRI sh:path`),
@@ -120,15 +120,15 @@ const readParameter = (
       ),
     );
   }
-  if (out.some((p) => p.name === name)) {
+  if (out.some((part) => part.name === name)) {
     return Result.fail(
       evaluationError(`${declaration.key} declares two parameters named "${name}"`),
     );
   }
   const optional = isNode(parameter)
-    ? Dataset.objectsOf(shapes, parameter, sh.optional).some((o) => o.key === TRUE)
+    ? Dataset.objectsOf(shapes, parameter, sh.optional).some((options) => options.key === TRUE)
     : false;
-  return Result.succeed(Arr.append(out, { path: path.value, name, optional }));
+  return Result.succeed(Array.append(out, { path: path.value, name, optional }));
 };
 
 const noParameters: Result.Result<
@@ -143,7 +143,7 @@ const parametersOf = (
 ): Effect.Effect<ReadonlyArray<Parameter>, Sparql.SparqlEvaluationError> =>
   Effect.suspend(() =>
     Effect.fromResult(
-      Arr.reduce(
+      Array.reduce(
         Dataset.objectsOf(shapes, declaration, sh.parameter),
         noParameters,
         (acc, parameter) =>
@@ -152,8 +152,8 @@ const parametersOf = (
     ),
   );
 
-const literals = (shapes: Dataset.Dataset, node: Node, p: Term.NamedNode) =>
-  Dataset.objectsOf(shapes, node, p).filter(Term.isLiteral);
+const literals = (shapes: Dataset.Dataset, node: Node, namedNode: Term.NamedNode) =>
+  Dataset.objectsOf(shapes, node, namedNode).filter(Term.isLiteral);
 
 type Bound = Iterable<readonly [string, Term.GroundTerm]>;
 
@@ -202,10 +202,14 @@ const validatorOf = (
   component: Node,
   shape: Shapes.Shape,
 ): Option.Option<ValidatorQuery> => {
-  const withQuery = (p: Term.NamedNode, query: Term.NamedNode, form: ValidatorQuery['form']) =>
+  const withQuery = (
+    namedNode: Term.NamedNode,
+    query: Term.NamedNode,
+    form: ValidatorQuery['form'],
+  ) =>
     Option.map(
-      Arr.findFirst(Dataset.objectsOf(shapes, component, p).filter(isNode), (v) =>
-        Arr.isReadonlyArrayNonEmpty(Dataset.objectsOf(shapes, v, query)),
+      Array.findFirst(Dataset.objectsOf(shapes, component, namedNode).filter(isNode), (node) =>
+        Array.isReadonlyArrayNonEmpty(Dataset.objectsOf(shapes, node, query)),
       ),
       (node): ValidatorQuery => ({ node, form }),
     );
@@ -218,9 +222,9 @@ const validatorOf = (
 };
 
 const focusNodes = (solutions: ReadonlyArray<Solution>) =>
-  solutions.flatMap((s) => {
-    const t = s.get('this');
-    return t === undefined ? [] : [t];
+  solutions.flatMap((solution) => {
+    const groundTerm = solution.get('this');
+    return groundTerm === undefined ? [] : [groundTerm];
   });
 
 /**
@@ -251,13 +255,13 @@ export const make = (
       const cached = byShapes.get(shapes);
       if (cached !== undefined) return Effect.succeed(cached);
       const quads = [
-        ...Arr.map(
-          Arr.fromIterable(data),
-          (q) => new Term.Quad(q.subject, q.predicate, q.object, Term.defaultGraph),
+        ...Array.map(
+          Array.fromIterable(data),
+          (datum) => new Term.Quad(datum.subject, datum.predicate, datum.object, Term.defaultGraph),
         ),
-        ...Arr.map(
-          Arr.fromIterable(shapes),
-          (q) => new Term.Quad(q.subject, q.predicate, q.object, shapesGraphNode),
+        ...Array.map(
+          Array.fromIterable(shapes),
+          (shape) => new Term.Quad(shape.subject, shape.predicate, shape.object, shapesGraphNode),
         ),
       ];
       return Effect.map(Store.makeMemory(Dataset.fromIterable(quads)), (store) => {
@@ -285,8 +289,8 @@ export const make = (
     return Option.match(MutableHashMap.get(context.queries, key), {
       onSome: Effect.succeed,
       onNone: () =>
-        Effect.tap(Query.compile(shapes, node, compileOptions), (q) =>
-          Effect.sync(() => MutableHashMap.set(context.queries, key, q)),
+        Effect.tap(Query.compile(shapes, node, compileOptions), (query) =>
+          Effect.sync(() => MutableHashMap.set(context.queries, key, query)),
         ),
     });
   };
@@ -298,8 +302,10 @@ export const make = (
   ): Effect.Effect<ReadonlyArray<Solution>, Sparql.SparqlEvaluationError> =>
     context.engine.select(query, prebinding(bound)).pipe(
       Effect.flatMap((result) => Stream.runCollect(result.bindings)),
-      Effect.map((solutions) => solutions.map((s) => s.map)),
-      Effect.mapError((e) => evaluationError(`SPARQL evaluation failed: ${e.message}`, e)),
+      Effect.map((solutions) => solutions.map((solution) => solution.map)),
+      Effect.mapError((sparqlError) =>
+        evaluationError(`SPARQL evaluation failed: ${sparqlError.message}`, sparqlError),
+      ),
     );
 
   const ask = (
@@ -309,7 +315,11 @@ export const make = (
   ): Effect.Effect<boolean, Sparql.SparqlEvaluationError> =>
     context.engine
       .ask(query, prebinding(bound))
-      .pipe(Effect.mapError((e) => evaluationError(`SPARQL evaluation failed: ${e.message}`, e)));
+      .pipe(
+        Effect.mapError((sparqlError) =>
+          evaluationError(`SPARQL evaluation failed: ${sparqlError.message}`, sparqlError),
+        ),
+      );
 
   const evaluateSparqlConstraint = Effect.fnUntraced(function* (
     input: Sparql.ConstraintInput,
@@ -329,9 +339,13 @@ export const make = (
       ['currentShape', input.shape.id],
     ]);
     const messages = literals(shapes, constraint.node, sh.message);
-    return yield* Effect.forEach(solutions, (s) => toViolation(s, input.shape, messages, []), {
-      concurrency: 1,
-    });
+    return yield* Effect.forEach(
+      solutions,
+      (solution) => toViolation(solution, input.shape, messages, []),
+      {
+        concurrency: 1,
+      },
+    );
   });
 
   const evaluateComponent = Effect.fnUntraced(function* (
@@ -343,15 +357,16 @@ export const make = (
     if (Option.isNone(found)) return [];
     const validator = found.value;
     const declared = yield* parametersOf(shapes, constraint.component);
-    const parameters = constraint.parameters.map((p) => {
+    const parameters = constraint.parameters.map((parameter) => {
       const name =
-        declared.find((d) => d.path.key === p.path.key)?.name ?? Message.localName(p.path);
-      return [name, p.value] as const;
+        declared.find((data) => data.path.key === parameter.path.key)?.name ??
+        Message.localName(parameter.path);
+      return [name, parameter.value] as const;
     });
     const context = yield* contextFor(input.dataGraph, shapes);
     const potentiallyBound = [
       ...constraintVariables,
-      ...declared.map((d) => d.name),
+      ...declared.map((parameter) => parameter.name),
       ...(validator.form === 'ask' ? ['value'] : []),
     ];
     const query = yield* compile(context, shapes, validator.node, {
@@ -362,7 +377,7 @@ export const make = (
         Predicate.isTagged(input.shape, 'PropertyShape') && { path: input.shape.path }),
     });
     const validatorMessages = literals(shapes, validator.node, sh.message);
-    const messages = Arr.isReadonlyArrayNonEmpty(validatorMessages)
+    const messages = Array.isReadonlyArrayNonEmpty(validatorMessages)
       ? validatorMessages
       : literals(shapes, constraint.component, sh.message);
     const bound: Array<readonly [string, Term.GroundTerm]> = [
@@ -375,7 +390,7 @@ export const make = (
       const solutions = yield* select(context, query, bound);
       return yield* Effect.forEach(
         solutions,
-        (s) => toViolation(s, input.shape, messages, parameters),
+        (solution) => toViolation(solution, input.shape, messages, parameters),
         { concurrency: 1 },
       );
     }
@@ -417,7 +432,7 @@ export const make = (
       const context = yield* contextFor(input.dataGraph, shapes);
 
       // SPARQL-based target: the target node carries the query.
-      if (Arr.isReadonlyArrayNonEmpty(Dataset.objectsOf(shapes, target, sh.select))) {
+      if (Array.isReadonlyArrayNonEmpty(Dataset.objectsOf(shapes, target, sh.select))) {
         const query = yield* compile(context, shapes, target, {
           form: 'select',
           prebound: [],
@@ -429,7 +444,7 @@ export const make = (
       // SPARQL-based target type: a type of the target node carries the query.
       const type = Dataset.objectsOf(shapes, target, rdf.type)
         .filter(isNode)
-        .find((t) => Arr.isReadonlyArrayNonEmpty(Dataset.objectsOf(shapes, t, sh.select)));
+        .find((node) => Array.isReadonlyArrayNonEmpty(Dataset.objectsOf(shapes, node, sh.select)));
       if (type === undefined) {
         return yield* evaluationError(
           `unsupported custom target ${target.key} of ${input.shape.id.key} (neither a sh:SPARQLTarget nor an instance of a sh:SPARQLTargetType)`,
@@ -445,7 +460,8 @@ export const make = (
       // The first parameter that is ill-valued or required but missing decides,
       // in declaration order.
       const problem = supplied.find(
-        (s) => invalid(s) || (Arr.isReadonlyArrayEmpty(s.values) && !s.parameter.optional),
+        (state) =>
+          invalid(state) || (Array.isReadonlyArrayEmpty(state.values) && !state.parameter.optional),
       );
       if (problem !== undefined) {
         if (!invalid(problem)) return [];
@@ -458,9 +474,10 @@ export const make = (
       );
       const query = yield* compile(context, shapes, type, {
         form: 'select',
-        prebound: declared.map((d) => d.name),
+        prebound: declared.map((parameter) => parameter.name),
         project: ['this'],
       });
+
       return focusNodes(yield* select(context, query, bound));
     });
 

@@ -11,7 +11,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -82,10 +82,10 @@ export const loaderLayer = (loader: Loader): Layer.Layer<never> =>
  */
 export const loaderFromRecord = (schemas: Readonly<Record<string, ShExJ.Schema>>): Loader => ({
   load: (iri) => {
-    const s = schemas[iri];
-    return s === undefined
+    const schemasEntry = schemas[iri];
+    return schemasEntry === undefined
       ? Effect.fail(new ShExImportError({ iri, message: 'unknown schema' }))
-      : Effect.succeed(s);
+      : Effect.succeed(schemasEntry);
   },
 });
 
@@ -171,33 +171,34 @@ export const resolveImports = Effect.fnUntraced(function* (
   schema: ShExJ.Schema,
   schemaIri?: string,
 ) {
-  if (schema.imports === undefined || Arr.isReadonlyArrayEmpty(schema.imports)) return schema;
+  if (schema.imports === undefined || Array.isReadonlyArrayEmpty(schema.imports)) return schema;
   const loader = yield* SchemaLoader;
   const seen = MutableHashSet.fromIterable(schemaIri === undefined ? [] : [schemaIri]);
   const shapes: Array<ShExJ.ShapeDecl> = [...(schema.shapes ?? [])];
-  const labels = MutableHashSet.fromIterable(shapes.map((s) => s.id));
+  const labels = MutableHashSet.fromIterable(shapes.map((shape) => shape.id));
   // Breadth first, each IRI once: the queue holds the imports still to load.
   const load = (queue: ReadonlyArray<string>): Effect.Effect<void, ShExImportError> =>
-    Arr.match(queue, {
+    Array.match(queue, {
       onEmpty: () => Effect.void,
       onNonEmpty: ([iri, ...rest]) => {
         if (MutableHashSet.has(seen, iri)) return load(rest);
         MutableHashSet.add(seen, iri);
         return Effect.flatMap(loader.load(iri), (imported) => {
-          imported.shapes?.forEach((d) => {
-            if (MutableHashSet.has(labels, d.id)) return;
-            MutableHashSet.add(labels, d.id);
-            shapes.push(d);
+          imported.shapes?.forEach((shape) => {
+            if (MutableHashSet.has(labels, shape.id)) return;
+            MutableHashSet.add(labels, shape.id);
+            shapes.push(shape);
           });
           return load([...rest, ...(imported.imports ?? [])]);
         });
       },
     });
   yield* load(schema.imports);
+
   const { imports: _, ...rest } = schema;
   // SAFETY: dropping the optional `imports` (and re-adding `shapes` only when non-empty) leaves a
   // valid `ShExJ.Schema`; the spread just loses the nominal type.
-  return Arr.isReadonlyArrayNonEmpty(shapes) ? { ...rest, shapes } : rest;
+  return Array.isReadonlyArrayNonEmpty(shapes) ? { ...rest, shapes } : rest;
 });
 
 // -----------------------------------------------------------------------------
@@ -205,7 +206,7 @@ export const resolveImports = Effect.fnUntraced(function* (
 // -----------------------------------------------------------------------------
 
 const isFixedMap = (map: ShapeMap.QueryShapeMap): map is ShapeMap.FixedShapeMap =>
-  map.every((a) => !Predicate.isTagged(a.node, 'TriplePattern'));
+  map.every((queryAssociation) => !Predicate.isTagged(queryAssociation.node, 'TriplePattern'));
 
 /**
  * Prepares a validator: loads imports through `SchemaLoader`, checks the
@@ -226,7 +227,10 @@ export const make = Effect.fnUntraced(function* (schema: ShExJ.Schema, options: 
       ? baseHandler
       : SemAct.withExternalCode(baseHandler, options.externalSemActs);
   const externs = MutableHashMap.fromIterable(
-    Arr.map(options.externalShapes?.shapes ?? [], (d) => [d.id, d] as const),
+    Array.map(
+      options.externalShapes?.shapes ?? [],
+      (shapeDecl) => [shapeDecl.id, shapeDecl] as const,
+    ),
   );
 
   const validate = (
@@ -235,14 +239,14 @@ export const make = Effect.fnUntraced(function* (schema: ShExJ.Schema, options: 
   ): Effect.Effect<ValidationReport, ShExValidationError> =>
     Effect.suspend(() => {
       const fixed = isFixedMap(shapeMap) ? shapeMap : ShapeMap.resolve(shapeMap, dataset);
-      const invalid = Arr.findFirst(fixed, (a) =>
-        ShapeMap.isStart(a.shape)
+      const invalid = Array.findFirst(fixed, (association) =>
+        ShapeMap.isStart(association.shape)
           ? resolved.start === undefined
             ? Option.some('the shape map uses START but the schema has no start')
             : Option.none()
-          : HashMap.has(index.shapes, a.shape)
+          : HashMap.has(index.shapes, association.shape)
             ? Option.none()
-            : Option.some(`the schema does not declare shape ${a.shape}`),
+            : Option.some(`the schema does not declare shape ${association.shape}`),
       );
       if (Option.isSome(invalid)) {
         return Effect.fail(new ShExValidationError({ message: invalid.value }));
@@ -252,27 +256,32 @@ export const make = Effect.fnUntraced(function* (schema: ShExJ.Schema, options: 
         site: 'start',
         node: Option.none(),
       });
-      const results: Array<ShapeResult> = fixed.map((a) => {
+      const results: Array<ShapeResult> = fixed.map((association) => {
         const reason = Option.orElse(startFailure, () =>
-          ShapeMap.isStart(a.shape)
-            ? engine.validateStart(a.node, MutableHashSet.empty())
-            : engine.validateLabel(a.node, a.shape, MutableHashSet.empty()),
+          ShapeMap.isStart(association.shape)
+            ? engine.validateStart(association.node, MutableHashSet.empty())
+            : engine.validateLabel(association.node, association.shape, MutableHashSet.empty()),
         );
         return Option.match(reason, {
-          onNone: (): ShapeResult => ({ node: a.node, shape: a.shape, status: 'conformant' }),
+          onNone: (): ShapeResult => ({
+            node: association.node,
+            shape: association.shape,
+            status: 'conformant',
+          }),
           onSome: (why): ShapeResult => ({
-            node: a.node,
-            shape: a.shape,
+            node: association.node,
+            shape: association.shape,
             status: 'nonconformant',
             reason: why,
           }),
         });
       });
-      const conformant = results.every((r) => r.status === 'conformant');
+      const conformant = results.every((result) => result.status === 'conformant');
       return Effect.as(
         Effect.annotateCurrentSpan({
           'shex.associations': results.length,
-          'shex.nonconformant': results.filter((r) => r.status === 'nonconformant').length,
+          'shex.nonconformant': results.filter((result) => result.status === 'nonconformant')
+            .length,
           'shex.conformant': conformant,
         }),
         { results, conformant },
@@ -296,7 +305,7 @@ export const validate = (
   shapeMap: ShapeMap.QueryShapeMap,
   options: Options = {},
 ): Effect.Effect<ValidationReport, ShExValidationError | ShExImportError | ShExStructureError> =>
-  Effect.flatMap(make(schema, options), (v) => v.validate(dataset, shapeMap));
+  Effect.flatMap(make(schema, options), (value) => value.validate(dataset, shapeMap));
 
 /**
  * Validates a single node against a shape label (or `START`).
@@ -312,8 +321,8 @@ export const validateNode = (
   options: Options = {},
 ): Effect.Effect<ShapeResult, ShExValidationError | ShExImportError | ShExStructureError> =>
   // A one-association shape map yields exactly one result.
-  Effect.map(validate(dataset, schema, [{ node, shape }], options), (r) =>
-    Arr.getUnsafe(r.results, 0),
+  Effect.map(validate(dataset, schema, [{ node, shape }], options), (validationReport) =>
+    Array.getUnsafe(validationReport.results, 0),
   );
 
 // -----------------------------------------------------------------------------
@@ -337,11 +346,11 @@ export const formatResult = (result: ShapeResult): string => {
 
 // One `InvalidValue` per nonconformant association, annotated with its message and result.
 const nonconformance = (
-  failing: Arr.NonEmptyReadonlyArray<ShapeResult>,
+  failing: Array.NonEmptyReadonlyArray<ShapeResult>,
   data: Dataset.Dataset,
   options: SchemaAST.ParseOptions,
 ): SchemaIssue.Issue => {
-  const issues = Arr.map(
+  const issues = Array.map(
     failing,
     (result) =>
       new SchemaIssue.InvalidValue({ message: formatResult(result), result }, result, options),
@@ -380,11 +389,14 @@ export const schema = (
         decode: (data: Dataset.Dataset, options) =>
           validator.validate(data, map).pipe(
             Effect.mapError(
-              (e) => new SchemaIssue.InvalidValue({ message: e.message }, data, options),
+              (error) => new SchemaIssue.InvalidValue({ message: error.message }, data, options),
             ),
             Effect.flatMap((report) => {
-              const failing = Arr.filter(report.results, (r) => r.status === 'nonconformant');
-              return Arr.isReadonlyArrayNonEmpty(failing)
+              const failing = Array.filter(
+                report.results,
+                (result) => result.status === 'nonconformant',
+              );
+              return Array.isReadonlyArrayNonEmpty(failing)
                 ? Effect.fail(nonconformance(failing, data, options))
                 : Effect.succeed(data);
             }),

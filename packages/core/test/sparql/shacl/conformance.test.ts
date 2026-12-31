@@ -11,7 +11,7 @@ import { assert, describe, expect, it } from '@effect/vitest';
 import { Dataset, Term, Vocab } from '@thomasfosterau/effect-rdf';
 import { Path, Sparql, ValidationReport, Validator } from '@thomasfosterau/effect-rdf/shacl';
 import { Turtle } from '@thomasfosterau/effect-rdf/turtle';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as MutableHashMap from 'effect/MutableHashMap';
@@ -40,8 +40,8 @@ interface TestCase {
 }
 
 /** The IRI of a manifest node the suite names with an IRI. */
-const iri = (t: Term.Term): Term.NamedNode =>
-  Term.isNamedNode(t) ? t : assert.fail(`expected an IRI in the manifest, got ${t.key}`);
+const iri = (term: Term.Term): Term.NamedNode =>
+  Term.isNamedNode(term) ? term : assert.fail(`expected an IRI in the manifest, got ${term.key}`);
 
 const loaded = MutableHashMap.empty<string, Dataset.Dataset>();
 const load = (iriText: string): Dataset.Dataset => {
@@ -58,9 +58,9 @@ const load = (iriText: string): Dataset.Dataset => {
 const collect = (manifestIri: string, out: Array<TestCase>): void => {
   const ds = load(manifestIri);
   const self = Term.namedNode(manifestIri);
-  Arr.forEach(Dataset.objectsOf(ds, self, mf('include')), (inc) => collect(iri(inc).value, out));
-  Arr.forEach(Dataset.objectsOf(ds, self, mf('entries')), (list) =>
-    Arr.forEach(
+  Array.forEach(Dataset.objectsOf(ds, self, mf('include')), (inc) => collect(iri(inc).value, out));
+  Array.forEach(Dataset.objectsOf(ds, self, mf('entries')), (list) =>
+    Array.forEach(
       Option.getOrElse(Dataset.list(ds, list), () => []),
       (entry) => {
         const node = iri(entry);
@@ -75,26 +75,37 @@ const cases: Array<TestCase> = [];
 if (exists) collect(pathToFileURL(resolve(root, 'manifest.ttl')).href, cases);
 
 const blankKeys = (ds: Dataset.Dataset): ReadonlyArray<string> =>
-  Arr.flatMap(Arr.fromIterable(ds), (q) =>
-    Arr.map(Arr.filter([q.subject, q.object], Term.isBlankNode), (b) => b.key),
+  Array.flatMap(Array.fromIterable(ds), (quad) =>
+    Array.map(
+      Array.filter([quad.subject, quad.object], Term.isBlankNode),
+      (blankNode) => blankNode.key,
+    ),
   );
 
-const optMatches = <A>(e: Option.Option<A>, a: Option.Option<A>, f: (x: A, y: A) => boolean) =>
-  Option.isNone(e) ? Option.isNone(a) : Option.isSome(a) && f(e.value, a.value);
+const optMatches = <A>(
+  firstOption: Option.Option<A>,
+  secondOption: Option.Option<A>,
+  transform: (x: A, y: A) => boolean,
+) =>
+  Option.isNone(firstOption)
+    ? Option.isNone(secondOption)
+    : Option.isSome(secondOption) && transform(firstOption.value, secondOption.value);
 
 const describeResults = (rs: ReadonlyArray<ValidationReport.ValidationResult>) =>
   ValidationReport.format({
     _tag: 'ValidationReport',
-    conforms: Arr.isReadonlyArrayEmpty(rs),
+    conforms: Array.isReadonlyArrayEmpty(rs),
     results: rs,
   });
 
 const runCase = (tc: TestCase) =>
   Effect.gen(function* () {
-    const one = (s: Term.Term, p: Term.NamedNode): Term.Object =>
+    const one = (term: Term.Term, namedNode: Term.NamedNode): Term.Object =>
       Option.getOrElse(
-        Term.isSubject(s) ? Arr.head(Dataset.objectsOf(tc.ds, s, p)) : Option.none(),
-        () => assert.fail(`${s.key} has no ${p.key}`),
+        Term.isSubject(term)
+          ? Array.head(Dataset.objectsOf(tc.ds, term, namedNode))
+          : Option.none(),
+        () => assert.fail(`${term.key} has no ${namedNode.key}`),
       );
     const action = one(tc.node, mf('action'));
     const data = load(iri(one(action, sht('dataGraph'))).value);
@@ -121,33 +132,47 @@ const runCase = (tc: TestCase) =>
     const expected = expectedResult.success;
 
     const known = MutableHashSet.fromIterable([...blankKeys(data), ...blankKeys(shapes)]);
-    const termMatches = (e: Term.Term, a: Term.Term) =>
-      Term.isBlankNode(e) && Term.isBlankNode(a) && !MutableHashSet.has(known, e.key)
+    const termMatches = (firstTerm: Term.Term, secondTerm: Term.Term) =>
+      Term.isBlankNode(firstTerm) &&
+      Term.isBlankNode(secondTerm) &&
+      !MutableHashSet.has(known, firstTerm.key)
         ? true
-        : e.key === a.key;
+        : firstTerm.key === secondTerm.key;
     const resultMatches = (
-      e: ValidationReport.ValidationResult,
-      a: ValidationReport.ValidationResult,
+      firstValidationResult: ValidationReport.ValidationResult,
+      secondValidationResult: ValidationReport.ValidationResult,
     ) =>
-      termMatches(e.focusNode, a.focusNode) &&
-      termMatches(e.sourceShape, a.sourceShape) &&
-      e.sourceConstraintComponent.key === a.sourceConstraintComponent.key &&
-      optMatches(e.sourceConstraint, a.sourceConstraint, termMatches) &&
-      e.severity.key === a.severity.key &&
-      optMatches(e.value, a.value, termMatches) &&
-      optMatches(e.resultPath, a.resultPath, Path.equals) &&
-      e.messages.every((m) => a.messages.some((n) => n.key === m.key));
+      termMatches(firstValidationResult.focusNode, secondValidationResult.focusNode) &&
+      termMatches(firstValidationResult.sourceShape, secondValidationResult.sourceShape) &&
+      firstValidationResult.sourceConstraintComponent.key ===
+        secondValidationResult.sourceConstraintComponent.key &&
+      optMatches(
+        firstValidationResult.sourceConstraint,
+        secondValidationResult.sourceConstraint,
+        termMatches,
+      ) &&
+      firstValidationResult.severity.key === secondValidationResult.severity.key &&
+      optMatches(firstValidationResult.value, secondValidationResult.value, termMatches) &&
+      optMatches(
+        firstValidationResult.resultPath,
+        secondValidationResult.resultPath,
+        Path.equals,
+      ) &&
+      firstValidationResult.messages.every((message) =>
+        secondValidationResult.messages.some((literal) => literal.key === message.key),
+      );
 
     const used = MutableHashSet.empty<number>();
-    const match = (i: number): boolean =>
-      Option.match(Arr.get(expected.results, i), {
+    const match = (index: number): boolean =>
+      Option.match(Array.get(expected.results, index), {
         onNone: () => true,
-        onSome: (e) =>
-          actual.results.some((a, j) => {
-            if (MutableHashSet.has(used, j) || !resultMatches(e, a)) return false;
-            MutableHashSet.add(used, j);
-            if (match(i + 1)) return true;
-            MutableHashSet.remove(used, j);
+        onSome: (validationResult) =>
+          actual.results.some((result, innerIndex) => {
+            if (MutableHashSet.has(used, innerIndex) || !resultMatches(validationResult, result))
+              return false;
+            MutableHashSet.add(used, innerIndex);
+            if (match(index + 1)) return true;
+            MutableHashSet.remove(used, innerIndex);
             return false;
           }),
       });
@@ -172,9 +197,9 @@ describe.skipIf(!exists)('SHACL-SPARQL test suite', () => {
   it('finds the SHACL-SPARQL tests', () => {
     expect(sparqlCases.length).toBe(22);
   });
-  Arr.forEach(sparqlCases, (tc) => it.effect(tc.name, () => runCase(tc)));
+  Array.forEach(sparqlCases, (tc) => it.effect(tc.name, () => runCase(tc)));
 });
 
 describe.skipIf(!exists)('SHACL Core test suite with the SPARQL evaluator', () => {
-  Arr.forEach(coreCases, (tc) => it.effect(tc.name, () => runCase(tc)));
+  Array.forEach(coreCases, (tc) => it.effect(tc.name, () => runCase(tc)));
 });

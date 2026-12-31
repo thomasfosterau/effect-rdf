@@ -5,7 +5,7 @@
  * @since 0.1.0
  */
 import * as Option from 'effect/Option';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Term from '../Term.ts';
 import type * as Serialization from '../Serialization.ts';
 import * as Results from './Results.ts';
@@ -82,9 +82,9 @@ const sd = (local: string) => Term.namedNode(`${SD}${local}`);
 export const describe = (options: DescriptionOptions): ReadonlyArray<Term.Quad> => {
   const endpoints = [options.endpoint];
   const quads: Array<Term.Quad> = [];
-  const add = (s: Term.Subject, p: Term.NamedNode, o: Term.Object) =>
-    quads.push(Term.quad(s, p, o));
-  const separateUpdate = Option.filter(options.updateEndpoint, (u) => u !== options.endpoint);
+  const add = (subject: Term.Subject, namedNode: Term.NamedNode, value: Term.Object) =>
+    quads.push(Term.quad(subject, namedNode, value));
+  const separateUpdate = Option.filter(options.updateEndpoint, (url) => url !== options.endpoint);
   if (Option.isSome(separateUpdate)) endpoints.push(separateUpdate.value);
   endpoints.forEach((endpoint) => {
     const service = Term.blankNode();
@@ -97,16 +97,16 @@ export const describe = (options: DescriptionOptions): ReadonlyArray<Term.Quad> 
     if (Option.contains(options.updateEndpoint, endpoint)) {
       add(service, sd('supportedLanguage'), sd('SPARQL11Update'));
     }
-    const resultFormats = Arr.dedupe([
+    const resultFormats = Array.dedupe([
       ...Results.codecs.map((codec) => codec.format.mediaType),
-      ...options.formats.serializers.map((s) => s.format.mediaType),
+      ...options.formats.serializers.map((serializer) => serializer.format.mediaType),
     ]);
     resultFormats.forEach((mt) => {
       const iri = formatIris[mt];
       if (iri !== undefined) add(service, sd('resultFormat'), Term.namedNode(iri));
     });
-    options.formats.parsers.forEach((p) => {
-      const iri = formatIris[p.format.mediaType];
+    options.formats.parsers.forEach((parser) => {
+      const iri = formatIris[parser.format.mediaType];
       if (iri !== undefined) add(service, sd('inputFormat'), Term.namedNode(iri));
     });
     if (options.unionDefaultGraph) add(service, sd('feature'), sd('UnionDefaultGraph'));
@@ -119,11 +119,11 @@ export const describe = (options: DescriptionOptions): ReadonlyArray<Term.Quad> 
     const defaultGraph = Term.blankNode();
     add(dataset, sd('defaultGraph'), defaultGraph);
     add(defaultGraph, RDF_TYPE, sd('Graph'));
-    options.namedGraphs.forEach((g) => {
+    options.namedGraphs.forEach((namedGraph) => {
       const named = Term.blankNode();
       add(dataset, sd('namedGraph'), named);
       add(named, RDF_TYPE, sd('NamedGraph'));
-      add(named, sd('name'), g);
+      add(named, sd('name'), namedGraph);
     });
   });
   return quads;

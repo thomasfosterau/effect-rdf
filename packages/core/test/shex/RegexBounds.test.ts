@@ -4,7 +4,7 @@ import * as Dataset from '@thomasfosterau/effect-rdf/Dataset';
 import * as Term from '@thomasfosterau/effect-rdf/Term';
 import { ShExC, Validator } from '../../src/shex/index.ts';
 
-const ex = (l: string) => Term.namedNode(`http://ex.example/${l}`);
+const ex = (line: string) => Term.namedNode(`http://ex.example/${line}`);
 
 const schemaText = `
 PREFIX ex: <http://ex.example/>

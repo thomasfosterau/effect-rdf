@@ -110,4 +110,4 @@ export const make = (code: Code, message?: string): JsonLdError =>
  * @since 0.1.0
  * @category guards
  */
-export const isJsonLdError = (u: unknown): u is JsonLdError => u instanceof JsonLdError;
+export const isJsonLdError = (input: unknown): input is JsonLdError => input instanceof JsonLdError;

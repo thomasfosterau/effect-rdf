@@ -3,7 +3,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
@@ -48,7 +48,7 @@ import {
 
 /** A frame-expansion `@language` / `@direction` value: `{}` or an array of strings. */
 const isFrameStringValue = (value: Json): boolean =>
-  isEmptyObject(value) || (Array.isArray(value) && value.every(isString));
+  isEmptyObject(value) || (globalThis.Array.isArray(value) && value.every(isString));
 
 /** @internal */
 export interface ExpandOptions {
@@ -85,12 +85,12 @@ export const expandElement = (
     return expandValue(env, active, activeProperty.value, element);
   }
   // 5
-  if (Array.isArray(element)) {
+  if (globalThis.Array.isArray(element)) {
     const result: Array<Json> = [];
     const isList = Option.isSome(propDef) && propDef.value.container.includes('@list');
     element.forEach((item) => {
       const expanded = expandElement(env, active, activeProperty, item, baseUrl, options, fromMap);
-      if (Array.isArray(expanded)) {
+      if (globalThis.Array.isArray(expanded)) {
         if (isList) result.push({ '@list': expanded });
         else pushAll(result, expanded);
       } else if (expanded !== null) result.push(expanded);
@@ -120,7 +120,7 @@ export const expandElement = (
   // 10
   const typeScoped = active;
   // 11
-  const keys = Arr.sort(Record.keys(element), compareStrings);
+  const keys = Array.sort(Record.keys(element), compareStrings);
   keys.forEach((key) => {
     if (!Option.contains(expandIri(env, active, key, true), '@type')) return;
     const values = asArray(element[key]);
@@ -128,7 +128,7 @@ export const expandElement = (
       env,
       active,
       typeScoped,
-      Arr.sort(Arr.filter(values, isString), compareStrings),
+      Array.sort(Array.filter(values, isString), compareStrings),
     );
   });
   // 12
@@ -152,12 +152,12 @@ export const expandElement = (
   // 15
   if ('@value' in result) {
     const extra = Record.keys(result).find(
-      (k) =>
-        k !== '@direction' &&
-        k !== '@index' &&
-        k !== '@language' &&
-        k !== '@type' &&
-        k !== '@value',
+      (key) =>
+        key !== '@direction' &&
+        key !== '@index' &&
+        key !== '@language' &&
+        key !== '@type' &&
+        key !== '@value',
     );
     if (extra !== undefined) fail('invalid value object', extra);
     if ('@type' in result && ('@language' in result || '@direction' in result)) {
@@ -167,9 +167,10 @@ export const expandElement = (
     if (type === '@json') {
       // any value
     } else {
-      const v = result['@value'];
-      if (v === null || (Array.isArray(v) && Arr.isReadonlyArrayEmpty(v))) return null;
-      if (!isString(v) && '@language' in result) {
+      const value = result['@value'];
+      if (value === null || (globalThis.Array.isArray(value) && Array.isReadonlyArrayEmpty(value)))
+        return null;
+      if (!isString(value) && '@language' in result) {
         if (!options.frameExpansion) fail('invalid language-tagged value');
       }
       if ('@type' in result) {
@@ -182,11 +183,11 @@ export const expandElement = (
     }
   } else if ('@type' in result) {
     // 16
-    if (!Array.isArray(result['@type'])) result['@type'] = [result['@type']];
+    if (!globalThis.Array.isArray(result['@type'])) result['@type'] = [result['@type']];
   } else if ('@set' in result || '@list' in result) {
     // 17
-    const n = Record.keys(result).length;
-    if (n > 2 || (n === 2 && !('@index' in result))) fail('invalid set or list object');
+    const count = Record.keys(result).length;
+    if (count > 2 || (count === 2 && !('@index' in result))) fail('invalid set or list object');
     if ('@set' in result) {
       const set = result['@set'];
       return finalize(set, activeProperty, options);
@@ -202,7 +203,7 @@ const finalize = (result: Json, activeProperty: ActiveProperty, options: ExpandO
     if (keys.length === 1 && keys[0] === '@language') return null;
     // 19 (free-floating nodes are kept in frames)
     if (!options.frameExpansion && isTopLevel(activeProperty)) {
-      if (Arr.isReadonlyArrayEmpty(keys) || '@value' in result || '@list' in result) return null;
+      if (Array.isReadonlyArrayEmpty(keys) || '@value' in result || '@list' in result) return null;
       if (keys.length === 1 && keys[0] === '@id') return null;
     }
   }
@@ -234,8 +235,8 @@ const expandKeyword = Match.fn(
   Match.when('@id', (_p, _ep, _key, value, kw) => {
     if (isString(value)) return Option.getOrNull(expandIri(kw.env, kw.active, value, false, true));
     if (kw.options.frameExpansion && isEmptyObject(value)) return [value];
-    if (kw.options.frameExpansion && Array.isArray(value) && value.every(isString)) {
-      return value.map((v) => Option.getOrNull(expandIri(kw.env, kw.active, v, false, true)));
+    if (kw.options.frameExpansion && globalThis.Array.isArray(value) && value.every(isString)) {
+      return value.map((text) => Option.getOrNull(expandIri(kw.env, kw.active, text, false, true)));
     }
     return fail('invalid @id value', stringifyJson(value));
   }),
@@ -256,9 +257,9 @@ const expandKeyword = Match.fn(
       };
     } else if (isString(value)) {
       expandedValue = Option.getOrNull(expandIri(kw.env, kw.typeScoped, value, true, true));
-    } else if (Array.isArray(value) && value.every(isString)) {
-      expandedValue = value.map((v) =>
-        Option.getOrNull(expandIri(kw.env, kw.typeScoped, v, true, true)),
+    } else if (globalThis.Array.isArray(value) && value.every(isString)) {
+      expandedValue = value.map((text) =>
+        Option.getOrNull(expandIri(kw.env, kw.typeScoped, text, true, true)),
       );
     } else {
       fail('invalid type value', stringifyJson(value));
@@ -276,7 +277,15 @@ const expandKeyword = Match.fn(
     const expandedValue = asArray(
       expandElement(kw.env, kw.active, kw.activeProperty, value, kw.baseUrl, kw.options),
     );
-    if (expandedValue.some((v) => !isObject(v) || '@value' in v || '@list' in v || '@set' in v)) {
+    if (
+      expandedValue.some(
+        (innerValue) =>
+          !isObject(innerValue) ||
+          '@value' in innerValue ||
+          '@list' in innerValue ||
+          '@set' in innerValue,
+      )
+    ) {
       fail('invalid @included value');
     }
     return '@included' in kw.result ? [...kw.result['@included'], ...expandedValue] : expandedValue;
@@ -290,7 +299,7 @@ const expandKeyword = Match.fn(
       expandedValue = value;
     } else if (
       kw.options.frameExpansion &&
-      (isEmptyObject(value) || (Array.isArray(value) && value.every(isScalar)))
+      (isEmptyObject(value) || (globalThis.Array.isArray(value) && value.every(isScalar)))
     ) {
       expandedValue = value;
     } else {
@@ -342,8 +351,8 @@ const expandKeyword = Match.fn(
           pushAll(kw.result[property], asArray(reversed[property]));
         });
       }
-      const others = Record.keys(ev).filter((k) => k !== '@reverse');
-      if (Arr.isReadonlyArrayNonEmpty(others)) {
+      const others = Record.keys(ev).filter((key) => key !== '@reverse');
+      if (Array.isReadonlyArrayNonEmpty(others)) {
         const reverseMap: JsonObject = getOrInit(kw.result, '@reverse', () => ({}));
         others.forEach((property) =>
           asArray(ev[property]).forEach((item) => {
@@ -397,7 +406,7 @@ const expandObject = (
     nests,
   };
   const keys = options.ordered
-    ? Arr.sort(Record.keys(element), compareStrings)
+    ? Array.sort(Record.keys(element), compareStrings)
     : Record.keys(element);
   keys.forEach((key) => {
     const value = element[key];
@@ -443,21 +452,21 @@ const expandObject = (
       expandedValue = values;
       const direction = directionOf(active, def);
       const langs = options.ordered
-        ? Arr.sort(Record.keys(value), compareStrings)
+        ? Array.sort(Record.keys(value), compareStrings)
         : Record.keys(value);
       langs.forEach((language) =>
         asArray(value[language]).forEach((item) => {
           if (item === null) return;
           if (!isString(item)) fail('invalid language map value');
-          const v: JsonObject = { '@value': item, '@language': language };
+          const jsonObject: JsonObject = { '@value': item, '@language': language };
           if (
             language === '@none' ||
             Option.contains(expandIri(env, active, language, true), '@none')
           ) {
-            delete v['@language'];
+            delete jsonObject['@language'];
           }
-          if (Option.isSome(direction)) v['@direction'] = direction.value;
-          values.push(v);
+          if (Option.isSome(direction)) jsonObject['@direction'] = direction.value;
+          values.push(jsonObject);
         }),
       );
     } else if (
@@ -469,7 +478,7 @@ const expandObject = (
       expandedValue = values;
       const indexKey = Option.isSome(def) ? (def.value.index ?? '@index') : '@index';
       const indexes = options.ordered
-        ? Arr.sort(Record.keys(value), compareStrings)
+        ? Array.sort(Record.keys(value), compareStrings)
         : Record.keys(value);
       indexes.forEach((index) => {
         let mapContext: ActiveContext = active;
@@ -561,12 +570,14 @@ const expandObject = (
     }
   });
   // 14
-  const nestKeys = options.ordered ? Arr.sort(nests, compareStrings) : nests;
+  const nestKeys = options.ordered ? Array.sort(nests, compareStrings) : nests;
   nestKeys.forEach((nestKey) =>
     asArray(element[nestKey]).forEach((nested) => {
       if (!isObject(nested)) fail('invalid @nest value');
       if (
-        Record.keys(nested).some((k) => Option.contains(expandIri(env, active, k, true), '@value'))
+        Record.keys(nested).some((key) =>
+          Option.contains(expandIri(env, active, key, true), '@value'),
+        )
       ) {
         fail('invalid @nest value');
       }

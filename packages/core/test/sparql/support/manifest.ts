@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assert } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import { Term } from '@thomasfosterau/effect-rdf';
@@ -47,76 +47,79 @@ export interface TestCase {
 }
 
 /** The test's query or update file; fails the test when its manifest entry names none. */
-export const queryFile = (t: TestCase): string =>
-  Option.getOrElse(t.query, () => assert.fail(`${t.id} has no query or update file`));
+export const queryFile = (testCase: TestCase): string =>
+  Option.getOrElse(testCase.query, () => assert.fail(`${testCase.id} has no query or update file`));
 
 /** The test's expected-result file; fails the test when its manifest entry names none. */
-export const expectedResultFile = (t: TestCase): string =>
-  Option.getOrElse(t.result, () => assert.fail(`${t.id} has no result file`));
+export const expectedResultFile = (testCase: TestCase): string =>
+  Option.getOrElse(testCase.result, () => assert.fail(`${testCase.id} has no result file`));
 
 type Node = Term.NamedNode | Term.BlankNode | Term.Literal;
 
-const isNode = (t: Term.Term): t is Node =>
-  Term.isNamedNode(t) || Term.isBlankNode(t) || Term.isLiteral(t);
+const isNode = (term: Term.Term): term is Node =>
+  Term.isNamedNode(term) || Term.isBlankNode(term) || Term.isLiteral(term);
 
-const isNil = (t: Term.Term): boolean => Term.isNamedNode(t) && t.value === `${RDF}nil`;
+const isNil = (term: Term.Term): boolean => Term.isNamedNode(term) && term.value === `${RDF}nil`;
 
 class Graph {
   readonly bySubject = MutableHashMap.empty<string, Array<Term.Quad>>();
   readonly quads: ReadonlyArray<Term.Quad>;
   constructor(quads: ReadonlyArray<Term.Quad>) {
     this.quads = quads;
-    quads.forEach((q) => {
-      const k = q.subject.key;
-      Option.match(MutableHashMap.get(this.bySubject, k), {
-        onNone: () => MutableHashMap.set(this.bySubject, k, [q]),
-        onSome: (l) => l.push(q),
+    quads.forEach((quad) => {
+      const key = quad.subject.key;
+      Option.match(MutableHashMap.get(this.bySubject, key), {
+        onNone: () => MutableHashMap.set(this.bySubject, key, [quad]),
+        onSome: (lower) => lower.push(quad),
       });
     });
   }
-  objects(s: Term.Term, p: string): Array<Node> {
+  objects(term: Term.Term, text: string): Array<Node> {
     // The manifest's objects are IRIs, blank nodes or literals (no triple terms).
-    return Option.getOrElse(MutableHashMap.get(this.bySubject, s.key), () => [])
-      .filter((q) => q.predicate.value === p)
-      .map((q) => q.object)
+    return Option.getOrElse(MutableHashMap.get(this.bySubject, term.key), () => [])
+      .filter((quad) => quad.predicate.value === text)
+      .map((quad) => quad.object)
       .filter(isNode);
   }
-  object(s: Term.Term, p: string): Option.Option<Node> {
-    return Arr.head(this.objects(s, p));
+  object(term: Term.Term, text: string): Option.Option<Node> {
+    return Array.head(this.objects(term, text));
   }
   /** The members of an RDF list. */
   list(head: Option.Option<Term.Term>): Array<Node> {
-    const cells = Arr.unfold(
-      Option.filter(head, (n) => !isNil(n)),
+    const cells = Array.unfold(
+      Option.filter(head, (term) => !isNil(term)),
       (node) =>
         Option.map(
           node,
           (cell) =>
-            [cell, Option.filter(this.object(cell, `${RDF}rest`), (n) => !isNil(n))] as const,
+            [
+              cell,
+              Option.filter(this.object(cell, `${RDF}rest`), (value) => !isNil(value)),
+            ] as const,
         ),
     );
-    return Arr.flatMap(cells, (cell) => Option.toArray(this.object(cell, `${RDF}first`)));
+    return Array.flatMap(cells, (cell) => Option.toArray(this.object(cell, `${RDF}first`)));
   }
 }
 
-const toPath = (t: Option.Option<Term.Term>): Option.Option<string> =>
-  Option.flatMap(t, (n) =>
-    Term.isNamedNode(n) ? Option.some(fileURLToPath(n.value)) : Option.none(),
+const toPath = (option: Option.Option<Term.Term>): Option.Option<string> =>
+  Option.flatMap(option, (term) =>
+    Term.isNamedNode(term) ? Option.some(fileURLToPath(term.value)) : Option.none(),
   );
 
 const paths = (nodes: ReadonlyArray<Term.Term>): Array<string> =>
-  Arr.getSomes(nodes.map((n) => toPath(Option.some(n))));
+  Array.getSomes(nodes.map((node) => toPath(Option.some(node))));
 
 /** The graph data of an action or result: a file IRI, or a node naming its graph. */
-const readGraphData = (g: Graph, n: Term.Term, p: string): Array<GraphData> =>
-  g.objects(n, p).flatMap((gd) => {
+const readGraphData = (graph: Graph, term: Term.Term, text: string): Array<GraphData> =>
+  graph.objects(term, text).flatMap((gd) => {
     if (Term.isNamedNode(gd)) return [{ file: fileURLToPath(gd.value), name: gd.value }];
-    const name = Option.match(g.object(gd, `${RDFS}label`), {
+    const name = Option.match(graph.object(gd, `${RDFS}label`), {
       onNone: () => '',
-      onSome: (l) => l.value,
+      onSome: (node) => node.value,
     });
-    return Arr.fromOption(
-      Option.map(toPath(g.object(gd, `${UT}graph`)), (file) => ({ file, name })),
+    return Array.fromOption(
+      Option.map(toPath(graph.object(gd, `${UT}graph`)), (file) => ({ file, name })),
     );
   });
 
@@ -130,24 +133,24 @@ interface Action {
 
 const noAction: Action = { query: Option.none(), data: [], graphData: [], serviceData: [] };
 
-const readAction = (g: Graph, action: Node): Action =>
+const readAction = (graph: Graph, action: Node): Action =>
   Term.isNamedNode(action)
     ? { ...noAction, query: Option.some(fileURLToPath(action.value)) }
     : {
-        query: Option.orElse(toPath(g.object(action, `${QT}query`)), () =>
-          toPath(g.object(action, `${UT}request`)),
+        query: Option.orElse(toPath(graph.object(action, `${QT}query`)), () =>
+          toPath(graph.object(action, `${UT}request`)),
         ),
-        data: paths([...g.objects(action, `${QT}data`), ...g.objects(action, `${UT}data`)]),
+        data: paths([...graph.objects(action, `${QT}data`), ...graph.objects(action, `${UT}data`)]),
         graphData: [
-          ...readGraphData(g, action, `${QT}graphData`),
-          ...readGraphData(g, action, `${UT}graphData`),
+          ...readGraphData(graph, action, `${QT}graphData`),
+          ...readGraphData(graph, action, `${UT}graphData`),
         ],
-        serviceData: g.objects(action, `${QT}serviceData`).map((sd) => ({
-          endpoint: Option.match(g.object(sd, `${QT}endpoint`), {
+        serviceData: graph.objects(action, `${QT}serviceData`).map((sd) => ({
+          endpoint: Option.match(graph.object(sd, `${QT}endpoint`), {
             onNone: () => '',
-            onSome: (e) => e.value,
+            onSome: (node) => node.value,
           }),
-          data: paths(g.objects(sd, `${QT}data`)),
+          data: paths(graph.objects(sd, `${QT}data`)),
         })),
       };
 
@@ -166,54 +169,55 @@ const noOutcome: Outcome = {
   updateSuccess: true,
 };
 
-const readOutcome = (g: Graph, result: Node): Outcome =>
+const readOutcome = (graph: Graph, result: Node): Outcome =>
   Term.isNamedNode(result)
     ? { ...noOutcome, result: Option.some(fileURLToPath(result.value)) }
     : {
         result: Option.none(),
-        resultData: paths(g.objects(result, `${UT}data`)),
-        resultGraphData: readGraphData(g, result, `${UT}graphData`),
+        resultData: paths(graph.objects(result, `${UT}data`)),
+        resultGraphData: readGraphData(graph, result, `${UT}graphData`),
         updateSuccess: !Option.exists(
-          g.object(result, `${UT}result`),
-          (r) => r.value !== `${UT}success`,
+          graph.object(result, `${UT}result`),
+          (node) => node.value !== `${UT}success`,
         ),
       };
 
-const valueOf = (t: Option.Option<Node>): Option.Option<string> => Option.map(t, (n) => n.value);
+const valueOf = (option: Option.Option<Node>): Option.Option<string> =>
+  Option.map(option, (node) => node.value);
 
 export const readManifest = (file: string): Array<TestCase> => {
   const base = pathToFileURL(file).href;
-  const g = new Graph(parseRdf(fs.readFileSync(file, 'utf8'), base, 'ttl'));
-  const included = g.quads
-    .filter((q) => q.predicate.value === `${MF}include`)
-    .flatMap((q) => g.list(Option.some(q.object)))
+  const graph = new Graph(parseRdf(fs.readFileSync(file, 'utf8'), base, 'ttl'));
+  const included = graph.quads
+    .filter((quad) => quad.predicate.value === `${MF}include`)
+    .flatMap((quad) => graph.list(Option.some(quad.object)))
     .flatMap((inc) =>
       Option.match(toPath(Option.some(inc)), {
         onNone: () => [],
-        onSome: (p) => (fs.existsSync(p) ? readManifest(p) : []),
+        onSome: (text) => (fs.existsSync(text) ? readManifest(text) : []),
       }),
     );
   // Some manifests have no <> subject; find any mf:entries.
-  const manifests = g.quads
-    .filter((q) => q.predicate.value === `${MF}entries`)
-    .map((q) => q.subject);
-  const entries = manifests.flatMap((m) =>
-    g.list(g.object(m, `${MF}entries`)).map((entry): TestCase => {
-      const type = valueOf(g.object(entry, `${RDF}type`));
-      const action = Option.match(g.object(entry, `${MF}action`), {
+  const manifests = graph.quads
+    .filter((quad) => quad.predicate.value === `${MF}entries`)
+    .map((quad) => quad.subject);
+  const entries = manifests.flatMap((manifest) =>
+    graph.list(graph.object(manifest, `${MF}entries`)).map((entry): TestCase => {
+      const type = valueOf(graph.object(entry, `${RDF}type`));
+      const action = Option.match(graph.object(entry, `${MF}action`), {
         onNone: () => noAction,
-        onSome: (a) => readAction(g, a),
+        onSome: (node) => readAction(graph, node),
       });
-      const outcome = Option.match(g.object(entry, `${MF}result`), {
+      const outcome = Option.match(graph.object(entry, `${MF}result`), {
         onNone: () => noOutcome,
-        onSome: (r) => readOutcome(g, r),
+        onSome: (node) => readOutcome(graph, node),
       });
       return {
         id: entry.value,
-        name: Option.getOrElse(valueOf(g.object(entry, `${MF}name`)), () => entry.value),
-        type: Option.match(type, { onNone: () => '', onSome: (t) => t.replace(/.*#/, '') }),
-        approval: Option.map(valueOf(g.object(entry, `${DAWGT}approval`)), (a) =>
-          a.replace(/.*#/, ''),
+        name: Option.getOrElse(valueOf(graph.object(entry, `${MF}name`)), () => entry.value),
+        type: Option.match(type, { onNone: () => '', onSome: (text) => text.replace(/.*#/, '') }),
+        approval: Option.map(valueOf(graph.object(entry, `${DAWGT}approval`)), (line) =>
+          line.replace(/.*#/, ''),
         ),
         manifest: file,
         query: action.query,
@@ -224,10 +228,12 @@ export const readManifest = (file: string): Array<TestCase> => {
         resultData: outcome.resultData,
         resultGraphData: outcome.resultGraphData,
         updateSuccess: outcome.updateSuccess,
-        requires: g.objects(entry, `${MF}requires`).map((t) => t.value.replace(/.*#/, '')),
+        requires: graph
+          .objects(entry, `${MF}requires`)
+          .map((node) => node.value.replace(/.*#/, '')),
         laxCardinality: Option.exists(
-          valueOf(g.object(entry, `${MF}resultCardinality`)),
-          (c) => c === `${MF}LaxCardinality`,
+          valueOf(graph.object(entry, `${MF}resultCardinality`)),
+          (character) => character === `${MF}LaxCardinality`,
         ),
       };
     }),

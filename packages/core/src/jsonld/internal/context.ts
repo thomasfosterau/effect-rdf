@@ -19,7 +19,7 @@ import {
   hasOwn,
   stringSet,
 } from './util.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Equal from 'effect/Equal';
 import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
@@ -146,7 +146,7 @@ export const languageOf = (
 ): Option.Option<string> =>
   Option.match(def, {
     onNone: () => Option.fromUndefinedOr(active.language),
-    onSome: (d) => d.language ?? Option.fromUndefinedOr(active.language),
+    onSome: (termDefinition) => termDefinition.language ?? Option.fromUndefinedOr(active.language),
   });
 
 /**
@@ -160,7 +160,8 @@ export const directionOf = (
 ): Option.Option<'ltr' | 'rtl'> =>
   Option.match(def, {
     onNone: () => Option.fromUndefinedOr(active.direction),
-    onSome: (d) => d.direction ?? Option.fromUndefinedOr(active.direction),
+    onSome: (termDefinition) =>
+      termDefinition.direction ?? Option.fromUndefinedOr(active.direction),
   });
 
 /**
@@ -198,7 +199,7 @@ const MAX_REMOTE_CONTEXTS = 32;
 const loadContextDocument = (env: Env, url: string): LoadedDocument =>
   mapJsonLdError(
     () => env.load(url, 'http://www.w3.org/ns/json-ld#context'),
-    (e) => fail('loading remote context failed', `${url}: ${e.message}`),
+    (error) => fail('loading remote context failed', `${url}: ${error.message}`),
   );
 
 /**
@@ -262,7 +263,7 @@ export const processContext = (
   // 3
   if (!propagate && result.previous === undefined) result.previous = active;
   // 4
-  const contexts = Array.isArray(localContext) ? localContext : [localContext];
+  const contexts = globalThis.Array.isArray(localContext) ? localContext : [localContext];
   // 5
   contexts.forEach((context: Json) => {
     // 5.1
@@ -334,7 +335,7 @@ const processLocalContext = (
   // 5.6
   const context = withImport(env, definition, baseUrl);
   // 5.7
-  if ('@base' in context && Arr.isReadonlyArrayEmpty(remoteContexts)) {
+  if ('@base' in context && Array.isReadonlyArrayEmpty(remoteContexts)) {
     setBase(result, context['@base']);
   }
   // 5.8
@@ -473,17 +474,19 @@ const validContainer = (env: Env, value: Json): boolean => {
   if (env.processingMode === 'json-ld-1.0') {
     return isString(value) && ['@list', '@set', '@index', '@language'].includes(value);
   }
-  const c = Array.isArray(value) ? value : [value];
-  if (Arr.isReadonlyArrayEmpty(c)) return false;
-  if (!c.every((x) => isString(x) && isContainerKeyword(x))) return false;
-  if (c.some((x, i) => c.indexOf(x) !== i)) return false;
-  if (c.includes('@list')) return c.length === 1;
-  if (c.includes('@graph')) {
-    if (c.includes('@id') && c.includes('@index')) return false;
-    return c.every((x) => x === '@graph' || x === '@id' || x === '@index' || x === '@set');
+  const currentValue = globalThis.Array.isArray(value) ? value : [value];
+  if (Array.isReadonlyArrayEmpty(currentValue)) return false;
+  if (!currentValue.every((item) => isString(item) && isContainerKeyword(item))) return false;
+  if (currentValue.some((item, index) => currentValue.indexOf(item) !== index)) return false;
+  if (currentValue.includes('@list')) return currentValue.length === 1;
+  if (currentValue.includes('@graph')) {
+    if (currentValue.includes('@id') && currentValue.includes('@index')) return false;
+    return currentValue.every(
+      (item) => item === '@graph' || item === '@id' || item === '@index' || item === '@set',
+    );
   }
-  if (c.length === 1) return true;
-  return c.length === 2 && c.includes('@set');
+  if (currentValue.length === 1) return true;
+  return currentValue.length === 2 && currentValue.includes('@set');
 };
 
 /**
@@ -514,8 +517,8 @@ export const createTermDefinition = (
   if (term === '@type' && env.processingMode !== 'json-ld-1.0' && isObject(value)) {
     const keys = Record.keys(value);
     if (
-      Arr.isReadonlyArrayEmpty(keys) ||
-      keys.some((k) => k !== '@container' && k !== '@protected') ||
+      Array.isReadonlyArrayEmpty(keys) ||
+      keys.some((key) => key !== '@container' && key !== '@protected') ||
       ('@container' in value && value['@container'] !== '@set')
     ) {
       fail('keyword redefinition', term);
@@ -586,9 +589,10 @@ export const createTermDefinition = (
     }
     def.iri = iri;
     if ('@container' in value) {
-      const c = value['@container'];
-      if (c !== null && c !== '@set' && c !== '@index') fail('invalid reverse property');
-      if (c !== null) def.container = [c];
+      const container = value['@container'];
+      if (container !== null && container !== '@set' && container !== '@index')
+        fail('invalid reverse property');
+      if (container !== null) def.container = [container];
     }
     def.reverse = true;
   } else if ('@id' in value && value['@id'] !== term) {
@@ -621,16 +625,18 @@ export const createTermDefinition = (
     }
   } else if (term.indexOf(':', 1) !== -1) {
     // 16
-    const i = term.indexOf(':');
-    const prefix = term.slice(0, i);
-    const suffix = term.slice(i + 1);
+    const found = term.indexOf(':');
+    const prefix = term.slice(0, found);
+    const suffix = term.slice(found + 1);
     if (prefix !== '_' && !suffix.startsWith('//') && hasOwn(local, prefix)) {
       createTermDefinition(env, active, local, prefix, state);
     }
     const prefixIri =
-      prefix === '_' ? Option.none() : Option.flatMap(termOf(active, prefix), (d) => d.iri);
+      prefix === '_'
+        ? Option.none()
+        : Option.flatMap(termOf(active, prefix), (termDefinition) => termDefinition.iri);
     def.iri = Option.some(
-      Option.match(prefixIri, { onNone: () => term, onSome: (p) => p + suffix }),
+      Option.match(prefixIri, { onNone: () => term, onSome: (path) => path + suffix }),
     );
   } else if (term.includes('/')) {
     // 17
@@ -648,9 +654,9 @@ export const createTermDefinition = (
   }
   // 20
   if ('@container' in value && !def.reverse) {
-    const c = value['@container'];
-    if (!validContainer(env, c)) fail('invalid container mapping');
-    def.container = Array.isArray(c) ? [...c] : [c];
+    const container = value['@container'];
+    if (!validContainer(env, container)) fail('invalid container mapping');
+    def.container = globalThis.Array.isArray(container) ? [...container] : [container];
     if (def.container.includes('@type')) {
       if (def.type === undefined) def.type = '@id';
       if (def.type !== '@id' && def.type !== '@vocab') fail('invalid type mapping');
@@ -675,7 +681,7 @@ export const createTermDefinition = (
     const ctx = value['@context'];
     mapJsonLdError(
       () => processContext(env, active, ctx, baseUrl, remoteContexts, true, true, false),
-      (e) => fail('invalid scoped context', e.message),
+      (error) => fail('invalid scoped context', error.message),
     );
     def.context = ctx;
     def.hasContext = true;
@@ -705,10 +711,10 @@ export const createTermDefinition = (
     if (env.processingMode === 'json-ld-1.0' || term.includes(':') || term.includes('/')) {
       fail('invalid term definition');
     }
-    const p = value['@prefix'];
-    if (!Predicate.isBoolean(p)) fail('invalid @prefix value');
-    def.prefix = p;
-    if (p && Option.exists(def.iri, isKeyword)) fail('invalid term definition');
+    const prefix = value['@prefix'];
+    if (!Predicate.isBoolean(prefix)) fail('invalid @prefix value');
+    def.prefix = prefix;
+    if (prefix && Option.exists(def.iri, isKeyword)) fail('invalid term definition');
   }
   // 27
   checkTermKeys(value);
@@ -716,8 +722,8 @@ export const createTermDefinition = (
 };
 
 const checkTermKeys = (value: JsonObject): void => {
-  Record.keys(value).forEach((k) => {
-    if (!isTermKey(k)) fail('invalid term definition', k);
+  Record.keys(value).forEach((key) => {
+    if (!isTermKey(key)) fail('invalid term definition', key);
   });
 };
 
@@ -730,7 +736,10 @@ const finishDefinition = (
   defined: Map<string, boolean>,
 ): void => {
   // 28
-  const kept = Option.filter(previous, (p) => !overrideProtected && p.protected);
+  const kept = Option.filter(
+    previous,
+    (termDefinition) => !overrideProtected && termDefinition.protected,
+  );
   if (Option.isSome(kept) && !sameDefinition(def, kept.value)) {
     fail('protected term redefinition', term);
   }
@@ -747,19 +756,19 @@ const isPending = (local: JsonObject, state: DefineState, term: string): boolean
   hasOwn(local, term) &&
   !Option.getOrElse(Option.fromUndefinedOr(state.defined.get(term)), () => false);
 
-const sameDefinition = (a: TermDefinition, b: TermDefinition): boolean =>
-  Equal.equals(a.iri, b.iri) &&
-  a.reverse === b.reverse &&
-  a.type === b.type &&
-  Equal.equals(a.language, b.language) &&
-  Equal.equals(a.direction, b.direction) &&
-  a.hasContext === b.hasContext &&
-  deepEqual(a.context, b.context) &&
-  a.container.length === b.container.length &&
-  a.container.every((c) => b.container.includes(c)) &&
-  a.index === b.index &&
-  a.nest === b.nest &&
-  a.prefix === b.prefix;
+const sameDefinition = (left: TermDefinition, right: TermDefinition): boolean =>
+  Equal.equals(left.iri, right.iri) &&
+  left.reverse === right.reverse &&
+  left.type === right.type &&
+  Equal.equals(left.language, right.language) &&
+  Equal.equals(left.direction, right.direction) &&
+  left.hasContext === right.hasContext &&
+  deepEqual(left.context, right.context) &&
+  left.container.length === right.container.length &&
+  left.container.every((character) => right.container.includes(character)) &&
+  left.index === right.index &&
+  left.nest === right.nest &&
+  left.prefix === right.prefix;
 
 /**
  * IRI Expansion algorithm.

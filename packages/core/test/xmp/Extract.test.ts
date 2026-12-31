@@ -9,17 +9,22 @@ import { pdfA2b, some } from './fixtures.ts';
 const bytes = (text: string) => new TextEncoder().encode(text);
 
 const concat = (...parts: ReadonlyArray<Uint8Array | ReadonlyArray<number>>): Uint8Array => {
-  const arrays = parts.map((p) => (p instanceof Uint8Array ? p : Uint8Array.from(p)));
-  const out = new Uint8Array(arrays.reduce((n, p) => n + p.length, 0));
-  arrays.reduce((offset, p) => {
-    out.set(p, offset);
-    return offset + p.length;
+  const arrays = parts.map((part) => (part instanceof Uint8Array ? part : Uint8Array.from(part)));
+  const out = new Uint8Array(arrays.reduce((total, array) => total + array.length, 0));
+  arrays.reduce((offset, array) => {
+    out.set(array, offset);
+    return offset + array.length;
   }, 0);
   return out;
 };
 
-const u16 = (n: number) => [n >> 8, n & 0xff];
-const u32 = (n: number) => [n >>> 24, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+const u16 = (count: number) => [count >> 8, count & 0xff];
+const u32 = (count: number) => [
+  count >>> 24,
+  (count >> 16) & 0xff,
+  (count >> 8) & 0xff,
+  count & 0xff,
+];
 
 const segment = (marker: number, payload: Uint8Array) =>
   concat([0xff, marker, ...u16(payload.length + 2)], payload);
@@ -122,7 +127,7 @@ describe('Extract.jpeg', () => {
         ([input]) => Effect.flip(Extract.jpeg(input)),
         { concurrency: 1 },
       );
-      expect(errors.map((e) => e.message)).toEqual(failures.map(([, message]) => message));
+      expect(errors.map((error) => error.message)).toEqual(failures.map(([, message]) => message));
     }),
   );
 });
@@ -235,7 +240,7 @@ describe('Extract.png', () => {
       const errors = yield* Effect.forEach(failures, ([input]) => Effect.flip(Extract.png(input)), {
         concurrency: 1,
       });
-      expect(errors.map((e) => e.message)).toEqual(failures.map(([, message]) => message));
+      expect(errors.map((error) => error.message)).toEqual(failures.map(([, message]) => message));
     }),
   );
 });

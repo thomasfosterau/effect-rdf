@@ -2,7 +2,7 @@ import * as Dataset from '@thomasfosterau/effect-rdf/Dataset';
 import * as PrefixMap from '@thomasfosterau/effect-rdf/PrefixMap';
 import * as Term from '@thomasfosterau/effect-rdf/Term';
 import { describe, expect, it, layer } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Order from 'effect/Order';
@@ -13,7 +13,7 @@ import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import { DocumentLoader, JsonLd, JsonLdError } from '../../src/jsonld/index.ts';
 import { parseJsonText, toJsonText } from './support.ts';
 
-const ex = (s: string) => Term.namedNode(`http://example.org/${s}`);
+const ex = (text: string) => Term.namedNode(`http://example.org/${text}`);
 
 const doc = {
   '@context': { '@vocab': 'http://example.org/', knows: { '@type': '@id' } },
@@ -22,7 +22,8 @@ const doc = {
   knows: 'http://example.org/bob',
 };
 
-const isJsonArray = (v: JsonLd.JsonValue): v is JsonLd.JsonArray => Array.isArray(v);
+const isJsonArray = (value: JsonLd.JsonValue): value is JsonLd.JsonArray =>
+  globalThis.Array.isArray(value);
 // How many `knows` objects are embedded below `node` (-1 when it is not an object).
 const depth = (node: JsonLd.JsonValue): number => {
   if (
@@ -109,11 +110,11 @@ describe('JsonLd', () => {
   // Framing a long chain must not overflow the stack.
   describe('deep structures', () => {
     const vocab = { '@vocab': 'http://example.org/' };
-    const chain = (n: number) => ({
+    const chain = (count: number) => ({
       '@context': vocab,
-      '@graph': Arr.makeBy(n, (i) => ({
-        '@id': `http://example.org/n${i}`,
-        knows: i + 1 < n ? { '@id': `http://example.org/n${i + 1}` } : 'end',
+      '@graph': Array.makeBy(count, (index) => ({
+        '@id': `http://example.org/n${index}`,
+        knows: index + 1 < count ? { '@id': `http://example.org/n${index + 1}` } : 'end',
       })),
     });
 
@@ -148,7 +149,7 @@ describe('JsonLd', () => {
 
     it.effect('fails deeply nested input with a typed error in every algorithm', () =>
       Effect.gen(function* () {
-        const nested = Arr.makeBy(100_000, () => 0).reduce<object>(
+        const nested = Array.makeBy(100_000, () => 0).reduce<object>(
           (inner) => ({ 'http://example.org/p': inner }),
           { '@value': 'leaf' },
         );
@@ -186,8 +187,8 @@ describe('JsonLd', () => {
         },
         { rdfDirection: 'i18n-datatype' },
       );
-      const objects = Arr.sort(
-        quads.map((q) => q.object.key),
+      const objects = Array.sort(
+        quads.map((quad) => quad.object.key),
         Order.String,
       );
       expect(objects).toEqual([
@@ -206,8 +207,8 @@ describe('JsonLd', () => {
         },
         { rdfDirection: 'rdf-1.2' },
       );
-      const objects = Arr.sort(
-        quads.map((q) => q.object.key),
+      const objects = Array.sort(
+        quads.map((quad) => quad.object.key),
         Order.String,
       );
       // No language, no directional string: the direction is dropped.

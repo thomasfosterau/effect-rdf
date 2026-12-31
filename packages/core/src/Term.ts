@@ -168,9 +168,9 @@ export class Literal extends TermBase {
   }
   // Hashes exactly the parts the key is built from.
   protected override computeHash(): number {
-    const h = Hash.string(this.value);
-    if (this.language === '') return Hash.combine(h, this.datatype[Hash.symbol]());
-    const tagged = Hash.combine(h, Hash.string(this.language));
+    const stringValue = Hash.string(this.value);
+    if (this.language === '') return Hash.combine(stringValue, this.datatype[Hash.symbol]());
+    const tagged = Hash.combine(stringValue, Hash.string(this.language));
     return Option.isNone(this.direction)
       ? tagged
       : Hash.combine(tagged, Hash.string(this.direction.value));
@@ -529,84 +529,90 @@ export function toQuad(self: Triple, graph: Graph = defaultGraph): Quad {
  * @since 0.1.0
  * @category guards
  */
-export const isTerm = (u: unknown): u is Term => hasProperty(u, TypeId);
+export const isTerm = (input: unknown): input is Term => hasProperty(input, TypeId);
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isNamedNode = (u: unknown): u is NamedNode => isTerm(u) && isTagged(u, 'NamedNode');
+export const isNamedNode = (input: unknown): input is NamedNode =>
+  isTerm(input) && isTagged(input, 'NamedNode');
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isBlankNode = (u: unknown): u is BlankNode => isTerm(u) && isTagged(u, 'BlankNode');
+export const isBlankNode = (input: unknown): input is BlankNode =>
+  isTerm(input) && isTagged(input, 'BlankNode');
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isLiteral = (u: unknown): u is Literal => isTerm(u) && isTagged(u, 'Literal');
+export const isLiteral = (input: unknown): input is Literal =>
+  isTerm(input) && isTagged(input, 'Literal');
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isVariable = (u: unknown): u is Variable => isTerm(u) && isTagged(u, 'Variable');
+export const isVariable = (input: unknown): input is Variable =>
+  isTerm(input) && isTagged(input, 'Variable');
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isDefaultGraph = (u: unknown): u is DefaultGraph =>
-  isTerm(u) && isTagged(u, 'DefaultGraph');
+export const isDefaultGraph = (input: unknown): input is DefaultGraph =>
+  isTerm(input) && isTagged(input, 'DefaultGraph');
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isTriple = (u: unknown): u is Triple => isTerm(u) && isTagged(u, 'Triple');
+export const isTriple = (input: unknown): input is Triple =>
+  isTerm(input) && isTagged(input, 'Triple');
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isQuad = (u: unknown): u is Quad => u instanceof Quad;
+export const isQuad = (input: unknown): input is Quad => input instanceof Quad;
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isResource = (u: unknown): u is Resource => isNamedNode(u) || isBlankNode(u);
+export const isResource = (input: unknown): input is Resource =>
+  isNamedNode(input) || isBlankNode(input);
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isSubject = (u: unknown): u is Subject =>
-  isNamedNode(u) || isBlankNode(u) || isTriple(u);
+export const isSubject = (input: unknown): input is Subject =>
+  isNamedNode(input) || isBlankNode(input) || isTriple(input);
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isObject = (u: unknown): u is Object =>
-  isNamedNode(u) || isBlankNode(u) || isLiteral(u) || isTriple(u);
+export const isObject = (input: unknown): input is Object =>
+  isNamedNode(input) || isBlankNode(input) || isLiteral(input) || isTriple(input);
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isGraph = (u: unknown): u is Graph =>
-  isNamedNode(u) || isBlankNode(u) || isDefaultGraph(u);
+export const isGraph = (input: unknown): input is Graph =>
+  isNamedNode(input) || isBlankNode(input) || isDefaultGraph(input);
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isGroundTerm = (u: unknown): u is GroundTerm =>
-  isNamedNode(u) || isBlankNode(u) || isLiteral(u) || isTriple(u);
+export const isGroundTerm = (input: unknown): input is GroundTerm =>
+  isNamedNode(input) || isBlankNode(input) || isLiteral(input) || isTriple(input);
 
 /**
  * Whether a literal is a (possibly directional) language-tagged string.
@@ -682,42 +688,47 @@ export function mapTerms<T extends Quad | Triple>(
 ): T;
 export function mapTerms(
   self: Quad | Triple,
-  f: (term: NamedNode | BlankNode | Literal | DefaultGraph) => Term,
+  transform: (term: NamedNode | BlankNode | Literal | DefaultGraph) => Term,
 ): Quad | Triple {
   // `f` is to map each leaf to a term of the same kind; a result that cannot stand in its
   // position leaves the term there as it was. A statement whose terms all map to themselves is
   // returned as it is (with its key, if computed).
   const go = (term: Subject | Predicate | Object | Graph): Term =>
-    isTripleTerm(term) ? goTriple(term) : f(term);
+    isTripleTerm(term) ? goTriple(term) : transform(term);
   const goTriple = (term: Triple): Triple => {
-    const s = subjectOr(go(term.subject), term.subject);
-    const p = predicateOr(go(term.predicate), term.predicate);
-    const o = objectOr(go(term.object), term.object);
-    return s === term.subject && p === term.predicate && o === term.object
+    const subjectOrResult = subjectOr(go(term.subject), term.subject);
+    const predicateOrResult = predicateOr(go(term.predicate), term.predicate);
+    const options = objectOr(go(term.object), term.object);
+    return subjectOrResult === term.subject &&
+      predicateOrResult === term.predicate &&
+      options === term.object
       ? term
-      : new Triple(s, p, o);
+      : new Triple(subjectOrResult, predicateOrResult, options);
   };
   if (isTripleTerm(self)) return goTriple(self);
-  const s = subjectOr(go(self.subject), self.subject);
-  const p = predicateOr(go(self.predicate), self.predicate);
-  const o = objectOr(go(self.object), self.object);
-  const g = graphOr(go(self.graph), self.graph);
-  return s === self.subject && p === self.predicate && o === self.object && g === self.graph
+  const subject = subjectOr(go(self.subject), self.subject);
+  const predicate = predicateOr(go(self.predicate), self.predicate);
+  const objectOrResult = objectOr(go(self.object), self.object);
+  const graph = graphOr(go(self.graph), self.graph);
+  return subject === self.subject &&
+    predicate === self.predicate &&
+    objectOrResult === self.object &&
+    graph === self.graph
     ? self
-    : new Quad(s, p, o, g);
+    : new Quad(subject, predicate, objectOrResult, graph);
 }
 
-const isTripleTerm = (t: Term | Quad): t is Triple => isTagged(t, 'Triple');
-const isResourceTerm = (t: Term): t is Resource =>
-  isTagged(t, 'NamedNode') || isTagged(t, 'BlankNode');
-const subjectOr = (t: Term, fallback: Subject): Subject =>
-  isResourceTerm(t) || isTripleTerm(t) ? t : fallback;
-const predicateOr = (t: Term, fallback: Predicate): Predicate =>
-  isTagged(t, 'NamedNode') ? t : fallback;
-const objectOr = (t: Term, fallback: Object): Object =>
-  isResourceTerm(t) || isTripleTerm(t) || isTagged(t, 'Literal') ? t : fallback;
-const graphOr = (t: Term, fallback: Graph): Graph =>
-  isResourceTerm(t) || isTagged(t, 'DefaultGraph') ? t : fallback;
+const isTripleTerm = (target: Term | Quad): target is Triple => isTagged(target, 'Triple');
+const isResourceTerm = (term: Term): term is Resource =>
+  isTagged(term, 'NamedNode') || isTagged(term, 'BlankNode');
+const subjectOr = (term: Term, fallback: Subject): Subject =>
+  isResourceTerm(term) || isTripleTerm(term) ? term : fallback;
+const predicateOr = (term: Term, fallback: Predicate): Predicate =>
+  isTagged(term, 'NamedNode') ? term : fallback;
+const objectOr = (term: Term, fallback: Object): Object =>
+  isResourceTerm(term) || isTripleTerm(term) || isTagged(term, 'Literal') ? term : fallback;
+const graphOr = (term: Term, fallback: Graph): Graph =>
+  isResourceTerm(term) || isTagged(term, 'DefaultGraph') ? term : fallback;
 
 /**
  * A total ordering of terms suitable for deterministic serialisation:
@@ -727,11 +738,11 @@ const graphOr = (t: Term, fallback: Graph): Graph =>
  * @since 0.1.0
  * @category ordering
  */
-export const compare = (a: Term, b: Term): -1 | 0 | 1 => {
-  const ra = rank[a._tag];
-  const rb = rank[b._tag];
+export const compare = (left: Term, right: Term): -1 | 0 | 1 => {
+  const ra = rank[left._tag];
+  const rb = rank[right._tag];
   if (ra !== rb) return ra < rb ? -1 : 1;
-  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
 };
 
 const rank: Record<Term['_tag'], number> = {
@@ -749,11 +760,11 @@ const rank: Record<Term['_tag'], number> = {
  * @since 0.1.0
  * @category ordering
  */
-export const compareQuads = (a: Quad, b: Quad): -1 | 0 | 1 =>
-  compare(a.graph, b.graph) ||
-  compare(a.subject, b.subject) ||
-  compare(a.predicate, b.predicate) ||
-  compare(a.object, b.object);
+export const compareQuads = (left: Quad, right: Quad): -1 | 0 | 1 =>
+  compare(left.graph, right.graph) ||
+  compare(left.subject, right.subject) ||
+  compare(left.predicate, right.predicate) ||
+  compare(left.object, right.object);
 
 /**
  * The `compare` ordering of terms as an Effect `Order`, for `Array.sort`,
@@ -781,7 +792,7 @@ export const QuadOrder: order.Order<Quad> = order.make(compareQuads);
  * @category equivalence
  */
 export const Equivalence: equivalence.Equivalence<Term> = equivalence.make(
-  (a, b) => a.key === b.key,
+  (left, right) => left.key === right.key,
 );
 
 /**
@@ -791,7 +802,7 @@ export const Equivalence: equivalence.Equivalence<Term> = equivalence.make(
  * @category equivalence
  */
 export const QuadEquivalence: equivalence.Equivalence<Quad> = equivalence.make(
-  (a, b) => a.key === b.key,
+  (left, right) => left.key === right.key,
 );
 
 // -----------------------------------------------------------------------------
@@ -852,9 +863,15 @@ export const escapeIri = (value: string): string =>
 // JSON
 // -----------------------------------------------------------------------------
 
-const namedNodeToJson = (n: NamedNode): TermJson.NamedNode => ({ type: 'uri', value: n.value });
+const namedNodeToJson = (node: NamedNode): TermJson.NamedNode => ({
+  type: 'uri',
+  value: node.value,
+});
 
-const blankNodeToJson = (b: BlankNode): TermJson.BlankNode => ({ type: 'bnode', value: b.value });
+const blankNodeToJson = (other: BlankNode): TermJson.BlankNode => ({
+  type: 'bnode',
+  value: other.value,
+});
 
 const resourceToJson: (r: Resource) => TermJson.NamedNode | TermJson.BlankNode =
   Match.type<Resource>().pipe(
@@ -863,33 +880,36 @@ const resourceToJson: (r: Resource) => TermJson.NamedNode | TermJson.BlankNode =
     Match.exhaustive,
   );
 
-const literalToJson = (l: Literal): TermJson.Literal => {
-  if (l.language !== '') {
-    return Option.match(l.direction, {
-      onNone: () => ({ type: 'literal', value: l.value, 'xml:lang': l.language }),
+const literalToJson = (item: Literal): TermJson.Literal => {
+  if (item.language !== '') {
+    return Option.match(item.direction, {
+      onNone: () => ({ type: 'literal', value: item.value, 'xml:lang': item.language }),
       onSome: (dir) => ({
         type: 'literal',
-        value: l.value,
-        'xml:lang': l.language,
+        value: item.value,
+        'xml:lang': item.language,
         'its:dir': dir,
       }),
     });
   }
-  return l.datatype.value === XSD_STRING
-    ? { type: 'literal', value: l.value }
-    : { type: 'literal', value: l.value, datatype: l.datatype.value };
+  return item.datatype.value === XSD_STRING
+    ? { type: 'literal', value: item.value }
+    : { type: 'literal', value: item.value, datatype: item.datatype.value };
 };
 
-const tripleToJson = (x: Triple): TermJson.Triple => ({
+const tripleToJson = (item: Triple): TermJson.Triple => ({
   type: 'triple',
   value: {
-    subject: toJson(x.subject),
-    predicate: namedNodeToJson(x.predicate),
-    object: toJson(x.object),
+    subject: toJson(item.subject),
+    predicate: namedNodeToJson(item.predicate),
+    object: toJson(item.object),
   },
 });
 
-const variableToJson = (v: Variable): TermJson.Variable => ({ type: 'variable', value: v.value });
+const variableToJson = (value: Variable): TermJson.Variable => ({
+  type: 'variable',
+  value: value.value,
+});
 
 const defaultGraphToJson = (): TermJson.DefaultGraph => ({ type: 'default-graph' });
 
@@ -921,30 +941,32 @@ export function toJson(self: Term): TermJson.Term {
   return termToJson(self);
 }
 
-const literalFromJson = (l: TermJson.Literal): Literal => {
-  const lang = l['xml:lang'];
+const literalFromJson = (item: TermJson.Literal): Literal => {
+  const lang = item['xml:lang'];
   if (lang !== undefined && lang !== '') {
-    const dir = l['its:dir'];
+    const dir = item['its:dir'];
     return dir === 'ltr' || dir === 'rtl'
-      ? literal(l.value, { language: lang, direction: dir })
-      : literal(l.value, lang);
+      ? literal(item.value, { language: lang, direction: dir })
+      : literal(item.value, lang);
   }
-  return l.datatype === undefined ? literal(l.value) : literal(l.value, namedNode(l.datatype));
+  return item.datatype === undefined
+    ? literal(item.value)
+    : literal(item.value, namedNode(item.datatype));
 };
 
-const tripleFromJson = (x: TermJson.Triple): Triple =>
+const tripleFromJson = (item: TermJson.Triple): Triple =>
   // SAFETY: unchecked, as in SPARQL JSON results; `isWellFormed` (and the JSON codecs) check
   // that the positions hold a subject, an IRI predicate and an object.
   new Triple(
-    fromJson(x.value.subject) as Subject,
-    fromJson(x.value.predicate) as Predicate,
-    fromJson(x.value.object),
+    fromJson(item.value.subject) as Subject,
+    fromJson(item.value.predicate) as Predicate,
+    fromJson(item.value.object),
   );
 
 const groundFromJson: (json: TermJson.GroundTerm) => GroundTerm =
   Match.type<TermJson.GroundTerm>().pipe(
-    Match.when({ type: 'uri' }, (u): GroundTerm => namedNode(u.value)),
-    Match.when({ type: 'bnode' }, (b): GroundTerm => blankNode(b.value)),
+    Match.when({ type: 'uri' }, (uri): GroundTerm => namedNode(uri.value)),
+    Match.when({ type: 'bnode' }, (bnode): GroundTerm => blankNode(bnode.value)),
     Match.when({ type: Match.is('literal', 'typed-literal') }, literalFromJson),
     Match.when({ type: 'triple' }, tripleFromJson),
     Match.exhaustive,
@@ -952,7 +974,7 @@ const groundFromJson: (json: TermJson.GroundTerm) => GroundTerm =
 
 // Built once: `fromJson` runs for every term of every JSON row it decodes.
 const termFromJson: (json: TermJson.Term) => Term = Match.type<TermJson.Term>().pipe(
-  Match.when({ type: 'variable' }, (v): Term => variable(v.value)),
+  Match.when({ type: 'variable' }, (value): Term => variable(value.value)),
   Match.when({ type: 'default-graph' }, (): Term => defaultGraph),
   Match.orElse(groundFromJson),
 );
@@ -1028,15 +1050,15 @@ export const isWellFormed = (self: Term | Quad): boolean => wellFormedCheck(self
 
 // Built once: the JSON codecs run it on every term and quad they decode.
 const wellFormedCheck: (self: Term | Quad) => boolean = Match.type<Term | Quad>().pipe(
-  Match.tag('Quad', (q) => isWellFormed(q.subject) && isWellFormed(q.object)),
+  Match.tag('Quad', (query) => isWellFormed(query.subject) && isWellFormed(query.object)),
   Match.tag(
     'Triple',
-    (x) =>
-      isSubject(x.subject) &&
-      isNamedNode(x.predicate) &&
-      isObject(x.object) &&
-      isWellFormed(x.subject) &&
-      isWellFormed(x.object),
+    (item) =>
+      isSubject(item.subject) &&
+      isNamedNode(item.predicate) &&
+      isObject(item.object) &&
+      isWellFormed(item.subject) &&
+      isWellFormed(item.object),
   ),
   Match.orElse(() => true),
 );
@@ -1057,11 +1079,11 @@ const jsonLink =
     Schema.link<T>()(
       json,
       SchemaTransformation.transformEffect<T, J>({
-        decode: (j, options) => {
-          const term = fromJson(j);
+        decode: (value, options) => {
+          const term = fromJson(value);
           return is(term) && isWellFormed(term)
             ? Effect.succeed(term)
-            : Effect.fail(new SchemaIssue.InvalidValue({ expected }, j, options));
+            : Effect.fail(new SchemaIssue.InvalidValue({ expected }, value, options));
         },
         encode: (term) => Effect.succeed(encode(term)),
       }),
@@ -1072,15 +1094,15 @@ const quadLink = (json: Schema.Codec<TermJson.Quad>) => (): SchemaAST.Link =>
   Schema.link<Quad>()(
     json,
     SchemaTransformation.transformEffect<Quad, TermJson.Quad>({
-      decode: (j, options) => {
-        const q = quadFromJson(j);
-        return isWellFormed(q)
-          ? Effect.succeed(q)
+      decode: (other, options) => {
+        const quadFromJsonResult = quadFromJson(other);
+        return isWellFormed(quadFromJsonResult)
+          ? Effect.succeed(quadFromJsonResult)
           : Effect.fail(
-              new SchemaIssue.InvalidValue({ expected: 'a well-formed quad' }, j, options),
+              new SchemaIssue.InvalidValue({ expected: 'a well-formed quad' }, other, options),
             );
       },
-      encode: (q) => Effect.succeed(quadToJson(q)),
+      encode: (query) => Effect.succeed(quadToJson(query)),
     }),
   );
 

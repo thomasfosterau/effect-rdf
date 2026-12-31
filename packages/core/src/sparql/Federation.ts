@@ -58,8 +58,10 @@ export const serviceQuery = (service: Parameters<Engine.ServiceHandler>[1]): str
   return `${prologue}SELECT * WHERE ${Generator.printPattern(service.pattern, service.prefixes)}`;
 };
 
-const describeError = (e: ClientErrors.SparqlClientError): string =>
-  Predicate.isTagged(e, 'HttpStatusError') ? e.message : `${e._tag}: ${e.message}`;
+const describeError = (sparqlClientError: ClientErrors.SparqlClientError): string =>
+  Predicate.isTagged(sparqlClientError, 'HttpStatusError')
+    ? sparqlClientError.message
+    : `${sparqlClientError._tag}: ${sparqlClientError.message}`;
 
 /**
  * Builds a `SERVICE` handler that sends each remote pattern to its endpoint
@@ -73,6 +75,7 @@ export const serviceHandler = (
 ): Effect.Effect<Engine.ServiceHandler, never, HttpClient.HttpClient> =>
   Effect.gen(function* () {
     const context = yield* Effect.context<HttpClient.HttpClient>();
+
     const clients = MutableHashMap.empty<string, SparqlClient.SparqlClientShape>();
     const clientFor = (endpoint: Term.NamedNode) =>
       Effect.suspend(() => {
@@ -92,18 +95,18 @@ export const serviceHandler = (
           Stream.unwrap(
             Effect.map(
               Effect.sync(() => serviceQuery(service)).pipe(
-                Effect.catchDefect((d) =>
-                  Generator.isGenerateError(d) ? Effect.fail(d) : Effect.die(d),
+                Effect.catchDefect((data) =>
+                  Generator.isGenerateError(data) ? Effect.fail(data) : Effect.die(data),
                 ),
               ),
               client.selectBindings,
             ),
           ).pipe(
             Stream.mapError(
-              (e) =>
+              (sparqlClientError) =>
                 new EvaluationError({
-                  message: `SERVICE <${endpoint.value}> failed: ${describeError(e)}`,
-                  cause: e,
+                  message: `SERVICE <${endpoint.value}> failed: ${describeError(sparqlClientError)}`,
+                  cause: sparqlClientError,
                 }),
             ),
           ),
@@ -131,6 +134,7 @@ export const loader = (
       yield* Effect.serviceOption(Serialization.Formats),
       () => ClientFormats.defaults,
     );
+
     const accept = ClientFormats.acceptHeader(formats);
     return (iri: Term.NamedNode) =>
       Effect.gen(function* () {
@@ -148,8 +152,10 @@ export const loader = (
                 orElse: () => Effect.fail(loadFailed(iri, 'timed out')),
               })
         ).pipe(
-          Effect.mapError((e) =>
-            Predicate.isTagged(e, 'UpdateError') ? e : loadFailed(iri, e.message, e),
+          Effect.mapError((error) =>
+            Predicate.isTagged(error, 'UpdateError')
+              ? error
+              : loadFailed(iri, error.message, error),
           ),
         );
         if (response.status < 200 || response.status >= 300) {
@@ -166,7 +172,10 @@ export const loader = (
         }
         const parsed = yield* parser.value
           .parse(text, { baseIri: iri.value })
-          .pipe(Effect.mapError((e) => loadFailed(iri, Serialization.formatError(e), e)));
+          .pipe(
+            Effect.mapError((error) => loadFailed(iri, Serialization.formatError(error), error)),
+          );
+
         return parsed.dataset;
       }).pipe(Effect.withSpan('Federation.load', { attributes: { iri: iri.value } }));
   });
@@ -188,6 +197,7 @@ export const layerEngine = (
       const store = yield* Store.QuadStore;
       const service = yield* serviceHandler(config);
       const load = yield* loader(config);
+
       return Engine.make(store, {
         ...options,
         service: options.service ?? service,

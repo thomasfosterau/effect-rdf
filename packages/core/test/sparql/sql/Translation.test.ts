@@ -10,7 +10,7 @@ import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Stream from 'effect/Stream';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 import { Namespace, Term, Xsd } from '@thomasfosterau/effect-rdf';
 import * as Engine from '@thomasfosterau/effect-rdf/sparql/Engine';
@@ -49,15 +49,20 @@ const run = (query: string, quads: ReadonlyArray<Term.Quad> = data) => {
     const engine = Engine.make(store);
     const result = yield* engine.query(PREFIX + query);
     const rows = Predicate.isTagged(result, 'Select')
-      ? Arr.sort(
-          (yield* Stream.runCollect(result.bindings)).map((b) => b.toString()),
+      ? Array.sort(
+          (yield* Stream.runCollect(result.bindings)).map((bindings) => bindings.toString()),
           Order.String,
         )
       : Predicate.isTagged(result, 'Ask')
         ? [String(result.value)]
         : [];
+
     return { rows, events };
-  }).pipe(withLayer(layerSqlite({ filename: ':memory:', onQuery: (e) => events.push(e) })));
+  }).pipe(
+    withLayer(
+      layerSqlite({ filename: ':memory:', onQuery: (queryEvent) => events.push(queryEvent) }),
+    ),
+  );
 };
 
 const executedSql = (events: ReadonlyArray<SqlStore.QueryEvent>): string => {
@@ -119,7 +124,7 @@ describe('SQL execution', () => {
         const { events } = yield* run(query);
         const sql = executedSql(events);
         // A string is a substring of the SQL; a RegExp matches it.
-        patterns.forEach((p) => expect(sql).toMatch(p));
+        patterns.forEach((pattern) => expect(sql).toMatch(pattern));
         // The root was translated: no other node was offered.
         expect(events.length).toBe(1);
       }),
@@ -154,7 +159,8 @@ describe('SQL execution', () => {
       expect(events[0]).toMatchObject({ _tag: 'Declined' });
       expect(
         events.some(
-          (e) => Predicate.isTagged(e, 'Executed') && Predicate.isTagged(e.operation, 'Bgp'),
+          (event) =>
+            Predicate.isTagged(event, 'Executed') && Predicate.isTagged(event.operation, 'Bgp'),
         ),
       ).toBe(true);
     }),
@@ -203,10 +209,10 @@ const compilePostgres = (query: string) => {
       dataset: { defaultGraph: 'default', namedGraphs: 'all' },
       activeGraph: { _tag: 'DefaultGraph' },
     },
-    (t) =>
-      Option.getOrElse(MutableHashMap.get(ids, t.key), () => {
+    (groundTerm) =>
+      Option.getOrElse(MutableHashMap.get(ids, groundTerm.key), () => {
         const id = next++;
-        MutableHashMap.set(ids, t.key, id);
+        MutableHashMap.set(ids, groundTerm.key, id);
         return id;
       }),
   );

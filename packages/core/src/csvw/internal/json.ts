@@ -18,7 +18,7 @@ import type * as Schema from 'effect/Schema';
  * @internal
  */
 export const parseJson = (text: string): Result.Result<Schema.Json, string> =>
-  Result.mapError(Json.parse(text), (e) => e.message);
+  Result.mapError(Json.parse(text), (error) => error.message);
 
 /**
  * Whether a JSON value is an object (not an array, not `null`).
@@ -73,8 +73,8 @@ export const get = (obj: Schema.JsonObject, key: string): Option.Option<Schema.J
  */
 export const mapValues = (
   obj: Schema.JsonObject,
-  f: (value: Schema.Json, key: string) => Schema.Json,
-): Schema.JsonObject => Record.map<string, Schema.Json, Schema.Json>(obj, f);
+  transform: (value: Schema.Json, key: string) => Schema.Json,
+): Schema.JsonObject => Record.map<string, Schema.Json, Schema.Json>(obj, transform);
 
 /**
  * A JSON object with one key set.
@@ -83,7 +83,7 @@ export const mapValues = (
  */
 export const set = (obj: Schema.JsonObject, key: string, value: Schema.Json): Schema.JsonObject =>
   Record.set(
-    Record.map<string, Schema.Json, Schema.Json>(obj, (v) => v),
+    Record.map<string, Schema.Json, Schema.Json>(obj, (innerValue) => innerValue),
     key,
     value,
   );

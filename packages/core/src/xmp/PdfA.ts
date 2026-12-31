@@ -7,7 +7,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Accessors from './internal/accessors.ts';
 import * as Metadata from './Metadata.ts';
@@ -59,7 +59,7 @@ export const identification = (self: Metadata.Metadata): Option.Option<Identific
 const setOptional = (self: Metadata.Metadata, iri: string, value: Option.Option<string>) =>
   Option.match(value, {
     onNone: () => Metadata.remove(self, iri),
-    onSome: (v) => Metadata.set(self, iri, Metadata.text(v)),
+    onSome: (text) => Metadata.set(self, iri, Metadata.text(text)),
   });
 
 /**
@@ -159,7 +159,7 @@ const readText = (fields: Metadata.Entries, iri: string): string =>
 
 /** The structures in an array, skipping items that are not structures. */
 const structsOf = (value: Metadata.Value): ReadonlyArray<Metadata.Entries> =>
-  Metadata.isArray(value) ? Arr.getSomes(Arr.map(value.items, fieldsOf)) : [];
+  Metadata.isArray(value) ? Array.getSomes(Array.map(value.items, fieldsOf)) : [];
 
 const readStructs = (fields: Metadata.Entries, iri: string): ReadonlyArray<Metadata.Entries> =>
   Option.match(Metadata.lookup(fields, iri), { onNone: () => [], onSome: structsOf });
@@ -182,15 +182,15 @@ const readValueType = (fields: Metadata.Entries): ExtensionValueType => ({
   namespaceUri: readText(fields, `${PDFA_TYPE}namespaceURI`),
   prefix: readText(fields, `${PDFA_TYPE}prefix`),
   description: readText(fields, `${PDFA_TYPE}description`),
-  fields: Arr.map(readStructs(fields, `${PDFA_TYPE}field`), readField),
+  fields: Array.map(readStructs(fields, `${PDFA_TYPE}field`), readField),
 });
 
 const readSchema = (fields: Metadata.Entries): ExtensionSchema => ({
   schema: readText(fields, `${PDFA_SCHEMA}schema`),
   namespaceUri: readText(fields, `${PDFA_SCHEMA}namespaceURI`),
   prefix: readText(fields, `${PDFA_SCHEMA}prefix`),
-  properties: Arr.map(readStructs(fields, `${PDFA_SCHEMA}property`), readProperty),
-  valueTypes: Arr.map(readStructs(fields, `${PDFA_SCHEMA}valueType`), readValueType),
+  properties: Array.map(readStructs(fields, `${PDFA_SCHEMA}property`), readProperty),
+  valueTypes: Array.map(readStructs(fields, `${PDFA_SCHEMA}valueType`), readValueType),
 });
 
 /**
@@ -201,10 +201,10 @@ const readSchema = (fields: Metadata.Entries): ExtensionSchema => ({
  * @category getters
  */
 export const extensionSchemas = (self: Metadata.Metadata): ReadonlyArray<ExtensionSchema> =>
-  Arr.map(readStructs(self.properties, SCHEMAS), readSchema);
+  Array.map(readStructs(self.properties, SCHEMAS), readSchema);
 
 const texts = (ns: string, entries: ReadonlyArray<readonly [string, string]>) =>
-  Metadata.struct(Arr.map(entries, ([local, value]) => [`${ns}${local}`, Metadata.text(value)]));
+  Metadata.struct(Array.map(entries, ([local, value]) => [`${ns}${local}`, Metadata.text(value)]));
 
 const withArrays = (
   base: Metadata.Struct,
@@ -212,8 +212,8 @@ const withArrays = (
 ): Metadata.Struct =>
   Metadata.struct([
     ...base.fields,
-    ...Arr.map(
-      Arr.filter(arrays, ([, items]) => Arr.isReadonlyArrayNonEmpty(items)),
+    ...Array.map(
+      Array.filter(arrays, ([, items]) => Array.isReadonlyArrayNonEmpty(items)),
       ([iri, items]) => [iri, Metadata.array('Seq', items)] as const,
     ),
   ]);
@@ -228,33 +228,33 @@ const writeSchema = (schema: ExtensionSchema): Metadata.Struct =>
     [
       [
         `${PDFA_SCHEMA}property`,
-        Arr.map(schema.properties, (p) =>
+        Array.map(schema.properties, (property) =>
           texts(PDFA_PROPERTY, [
-            ['name', p.name],
-            ['valueType', p.valueType],
-            ['category', p.category],
-            ['description', p.description],
+            ['name', property.name],
+            ['valueType', property.valueType],
+            ['category', property.category],
+            ['description', property.description],
           ]),
         ),
       ],
       [
         `${PDFA_SCHEMA}valueType`,
-        Arr.map(schema.valueTypes, (t) =>
+        Array.map(schema.valueTypes, (valueType) =>
           withArrays(
             texts(PDFA_TYPE, [
-              ['type', t.type],
-              ['namespaceURI', t.namespaceUri],
-              ['prefix', t.prefix],
-              ['description', t.description],
+              ['type', valueType.type],
+              ['namespaceURI', valueType.namespaceUri],
+              ['prefix', valueType.prefix],
+              ['description', valueType.description],
             ]),
             [
               [
                 `${PDFA_TYPE}field`,
-                Arr.map(t.fields, (f) =>
+                Array.map(valueType.fields, (field) =>
                   texts(PDFA_FIELD, [
-                    ['name', f.name],
-                    ['valueType', f.valueType],
-                    ['description', f.description],
+                    ['name', field.name],
+                    ['valueType', field.valueType],
+                    ['description', field.description],
                   ]),
                 ),
               ],
@@ -274,7 +274,7 @@ const writeSchema = (schema: ExtensionSchema): Metadata.Struct =>
  */
 export const setExtensionSchemas: Metadata.Setter<ReadonlyArray<ExtensionSchema>> =
   Accessors.dualSetter((self: Metadata.Metadata, schemas: ReadonlyArray<ExtensionSchema>) =>
-    Arr.isReadonlyArrayNonEmpty(schemas)
-      ? Metadata.set(self, SCHEMAS, Metadata.array('Bag', Arr.map(schemas, writeSchema)))
+    Array.isReadonlyArrayNonEmpty(schemas)
+      ? Metadata.set(self, SCHEMAS, Metadata.array('Bag', Array.map(schemas, writeSchema)))
       : Metadata.remove(self, SCHEMAS),
   );

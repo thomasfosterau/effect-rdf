@@ -2,7 +2,7 @@ import * as Dataset from '../../Dataset.ts';
 import * as PrefixMap from '../../PrefixMap.ts';
 import * as Serialization from '../../Serialization.ts';
 import * as Term from '../../Term.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
 import * as Match from 'effect/Match';
@@ -67,9 +67,9 @@ export const parseQuads = (
 /** The statements of every line of `input`, in order (throws a `SyntaxFailure`). */
 const parseLines = (parser: LineParser, input: string): Array<Term.Quad> => {
   const out: Array<Term.Quad> = [];
-  splitLines(input).forEach((line, i) => {
-    const q = parser.parseLine(stripBom(line, i + 1), i + 1);
-    if (Option.isSome(q)) out.push(q.value);
+  splitLines(input).forEach((line, index) => {
+    const option = parser.parseLine(stripBom(line, index + 1), index + 1);
+    if (Option.isSome(option)) out.push(option.value);
   });
   return out;
 };
@@ -104,13 +104,16 @@ export const parseStream =
               Effect.try({
                 try: () => {
                   const out: Array<Term.Quad> = [];
-                  let n = lineNumber;
-                  Arr.forEach(lines, (line) => {
-                    n++;
-                    const q = parser.parseLine(stripBom(line, n), n);
-                    if (Option.isSome(q)) out.push(q.value);
+                  let currentLineNumber = lineNumber;
+                  Array.forEach(lines, (line) => {
+                    currentLineNumber++;
+                    const option = parser.parseLine(
+                      stripBom(line, currentLineNumber),
+                      currentLineNumber,
+                    );
+                    if (Option.isSome(option)) out.push(option.value);
                   });
-                  return [n, out] as const;
+                  return [currentLineNumber, out] as const;
                 },
                 catch: toParseError(syntax),
               }),
@@ -195,17 +198,21 @@ const formatQuad = (syntax: Syntax, quad: Term.Quad): string => {
       `Triple terms are not allowed in the subject position in ${syntax.name}: ${quad.key}`,
     );
   }
-  const s = Lexical.formatTerm(quad.subject);
-  const o = Lexical.formatTerm(quad.object);
-  if (Option.isNone(s) || Option.isNone(o) || !Predicate.isTagged(quad.predicate, 'NamedNode')) {
+  const firstOption = Lexical.formatTerm(quad.subject);
+  const secondOption = Lexical.formatTerm(quad.object);
+  if (
+    Option.isNone(firstOption) ||
+    Option.isNone(secondOption) ||
+    !Predicate.isTagged(quad.predicate, 'NamedNode')
+  ) {
     throw new SerializeFailure(`Cannot serialise non-ground quad ${quad.key}`);
   }
-  const triple = `${s.value} ${quad.predicate.key} ${o.value}`;
+  const triple = `${firstOption.value} ${quad.predicate.key} ${secondOption.value}`;
   return formatGraph(quad, syntax, triple);
 };
 
 const formatAll = (syntax: Syntax, quads: Iterable<Term.Quad>): string =>
-  Iterable.reduce(quads, '', (out, q) => out + formatQuad(syntax, q));
+  Iterable.reduce(quads, '', (out, quad) => out + formatQuad(syntax, quad));
 
 const toSerializeError =
   (syntax: Syntax) =>
@@ -223,7 +230,7 @@ export const serialize = (
 ): Effect.Effect<string, Serialization.RdfSerializeError> =>
   Effect.try({
     try: () =>
-      formatAll(syntax, options?.sort === true ? Arr.sort(quads, Term.compareQuads) : quads),
+      formatAll(syntax, options?.sort === true ? Array.sort(quads, Term.compareQuads) : quads),
     catch: toSerializeError(syntax),
   }).pipe(Serialization.withSerializeSpan(syntax.trace));
 

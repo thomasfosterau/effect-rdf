@@ -71,7 +71,7 @@ describe('Microdata.toJson', () => {
       const { dataset } = yield* Microdata.parse('<p itemscope><a itemprop="\ud800">x</a></p>', {
         baseIri: 'https://example.org/',
       });
-      expect([...dataset].map((q) => q.predicate.value)).toContain(
+      expect([...dataset].map((quad) => quad.predicate.value)).toContain(
         'https://example.org/#%EF%BF%BD',
       );
     }),

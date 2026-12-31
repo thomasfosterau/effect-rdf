@@ -15,7 +15,7 @@
  * `RdfXml` and `Xml` turn into their typed errors.
  */
 import * as Sax from '@thomasfosterau/effect-xml/Sax';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -67,10 +67,14 @@ const fail = (message: string, position: Xml.Position): never => {
 };
 
 /** A plain position (effect-xml's resolve their line and column lazily). */
-const plain = (p: { readonly offset: number; readonly line: number; readonly column: number }) => ({
-  offset: p.offset,
-  line: p.line,
-  column: p.column,
+const plain = (part: {
+  readonly offset: number;
+  readonly line: number;
+  readonly column: number;
+}) => ({
+  offset: part.offset,
+  line: part.line,
+  column: part.column,
 });
 
 /**
@@ -180,9 +184,9 @@ const declare = (
   declarations: ReadonlyArray<Xml.NamespaceDeclaration>,
 ): HashMap.HashMap<string, string> =>
   HashMap.mutate(parentNs, (own) => {
-    declarations.forEach((d) => {
-      if (d.namespace === '') HashMap.remove(own, '');
-      else HashMap.set(own, d.prefix, d.namespace);
+    declarations.forEach((declaration) => {
+      if (declaration.namespace === '') HashMap.remove(own, '');
+      else HashMap.set(own, declaration.prefix, declaration.namespace);
     });
   });
 
@@ -198,24 +202,27 @@ const ENTITY_DECL_RE =
  */
 const entitiesOf = (subset: string): HashMap.HashMap<string, string> =>
   HashMap.mutate(HashMap.empty<string, string>(), (entities) => {
-    Array.from(subset.replace(COMMENT_OR_PI_RE, '').matchAll(ENTITY_DECL_RE), (m) => {
-      const name = m[1] ?? '';
-      if (!HashMap.has(entities, name)) {
-        const value = (m[2] ?? m[3] ?? '').replace(CHAR_REF_RE, (_, body: string) =>
-          String.fromCodePoint(
-            body.startsWith('x') ? Number.parseInt(body.slice(1), 16) : Number.parseInt(body, 10),
-          ),
-        );
-        HashMap.set(entities, name, value);
-      }
-      return name;
-    });
+    globalThis.Array.from(
+      subset.replace(COMMENT_OR_PI_RE, '').matchAll(ENTITY_DECL_RE),
+      (match) => {
+        const name = match[1] ?? '';
+        if (!HashMap.has(entities, name)) {
+          const value = (match[2] ?? match[3] ?? '').replace(CHAR_REF_RE, (_, body: string) =>
+            String.fromCodePoint(
+              body.startsWith('x') ? Number.parseInt(body.slice(1), 16) : Number.parseInt(body, 10),
+            ),
+          );
+          HashMap.set(entities, name, value);
+        }
+        return name;
+      },
+    );
   });
 
 /** The document being built. */
 class Builder {
   readonly onRootChild: RootChildHook;
-  readonly stack: Arr.NonEmptyArray<Frame> = [documentFrame()];
+  readonly stack: Array.NonEmptyArray<Frame> = [documentFrame()];
   /** The qualified names read so far, split. */
   readonly qnames = MutableHashMap.empty<string, readonly [prefix: string, local: string]>();
   /** The expanded names of a long start tag's attributes (cleared for each). */
@@ -264,19 +271,19 @@ class Builder {
   }
 
   top(): Frame {
-    return Arr.lastNonEmpty(this.stack);
+    return Array.lastNonEmpty(this.stack);
   }
 
   /** The prefix (`''` if none) and local part of a qualified name, each checked once. */
   nameParts(qname: string, position: Xml.Position): readonly [prefix: string, local: string] {
     const known = MutableHashMap.get(this.qnames, qname);
     if (Option.isSome(known)) return known.value;
-    const i = qname.indexOf(':');
+    const found = qname.indexOf(':');
     const parts: readonly [string, string] =
-      i === -1 ? ['', qname] : [qname.slice(0, i), qname.slice(i + 1)];
+      found === -1 ? ['', qname] : [qname.slice(0, found), qname.slice(found + 1)];
     const [prefix, local] = parts;
-    if (i === -1 ? !isNCName(qname) : !isNCName(prefix) || !isNCName(local)) {
-      fail(`Invalid ${i === -1 ? '' : 'qualified '}name "${qname}"`, position);
+    if (found === -1 ? !isNCName(qname) : !isNCName(prefix) || !isNCName(local)) {
+      fail(`Invalid ${found === -1 ? '' : 'qualified '}name "${qname}"`, position);
     }
     if (prefix === 'xmlns') {
       fail('Elements and attributes cannot use the "xmlns" prefix', position);
@@ -293,44 +300,48 @@ class Builder {
     );
   }
 
-  event(e: Sax.SaxEvent): void {
-    switch (e._tag) {
+  event(entry: Sax.SaxEvent): void {
+    switch (entry._tag) {
       case 'StartElement':
-        this.start(e);
+        this.start(entry);
         return;
       case 'EndElement':
-        this.end(e);
+        this.end(entry);
         return;
       case 'Text':
       case 'CData':
-        this.text(e);
+        this.text(entry);
         return;
       case 'Comment':
-        this.misc({ _tag: 'Comment', value: e.data, position: this.at(e.span.start.offset) });
+        this.misc({
+          _tag: 'Comment',
+          value: entry.data,
+          position: this.at(entry.span.start.offset),
+        });
         return;
       case 'ProcessingInstruction':
         this.misc({
           _tag: 'ProcessingInstruction',
-          target: e.target,
-          data: e.data,
-          position: this.at(e.span.start.offset),
+          target: entry.target,
+          data: entry.data,
+          position: this.at(entry.span.start.offset),
         });
         return;
       case 'Doctype':
         if (Option.isSome(this.doctype) || Option.isSome(this.root) || this.stack.length > 1) {
-          fail('Unexpected DOCTYPE', this.at(e.span.start.offset));
+          fail('Unexpected DOCTYPE', this.at(entry.span.start.offset));
         }
         this.doctype = Option.some({
-          name: e.name,
-          publicId: e.publicId,
-          systemId: e.systemId,
-          entities: entitiesOf(Option.getOrElse(e.internalSubset, () => '')),
+          name: entry.name,
+          publicId: entry.publicId,
+          systemId: entry.systemId,
+          entities: entitiesOf(Option.getOrElse(entry.internalSubset, () => '')),
         });
         return;
       case 'XmlDeclaration':
-        this.version = Option.some(e.version);
-        this.encoding = e.encoding;
-        this.standalone = e.standalone;
+        this.version = Option.some(entry.version);
+        this.encoding = entry.encoding;
+        this.standalone = entry.standalone;
     }
   }
 
@@ -339,41 +350,42 @@ class Builder {
     else (Option.isNone(this.root) ? this.prolog : this.epilog).push(node);
   }
 
-  text(e: {
+  text(entry: {
     readonly _tag: 'Text' | 'CData';
     readonly data: string;
     readonly span: Sax.SaxEvent['span'];
   }): void {
-    if (e.data === '') return;
+    if (entry.data === '') return;
     if (this.stack.length === 1) {
-      if (e._tag === 'CData' || !isWhitespace(e.data)) this.outside(this.at(e.span.start.offset));
+      if (entry._tag === 'CData' || !isWhitespace(entry.data))
+        this.outside(this.at(entry.span.start.offset));
       return;
     }
     const frame = this.top();
-    if (frame.textPosition === NO_TEXT) frame.textPosition = this.at(e.span.start.offset);
-    frame.text += e.data;
+    if (frame.textPosition === NO_TEXT) frame.textPosition = this.at(entry.span.start.offset);
+    frame.text += entry.data;
   }
 
-  start(e: Extract<Sax.SaxEvent, { readonly _tag: 'StartElement' }>): void {
-    const position = this.at(e.span.start.offset);
+  start(startElement: Extract<Sax.SaxEvent, { readonly _tag: 'StartElement' }>): void {
+    const position = this.at(startElement.span.start.offset);
     if (this.stack.length === 1 && Option.isSome(this.root)) {
       fail('Only one root element is allowed', position);
     }
-    const qname: string = e.name;
-    const raw = e.attributes;
-    const tagStart = e.span.start.offset;
+    const qname: string = startElement.name;
+    const raw = startElement.attributes;
+    const tagStart = startElement.span.start.offset;
     const parent = this.top();
 
     // namespace declarations
     const declarations: Array<Xml.NamespaceDeclaration> = [];
-    raw.forEach((a) => {
-      const declared = declaredPrefix(a.name);
+    raw.forEach((attribute) => {
+      const declared = declaredPrefix(attribute.name);
       if (Option.isNone(declared)) return;
       const prefix = declared.value;
-      checkDeclaration(prefix, a.value, this.at(a.span.start.offset));
-      if (prefix !== 'xml') declarations.push({ prefix, namespace: a.value });
+      checkDeclaration(prefix, attribute.value, this.at(attribute.span.start.offset));
+      if (prefix !== 'xml') declarations.push({ prefix, namespace: attribute.value });
     });
-    const inScope = Arr.isArrayNonEmpty(declarations)
+    const inScope = Array.isArrayNonEmpty(declarations)
       ? declare(parent.inScope, declarations)
       : parent.inScope;
 
@@ -391,10 +403,10 @@ class Builder {
     const large = raw.length >= SMALL;
     if (large) MutableHashSet.clear(this.expanded);
     const attributes: Array<Xml.Attribute> = [];
-    raw.forEach((a) => {
-      const name: string = a.name;
+    raw.forEach((attribute) => {
+      const name: string = attribute.name;
       if (name === 'xmlns' || name.startsWith('xmlns:')) return;
-      const at = this.at(a.span.start.offset);
+      const at = this.at(attribute.span.start.offset);
       // effect-xml does not check duplicates: equal names have equal expanded
       // names, so the check below finds both (an `<!ATTLIST>` default is only
       // added when the attribute is absent)
@@ -402,7 +414,9 @@ class Builder {
       const ans = ap === '' ? undefined : this.namespaceOf(ap, inScope, at);
       const duplicate = large
         ? MutableHashSet.has(this.expanded, `${ans ?? ''} ${al}`)
-        : attributes.some((b) => b.localName === al && Option.getOrUndefined(b.namespace) === ans);
+        : attributes.some(
+            (other) => other.localName === al && Option.getOrUndefined(other.namespace) === ans,
+          );
       if (duplicate) {
         fail(
           ans === undefined && ap === ''
@@ -418,9 +432,9 @@ class Builder {
         prefix: ap,
         localName: al,
         namespace: Option.fromUndefinedOr(ans),
-        value: a.value,
+        value: attribute.value,
         // A defaulted attribute's span is its element's start tag
-        defaulted: a.span.start.offset === tagStart,
+        defaulted: attribute.span.start.offset === tagStart,
         position: at,
       });
     });
@@ -440,7 +454,7 @@ class Builder {
       textPosition: NO_TEXT,
       floor: 0,
     };
-    if (e.selfClosing) this.close(frame);
+    if (startElement.selfClosing) this.close(frame);
     else this.stack.push(frame);
   }
 
@@ -455,12 +469,12 @@ class Builder {
     );
   }
 
-  end(e: Extract<Sax.SaxEvent, { readonly _tag: 'EndElement' }>): void {
+  end(endElement: Extract<Sax.SaxEvent, { readonly _tag: 'EndElement' }>): void {
     const frame = this.top();
     if (this.stack.length === 1)
-      fail(`Unexpected end tag </${e.name}>`, this.at(e.span.start.offset));
-    if (frame.qname !== e.name) {
-      fail(`Mismatched end tag: expected </${frame.qname}>`, this.at(e.span.start.offset));
+      fail(`Unexpected end tag </${endElement.name}>`, this.at(endElement.span.start.offset));
+    if (frame.qname !== endElement.name) {
+      fail(`Mismatched end tag: expected </${frame.qname}>`, this.at(endElement.span.start.offset));
     }
     this.stack.pop();
     this.close(frame);
@@ -515,10 +529,10 @@ export const isWhitespace = (value: string): boolean => WHITESPACE.test(value);
  * retried at every end it could have, in exponential time.
  */
 const hasDoctype = (text: string): boolean => {
-  const last = Arr.last(Arr.fromIterable(text.matchAll(PROLOG_ITEM_RE)));
+  const last = Array.last(Array.fromIterable(text.matchAll(PROLOG_ITEM_RE)));
   return text.startsWith(
     '<!DOCTYPE',
-    Option.match(last, { onNone: () => 0, onSome: (m) => m.index + m[0].length }),
+    Option.match(last, { onNone: () => 0, onSome: (match) => match.index + match[0].length }),
   );
 };
 
@@ -530,9 +544,9 @@ export const normalizeInput = (input: string): string => {
   return noBom.includes('\r') ? noBom.replace(/\r\n?/g, '\n') : noBom;
 };
 
-/** Whether `offset` is on line `l` (from 0) of the text whose line starts are `starts`. */
-const onLine = (starts: ReadonlyArray<number>, l: number, offset: number): boolean =>
-  (starts[l] ?? Infinity) <= offset && offset < (starts[l + 1] ?? Infinity);
+/** Whether `offset` is on line `length` (from 0) of the text whose line starts are `starts`. */
+const onLine = (starts: ReadonlyArray<number>, length: number, offset: number): boolean =>
+  (starts[length] ?? Infinity) <= offset && offset < (starts[length + 1] ?? Infinity);
 
 /** The line (from 0) of `offset` among lines `lo … hi` of the text whose line starts are `starts`. */
 const lineIndex = (
@@ -554,13 +568,15 @@ const LINE_BREAK_RE = /\r\n?|\n/g;
 const lineStartsOf = (text: string): Array<number> => {
   const starts = [0];
   if (text.includes('\r')) {
-    Array.from(text.matchAll(LINE_BREAK_RE), (m) => starts.push(m.index + m[0].length));
+    globalThis.Array.from(text.matchAll(LINE_BREAK_RE), (match) =>
+      starts.push(match.index + match[0].length),
+    );
     return starts;
   }
-  let i = text.indexOf('\n');
-  while (i !== -1) {
-    starts.push(i + 1);
-    i = text.indexOf('\n', i + 1);
+  let found = text.indexOf('\n');
+  while (found !== -1) {
+    starts.push(found + 1);
+    found = text.indexOf('\n', found + 1);
   }
   return starts;
 };
@@ -575,7 +591,7 @@ export const parseText = (input: string, onRootChild: RootChildHook = keepChild)
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const builder = new Builder(text, onRootChild);
   const exit = Effect.runSyncExit(
-    Sax.forEach(text, (e) => builder.event(e), {
+    Sax.forEach(text, (entry) => builder.event(entry), {
       dtd: hasDoctype(text) ? 'internal' : 'ignore',
       limits: LIMITS,
     }),

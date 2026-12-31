@@ -15,7 +15,7 @@ import * as SparqlApi from '../src/SparqlApi.ts';
 import * as SparqlApiBuilder from '../src/SparqlApiBuilder.ts';
 import * as SparqlServer from '@thomasfosterau/effect-rdf/sparql/SparqlServer';
 
-const ex = (s: string) => Term.namedNode(`http://example.org/${s}`);
+const ex = (text: string) => Term.namedNode(`http://example.org/${text}`);
 const data = Dataset.make(
   Term.quad(ex('alice'), ex('name'), Term.literal('Alice')),
   Term.quad(ex('bob'), ex('name'), Term.literal('Bob')),
@@ -24,14 +24,14 @@ const data = Dataset.make(
 const BASE = 'http://localhost';
 
 const withApi = <A, E>(
-  f: (client: HttpClient.HttpClient) => Effect.Effect<A, E>,
+  transform: (client: HttpClient.HttpClient) => Effect.Effect<A, E>,
   options?: SparqlApiBuilder.ApiOptions,
   services: Layer.Layer<SparqlServer.Requirements> = SparqlServer.layerMemoryServices(data),
 ) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(services);
     const client = yield* Effect.provideContext(SparqlApiBuilder.makeTestClient(options), context);
-    return yield* f(client);
+    return yield* transform(client);
   }).pipe(Effect.scoped);
 
 const send = (
@@ -58,10 +58,10 @@ const send = (
   return client.execute(request);
 };
 
-const mediaType = (r: HttpClientResponse.HttpClientResponse) =>
-  ((r.headers['content-type'] ?? '').split(';')[0] ?? '').trim();
+const mediaType = (httpClientResponse: HttpClientResponse.HttpClientResponse) =>
+  ((httpClientResponse.headers['content-type'] ?? '').split(';')[0] ?? '').trim();
 
-const q = (query: string) => `/sparql?query=${encodeURIComponent(query)}`;
+const callback = (query: string) => `/sparql?query=${encodeURIComponent(query)}`;
 
 const NAMES = 'SELECT ?name WHERE { ?s <http://example.org/name> ?name } ORDER BY ?name';
 
@@ -71,12 +71,13 @@ const names = (response: HttpClientResponse.HttpClientResponse) =>
       assert.fail(`no results codec for ${mediaType(response)}`),
     );
     const parsed = yield* codec.parse(yield* response.text);
+
     return Match.value(parsed).pipe(
       Match.tag('ResultSet', (set) =>
         set.bindings.map((row) =>
           Option.match(Bindings.get(row, 'name'), {
             onNone: () => '',
-            onSome: (t) => (Term.isLiteral(t) ? t.value : ''),
+            onSome: (groundTerm) => (Term.isLiteral(groundTerm) ? groundTerm.value : ''),
           }),
         ),
       ),
@@ -162,7 +163,7 @@ describe('SparqlApiBuilder', () => {
   it.effect('answers GET, form and direct POST queries', () =>
     withApi((client) =>
       Effect.gen(function* () {
-        const viaGet = yield* send(client, 'GET', q(NAMES));
+        const viaGet = yield* send(client, 'GET', callback(NAMES));
         expect(viaGet.status).toBe(200);
         expect(mediaType(viaGet)).toBe('application/sparql-results+json');
         expect(yield* names(viaGet)).toEqual(['Alice', 'Bob']);
@@ -199,7 +200,10 @@ describe('SparqlApiBuilder', () => {
           contentType: Protocol.FORM,
         });
         expect(form.status).toBe(204);
-        expect(yield* names(yield* send(client, 'GET', q(NAMES)))).toEqual(['Alice', 'Carol']);
+        expect(yield* names(yield* send(client, 'GET', callback(NAMES)))).toEqual([
+          'Alice',
+          'Carol',
+        ]);
       }),
     ),
   );
@@ -256,7 +260,9 @@ describe('SparqlApiBuilder', () => {
   it.effect('answers 406 when no format is acceptable', () =>
     withApi((client) =>
       Effect.gen(function* () {
-        const response = yield* send(client, 'GET', q(NAMES), { headers: { accept: 'image/png' } });
+        const response = yield* send(client, 'GET', callback(NAMES), {
+          headers: { accept: 'image/png' },
+        });
         expect(response.status).toBe(406);
         const gsp = yield* send(client, 'GET', '/rdf-graph-store?default', {
           headers: { accept: 'image/png' },
@@ -270,7 +276,7 @@ describe('SparqlApiBuilder', () => {
     withApi(
       (client) =>
         Effect.gen(function* () {
-          const bad = yield* send(client, 'GET', q('SELECT WHERE {'));
+          const bad = yield* send(client, 'GET', callback('SELECT WHERE {'));
           expect(bad.status).toBe(400);
           expect(mediaType(bad)).toBe('text/plain');
           const update = yield* send(client, 'POST', '/sparql', {
@@ -351,7 +357,7 @@ describe('SparqlApiBuilder', () => {
           });
           expect(preflight.status).toBe(204);
           expect(preflight.headers['access-control-allow-origin']).toBe('*');
-          const query = yield* send(client, 'GET', q(NAMES));
+          const query = yield* send(client, 'GET', callback(NAMES));
           expect(query.headers['access-control-allow-origin']).toBe('*');
         }),
       { cors: true },

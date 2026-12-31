@@ -3,11 +3,11 @@
  * the Wikidata-style import in `fixtures/wikidata.ttl`.
  */
 import { describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
-import * as R from 'effect/Record';
+import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { readFileSync } from 'node:fs';
@@ -95,14 +95,14 @@ const encodeAll = Effect.map(
   Effect.all([encoding.encode('ada lovelace', ada), encoding.encode('launch', launch)], {
     concurrency: 1,
   }),
-  (quads) => Dataset.fromIterable(Arr.flatten(quads)),
+  (quads) => Dataset.fromIterable(Array.flatten(quads)),
 );
 
 const lines = (dataset: Dataset.Dataset) =>
-  Arr.map(Dataset.toSortedArray(dataset), (quad) => quad.toString());
+  Array.map(Dataset.toSortedArray(dataset), (quad) => quad.toString());
 
 const sortedStatements = (statements: OpenStatement.Statements) =>
-  Arr.sortWith(statements, (statement) => statement.property, Order.String);
+  Array.sortWith(statements, (statement) => statement.property, Order.String);
 
 describe('RdfEncoding.encode', () => {
   it.effect(
@@ -112,8 +112,8 @@ describe('RdfEncoding.encode', () => {
         const dataset = Dataset.fromIterable(yield* encoding.encode('ada lovelace', ada));
         const types = Dataset.objectsOf(dataset, encoding.subject('ada lovelace'), rdf.type);
         expect(
-          Arr.sort(
-            Arr.map(types, (t) => t.toString()),
+          Array.sort(
+            Array.map(types, (type) => type.toString()),
             Order.String,
           ),
         ).toEqual([
@@ -133,7 +133,7 @@ describe('RdfEncoding.encode', () => {
         'grace',
         Type.of(Agent, { name: 'Grace', password: 'secret' }),
       );
-      expect(Arr.map(quads, (q) => q.predicate.value)).toEqual([
+      expect(Array.map(quads, (quad) => quad.predicate.value)).toEqual([
         rdf.type.value,
         rdf.type.value,
         schemaOrg('name'),
@@ -194,7 +194,7 @@ describe('RdfEncoding.decode', () => {
   ];
   const decodeSorted = (dataset: Dataset.Dataset) =>
     Effect.map(encoding.decodeAll(dataset), (decoded) =>
-      Arr.map(decoded, ({ id, instance }) => ({
+      Array.map(decoded, ({ id, instance }) => ({
         id,
         instance: { ...instance, statements: sortedStatements(instance.statements) },
       })),
@@ -258,7 +258,7 @@ describe('RdfEncoding.decode', () => {
         '2 values',
       );
       const dataset = Dataset.fromIterable(
-        Arr.map(yield* encoding.encode('launch', launch), (quad) =>
+        Array.map(yield* encoding.encode('launch', launch), (quad) =>
           quad.predicate.value === `${ns}organiser`
             ? Term.quad(quad.subject, quad.predicate, node('https://elsewhere.example/ada'))
             : quad,
@@ -343,7 +343,7 @@ describe('RdfEncoding.importAll', () => {
       Effect.forEach(instances, ({ id, instance }) => wikidata.encode(id, instance), {
         concurrency: 1,
       }),
-      (quads) => Dataset.fromIterable(Arr.flatten(quads)),
+      (quads) => Dataset.fromIterable(Array.flatten(quads)),
     );
 
   it.effect('imports a Wikidata-style dataset with no triple lost', () =>
@@ -351,7 +351,7 @@ describe('RdfEncoding.importAll', () => {
       const dataset = yield* fixture;
       const { instances, rest } = yield* wikidata.importAll(dataset);
       expect(
-        Arr.map(instances, ({ id, instance }) => [id, instance.type, instance.fields]),
+        Array.map(instances, ({ id, instance }) => [id, instance.type, instance.fields]),
       ).toEqual([
         [
           'Q46896',
@@ -409,7 +409,7 @@ const facetFields = (localisation?: Locale.Localisation) =>
     ? undefined
     : {
         base: localisation.base,
-        facets: R.map(localisation.facets, (facet) => facet.fields),
+        facets: Record.map(localisation.facets, (facet) => facet.fields),
       };
 
 describe('localised fields', () => {
@@ -451,8 +451,8 @@ describe('localised fields', () => {
     Effect.gen(function* () {
       const quads = yield* notes.encode('n1', yield* note);
       expect(
-        Arr.sort(
-          Arr.filterMap(quads, (quad) =>
+        Array.sort(
+          Array.filterMap(quads, (quad) =>
             quad.predicate.value.endsWith('title') || quad.predicate.value.endsWith('summary')
               ? Result.succeed(quad.object.toString())
               : Result.failVoid,
@@ -481,13 +481,13 @@ describe('localised fields', () => {
         { concurrency: 1 },
       );
       expect(
-        Arr.map(decoded, ({ instance }) => ({
+        Array.map(decoded, ({ instance }) => ({
           fields: instance.fields,
           statements: instance.statements,
           localisation: facetFields(instance.localisation),
         })),
       ).toEqual(
-        Arr.replicate(
+        Array.replicate(
           {
             fields: written.fields,
             statements: [],
@@ -506,7 +506,7 @@ describe('localised fields', () => {
       const { instance } = yield* plain.decode(dataset, plain.subject('n1'));
       expect(instance.localisation?.base).toBe('de-CH');
       expect(instance.fields).toEqual({ title: 'Farbe', words: 3 });
-      expect(Arr.sort(R.keys(instance.localisation?.facets ?? {}), Order.String)).toEqual([
+      expect(Array.sort(Record.keys(instance.localisation?.facets ?? {}), Order.String)).toEqual([
         'en-GB',
         'fr',
       ]);

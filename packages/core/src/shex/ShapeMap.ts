@@ -11,7 +11,7 @@ import * as Iterable from 'effect/Iterable';
 import * as Effect from 'effect/Effect';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
-import * as R from 'effect/Record';
+import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Compiler from '@thomasfosterau/effect-parse/Compiler';
 import * as Parser from '@thomasfosterau/effect-parse/Parser';
@@ -55,7 +55,7 @@ export type ShapeSelector = string | Start;
  * @since 0.1.0
  * @category guards
  */
-export const isStart = (s: ShapeSelector): s is Start => !Predicate.isString(s);
+export const isStart = (state: ShapeSelector): state is Start => !Predicate.isString(state);
 
 /**
  * A triple pattern selecting focus nodes: exactly one of `subject` and
@@ -149,8 +149,8 @@ const iri = (
         Parser.seq(Parser.service(Options), TurtleGrammar.prefixedName).pipe(
           Parser.tryMap(([options, { prefix, local }]) => {
             const ns = Option.orElse(
-              Option.flatMap(prefixes(options), (p) => R.get(p, prefix)),
-              () => R.get(options.prefixes ?? {}, prefix),
+              Option.flatMap(prefixes(options), (part) => Record.get(part, prefix)),
+              () => Record.get(options.prefixes ?? {}, prefix),
             );
             return Option.match(ns, {
               onNone: () => Result.fail(`unknown prefix "${prefix}:"`),
@@ -182,7 +182,7 @@ const literal = Parser.seq(
     // The suffix is a language tag string or a datatype named node.
     Option.match(suffix, {
       onNone: () => Term.literal(value),
-      onSome: (s) => Term.literal(value, s),
+      onSome: (state) => Term.literal(value, state),
     }),
   ),
 );
@@ -223,7 +223,7 @@ const triplePattern = Parser.preceded(
           focus,
           wildcard,
           term.pipe(
-            Parser.filter((t): t is Term.Subject => !Term.isLiteral(t)),
+            Parser.filter((target): target is Term.Subject => !Term.isLiteral(target)),
             Parser.expected('a subject'),
           ),
         ),
@@ -364,8 +364,8 @@ export const resolve = (map: QueryShapeMap, dataset: Dataset.Dataset): FixedShap
         : node.object !== 'FOCUS' && node.object !== '_'
           ? { predicate: node.predicate, object: node.object }
           : { predicate: node.predicate };
-    Iterable.forEach(Dataset.match(dataset, pattern), (q) =>
-      push(node.subject === 'FOCUS' ? q.subject : q.object, shape),
+    Iterable.forEach(Dataset.match(dataset, pattern), (quad) =>
+      push(node.subject === 'FOCUS' ? quad.subject : quad.object, shape),
     );
   });
   return out;
@@ -387,4 +387,4 @@ export const formatShape = (shape: ShapeSelector): string =>
  * @category formatting
  */
 export const format = (map: FixedShapeMap): string =>
-  map.map((a) => `${a.node.key}@${formatShape(a.shape)}`).join(',\n');
+  map.map((association) => `${association.node.key}@${formatShape(association.shape)}`).join(',\n');

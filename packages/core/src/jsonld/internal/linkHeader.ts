@@ -23,7 +23,9 @@ const ows = Token.takeWhile(space);
 
 const linkTarget = Parser.delimited(Token.literal('<'), Token.takeTill('>'), Token.literal('>'));
 
-const name = Token.takeTill([space, ';,='], { min: 1 }).pipe(Parser.map((n) => n.toLowerCase()));
+const name = Token.takeTill([space, ';,='], { min: 1 }).pipe(
+  Parser.map((text) => text.toLowerCase()),
+);
 
 /** `quoted-string`, with its `quoted-pair`s decoded. */
 const quoted = Parser.delimited(

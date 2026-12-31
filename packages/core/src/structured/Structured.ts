@@ -6,7 +6,7 @@
  * @since 0.7.0
  */
 import * as Html from '@thomasfosterau/effect-xml/Html';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
@@ -66,8 +66,8 @@ const isJsonLdScript = (element: Html.HtmlElement): boolean =>
   );
 
 const relabel = (prefix: string, graph: Option.Option<Term.Graph>) => (quad: Term.Quad) => {
-  const relabelled = Term.mapTerms(quad, (t) =>
-    Term.isBlankNode(t) ? Term.blankNode(`${prefix}${t.value}`) : t,
+  const relabelled = Term.mapTerms(quad, (target) =>
+    Term.isBlankNode(target) ? Term.blankNode(`${prefix}${target.value}`) : target,
   );
   return Option.isSome(graph) && Term.isDefaultGraph(relabelled.graph)
     ? Term.quad(relabelled.subject, relabelled.predicate, relabelled.object, graph.value)
@@ -83,7 +83,7 @@ const blockQuads = (
   JsonLd.toQuads(json, {
     base: base === '' ? Option.none() : Option.some(base),
     ...(options?.documentLoader !== undefined && { documentLoader: options.documentLoader }),
-  }).pipe(Effect.mapError((e) => parseError(`JSON-LD script: ${e.message}`)));
+  }).pipe(Effect.mapError((error) => parseError(`JSON-LD script: ${error.message}`)));
 
 /** The JSON values of the page's JSON-LD blocks, an array block giving its elements. */
 const scriptValues = (
@@ -95,11 +95,11 @@ const scriptValues = (
     (script) =>
       Result.match(parseJson(script.textContent), {
         onSuccess: (value): Effect.Effect<ReadonlyArray<unknown>, Serialization.RdfParseError> =>
-          Effect.succeed(Array.isArray(value) ? value : [value]),
-        onFailure: (e) =>
+          Effect.succeed(globalThis.Array.isArray(value) ? value : [value]),
+        onFailure: (error) =>
           options?.invalidJsonLd === 'skip'
             ? Effect.succeed([])
-            : Effect.fail(parseError(`JSON-LD script: invalid JSON: ${e.message}`)),
+            : Effect.fail(parseError(`JSON-LD script: invalid JSON: ${error.message}`)),
       }),
     { concurrency: 1 },
   );
@@ -126,10 +126,10 @@ export const embeddedJsonLd = (
       root.descendants('script', 'html').filter(isJsonLdScript),
       options,
     );
-    const nonEmpty = values.filter(Arr.isReadonlyArrayNonEmpty);
+    const nonEmpty = values.filter(Array.isReadonlyArrayNonEmpty);
     const quads =
       options?.invalidJsonLd === 'skip'
-        ? Arr.flatten(
+        ? Array.flatten(
             yield* Effect.forEach(
               nonEmpty,
               (block) =>
@@ -139,8 +139,9 @@ export const embeddedJsonLd = (
               { concurrency: 1 },
             ),
           )
-        : yield* blockQuads(Arr.flatten(nonEmpty), base, options);
+        : yield* blockQuads(Array.flatten(nonEmpty), base, options);
     const prefix = `${yield* Serialization.blankNodePrefix(options)}j_`;
+
     return Dataset.fromIterable(quads.map(relabel(prefix, Option.fromUndefinedOr(options?.graph))));
   });
 
@@ -161,6 +162,7 @@ export const extractDocument = (
     const rdfa = yield* Rdfa.parseDocument(document, scoped);
     const microdata = yield* Microdata.parseDocument(document, scoped);
     const jsonLd = yield* embeddedJsonLd(document, scoped);
+
     return {
       ...rdfa,
       dataset: Dataset.union(Dataset.union(rdfa.dataset, microdata.dataset), jsonLd),

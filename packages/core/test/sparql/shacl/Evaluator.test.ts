@@ -3,7 +3,7 @@ import { type Dataset, Namespace, Term } from '@thomasfosterau/effect-rdf';
 import { Path, Sparql, ValidationReport, Validator } from '@thomasfosterau/effect-rdf/shacl';
 import { Generator, Parser } from '../../../src/sparql/index.ts';
 import { Turtle } from '@thomasfosterau/effect-rdf/turtle';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -21,7 +21,8 @@ const prefixes = `
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 ex: sh:declare [ sh:prefix "ex" ; sh:namespace "http://example.org/"^^xsd:anyURI ] .
 `;
-const ttl = (s: string): Dataset.Dataset => Effect.runSync(Turtle.parse(prefixes + s)).dataset;
+const ttl = (text: string): Dataset.Dataset =>
+  Effect.runSync(Turtle.parse(prefixes + text)).dataset;
 
 const validate = (data: Dataset.Dataset, shapes: Dataset.Dataset = data) =>
   Validator.validate(data, shapes).pipe(
@@ -29,8 +30,8 @@ const validate = (data: Dataset.Dataset, shapes: Dataset.Dataset = data) =>
   );
 
 const messages = (report: ValidationReport.ValidationReport) =>
-  Arr.sort(
-    report.results.flatMap((r) => r.messages.map((m) => m.value)),
+  Array.sort(
+    report.results.flatMap((result) => result.messages.map((message) => message.value)),
     Order.String,
   );
 
@@ -78,7 +79,7 @@ describe('SPARQL-based constraints', () => {
         ex:a ex:knows ex:b, ex:c . ex:b ex:name "Bo" . ex:c ex:name "Carol" .
       `);
       const report = yield* validate(graph);
-      expect(report.results.map((r) => Option.getOrUndefined(r.value)?.key)).toEqual([
+      expect(report.results.map((result) => Option.getOrUndefined(result.value)?.key)).toEqual([
         Term.literal('Bo').key,
       ]);
       expect(report.results[0]?.resultPath.pipe(Option.map(Path.toSparql))).toEqual(
@@ -151,12 +152,12 @@ describe('SPARQL-based constraint components', () => {
       `);
       const report = yield* validate(graph);
       expect(
-        Arr.sort(
-          report.results.map((r) => Option.getOrUndefined(r.value)?.key ?? ''),
+        Array.sort(
+          report.results.map((result) => Option.getOrUndefined(result.value)?.key ?? ''),
           Order.String,
         ),
       ).toEqual(
-        Arr.sort([Term.literal('a,b,c').key, Term.literal('one two three').key], Order.String),
+        Array.sort([Term.literal('a,b,c').key, Term.literal('one two three').key], Order.String),
       );
       expect(messages(report)).toEqual([
         'Value has more than 2 words',
@@ -192,7 +193,7 @@ describe('SPARQL-based constraint components', () => {
         'Node http://example.org/a lacks a de label',
       ]);
       const nodeResult =
-        report.results.find((r) => Option.isNone(r.resultPath)) ??
+        report.results.find((result) => Option.isNone(result.resultPath)) ??
         assert.fail('expected a node result');
       expect(Option.getOrUndefined(nodeResult.value)?.key).toBe(ex('a').key);
     }),
@@ -220,11 +221,11 @@ describe('SPARQL-based targets', () => {
       `);
       const report = yield* validate(graph);
       expect(
-        Arr.sort(
-          report.results.map((r) => r.focusNode.key),
+        Array.sort(
+          report.results.map((result) => result.focusNode.key),
           Order.String,
         ),
-      ).toEqual(Arr.sort([ex('anna').key, ex('carl').key], Order.String));
+      ).toEqual(Array.sort([ex('anna').key, ex('carl').key], Order.String));
     }),
   );
 

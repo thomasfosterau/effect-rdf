@@ -1,4 +1,4 @@
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Order from 'effect/Order';
 import { describe, expect, it } from '@effect/vitest';
@@ -17,19 +17,19 @@ const script = (json: string, type = 'application/ld+json') =>
   `<script type="${type}">${json}</script>`;
 
 const named = (dataset: Dataset.Dataset) =>
-  Array.from(dataset).filter((q) => q.predicate.equals(name));
+  globalThis.Array.from(dataset).filter((quad) => quad.predicate.equals(name));
 
 const label = (term: Term.Term) =>
   Term.isNamedNode(term) || Term.isBlankNode(term) || Term.isLiteral(term) ? term.value : '';
 
 const objectsOf = (dataset: Dataset.Dataset) =>
-  Arr.sort(
-    named(dataset).map((q) => label(q.object)),
+  Array.sort(
+    named(dataset).map((quad) => label(quad.object)),
     Order.String,
   );
 
 const subjectsOf = (dataset: Dataset.Dataset) =>
-  Arr.sort(Arr.dedupe(named(dataset).map((q) => label(q.subject))), Order.String);
+  Array.sort(Array.dedupe(named(dataset).map((quad) => label(quad.subject))), Order.String);
 
 describe('Structured.extractAll', () => {
   it.effect('merges RDFa and JSON-LD, resolving JSON-LD against the page base', () =>

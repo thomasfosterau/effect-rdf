@@ -21,37 +21,37 @@ type Num =
 
 // Built once: `toNum` runs for every numeric comparison.
 const toNum: (v: Xsd.Value) => Option.Option<Num> = Match.type<Xsd.Value>().pipe(
-  Match.tag('Integer', (v) => Option.some<Num>({ kind: 'integer', value: v.value })),
-  Match.tag('Decimal', (v) => Option.some<Num>({ kind: 'decimal', value: v.value })),
-  Match.tag('Float', 'Double', (v) => Option.some<Num>({ kind: 'float', value: v.value })),
+  Match.tag('Integer', (integer) => Option.some<Num>({ kind: 'integer', value: integer.value })),
+  Match.tag('Decimal', (decimal) => Option.some<Num>({ kind: 'decimal', value: decimal.value })),
+  Match.tag('Float', 'Double', (value) => Option.some<Num>({ kind: 'float', value: value.value })),
   Match.orElse(() => Option.none<Num>()),
 );
 
-const sign = (n: number): Sign => (n < 0 ? -1 : n > 0 ? 1 : 0);
+const sign = (count: number): Sign => (count < 0 ? -1 : count > 0 ? 1 : 0);
 
-const toFloat = (n: Num): number =>
-  n.kind === 'float'
-    ? n.value
-    : Number(n.kind === 'integer' ? n.value : BigDecimal.format(n.value));
+const toFloat = (num: Num): number =>
+  num.kind === 'float'
+    ? num.value
+    : Number(num.kind === 'integer' ? num.value : BigDecimal.format(num.value));
 
-const toDecimal = (n: Exclude<Num, { readonly kind: 'float' }>): BigDecimal.BigDecimal =>
-  n.kind === 'integer' ? BigDecimal.fromBigInt(n.value) : n.value;
+const toDecimal = (node: Exclude<Num, { readonly kind: 'float' }>): BigDecimal.BigDecimal =>
+  node.kind === 'integer' ? BigDecimal.fromBigInt(node.value) : node.value;
 
-const compareNum = (a: Num, b: Num): Option.Option<Sign> => {
-  if (a.kind === 'float' || b.kind === 'float') {
-    const x = toFloat(a);
-    const y = toFloat(b);
-    if (Number.isNaN(x) || Number.isNaN(y)) return Option.none();
-    return Option.some(sign(x - y) || (x < y ? -1 : x > y ? 1 : 0));
+const compareNum = (left: Num, right: Num): Option.Option<Sign> => {
+  if (left.kind === 'float' || right.kind === 'float') {
+    const float = toFloat(left);
+    const yValue = toFloat(right);
+    if (Number.isNaN(float) || Number.isNaN(yValue)) return Option.none();
+    return Option.some(sign(float - yValue) || (float < yValue ? -1 : float > yValue ? 1 : 0));
   }
-  if (a.kind === 'integer' && b.kind === 'integer')
-    return Option.some(a.value < b.value ? -1 : a.value > b.value ? 1 : 0);
-  return Option.some(BigDecimal.Order(toDecimal(a), toDecimal(b)));
+  if (left.kind === 'integer' && right.kind === 'integer')
+    return Option.some(left.value < right.value ? -1 : left.value > right.value ? 1 : 0);
+  return Option.some(BigDecimal.Order(toDecimal(left), toDecimal(right)));
 };
 
 const FOURTEEN_HOURS = 14 * 60 * 60 * 1000;
 
-const order = <A>(x: A, y: A): Sign => (x < y ? -1 : x > y ? 1 : 0);
+const order = <A>(left: A, right: A): Sign => (left < right ? -1 : left > right ? 1 : 0);
 
 const isString = Predicate.isTagged('String');
 const isBoolean = Predicate.isTagged('Boolean');
@@ -60,34 +60,35 @@ const isDuration = Predicate.isTagged('Duration');
 const isOther = Predicate.isTagged('Other');
 
 /** Simple literals / xsd:string are ordered; language-tagged strings only when they share a tag. */
-const stringsComparable = (a: Term.Literal, b: Term.Literal): boolean =>
-  a.language !== '' || b.language !== ''
-    ? a.language.toLowerCase() === b.language.toLowerCase()
-    : a.datatype.value === XSD_STRING && b.datatype.value === XSD_STRING;
+const stringsComparable = (left: Term.Literal, right: Term.Literal): boolean =>
+  left.language !== '' || right.language !== ''
+    ? left.language.toLowerCase() === right.language.toLowerCase()
+    : left.datatype.value === XSD_STRING && right.datatype.value === XSD_STRING;
 
 const none = Option.none<Sign>();
 
 const compareDateTimes = (
-  x: Extract<Xsd.Value, { readonly _tag: 'DateTime' }>,
-  y: Extract<Xsd.Value, { readonly _tag: 'DateTime' }>,
+  left: Extract<Xsd.Value, { readonly _tag: 'DateTime' }>,
+  right: Extract<Xsd.Value, { readonly _tag: 'DateTime' }>,
 ): Option.Option<Sign> => {
-  if (x.kind !== y.kind) return none;
-  const d = x.epochMillis - y.epochMillis;
+  if (left.kind !== right.kind) return none;
+  const difference = left.epochMillis - right.epochMillis;
   // One value has a timezone and the other does not: the result is only
   // determinate when they are more than 14 hours apart.
-  return Option.isSome(x.timezone) === Option.isSome(y.timezone) || Math.abs(d) > FOURTEEN_HOURS
-    ? Option.some(sign(d))
+  return Option.isSome(left.timezone) === Option.isSome(right.timezone) ||
+    Math.abs(difference) > FOURTEEN_HOURS
+    ? Option.some(sign(difference))
     : none;
 };
 
 const compareDurations = (
-  x: Extract<Xsd.Value, { readonly _tag: 'Duration' }>,
-  y: Extract<Xsd.Value, { readonly _tag: 'Duration' }>,
+  left: Extract<Xsd.Value, { readonly _tag: 'Duration' }>,
+  right: Extract<Xsd.Value, { readonly _tag: 'Duration' }>,
 ): Option.Option<Sign> => {
-  const m = sign(x.months - y.months);
-  const s = sign(x.seconds - y.seconds);
-  if (m === 0) return Option.some(s);
-  return s === 0 || s === m ? Option.some(m) : none;
+  const firstSign = sign(left.months - right.months);
+  const secondSign = sign(left.seconds - right.seconds);
+  if (firstSign === 0) return Option.some(secondSign);
+  return secondSign === 0 || secondSign === firstSign ? Option.some(firstSign) : none;
 };
 
 // Plain guards rather than a `Match`: this runs for every value of every
@@ -95,26 +96,30 @@ const compareDurations = (
 const compareValues = (
   va: Xsd.Value,
   vb: Xsd.Value,
-  a: Term.Literal,
-  b: Term.Literal,
+  firstLiteral: Term.Literal,
+  secondLiteral: Term.Literal,
 ): Option.Option<Sign> => {
   if (isString(va))
-    return isString(vb) && stringsComparable(a, b) ? Option.some(order(va.value, vb.value)) : none;
+    return isString(vb) && stringsComparable(firstLiteral, secondLiteral)
+      ? Option.some(order(va.value, vb.value))
+      : none;
   if (isBoolean(va))
     return isBoolean(vb) ? Option.some(va.value === vb.value ? 0 : va.value ? 1 : -1) : none;
   if (isDateTime(va)) return isDateTime(vb) ? compareDateTimes(va, vb) : none;
   if (isDuration(va)) return isDuration(vb) ? compareDurations(va, vb) : none;
-  return isOther(va) && isOther(vb) && a.key === b.key ? Option.some(0) : none;
+  return isOther(va) && isOther(vb) && firstLiteral.key === secondLiteral.key
+    ? Option.some(0)
+    : none;
 };
 
-const compareLiterals = (a: Term.Literal, b: Term.Literal): Option.Option<Sign> => {
-  const va = Xsd.toValue(a);
-  const vb = Xsd.toValue(b);
+const compareLiterals = (left: Term.Literal, right: Term.Literal): Option.Option<Sign> => {
+  const va = Xsd.toValue(left);
+  const vb = Xsd.toValue(right);
   const na = toNum(va);
   const nb = toNum(vb);
   if (Option.isSome(na) && Option.isSome(nb)) return compareNum(na.value, nb.value);
   if (Option.isSome(na) || Option.isSome(nb)) return Option.none();
-  return compareValues(va, vb, a, b);
+  return compareValues(va, vb, left, right);
 };
 
 /**
@@ -123,5 +128,5 @@ const compareLiterals = (a: Term.Literal, b: Term.Literal): Option.Option<Sign> 
  *
  * @internal
  */
-export const compareTerms = (a: Term.Term, b: Term.Term): Option.Option<Sign> =>
-  Term.isLiteral(a) && Term.isLiteral(b) ? compareLiterals(a, b) : Option.none();
+export const compareTerms = (left: Term.Term, right: Term.Term): Option.Option<Sign> =>
+  Term.isLiteral(left) && Term.isLiteral(right) ? compareLiterals(left, right) : Option.none();

@@ -4,7 +4,7 @@
  *
  *   node --experimental-strip-types bench/n3/n3js.ts
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Order from 'effect/Order';
 import * as N3js from 'n3';
@@ -15,13 +15,13 @@ const baseIri = 'http://example.org/';
 
 /** The median of nine timed runs, after three to warm up. */
 const median = (run: () => void): number => {
-  Arr.makeBy(3, run);
-  const samples = Arr.makeBy(9, () => {
-    const t = performance.now();
+  Array.makeBy(3, run);
+  const samples = Array.makeBy(9, () => {
+    const nowValue = performance.now();
     run();
-    return performance.now() - t;
+    return performance.now() - nowValue;
   });
-  return Arr.sort(samples, Order.Number)[4] ?? 0;
+  return Array.sort(samples, Order.Number)[4] ?? 0;
 };
 
 const report = (name: string, ms: number) => {

@@ -5,7 +5,7 @@
  * @since 0.1.0
  */
 import * as Equal from 'effect/Equal';
-import * as Str from 'effect/String';
+import * as String from 'effect/String';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
@@ -22,13 +22,13 @@ const PARTS =
 
 const parse = (iri: string): Parts => {
   // Every part of the pattern is optional, so it matches any string
-  const m = PARTS.exec(iri) ?? [];
+  const match = PARTS.exec(iri) ?? [];
   return {
-    scheme: Option.fromUndefinedOr(m[1]),
-    authority: Option.fromUndefinedOr(m[2]),
-    path: m[3] ?? '',
-    query: Option.fromUndefinedOr(m[4]),
-    fragment: Option.fromUndefinedOr(m[5]),
+    scheme: Option.fromUndefinedOr(match[1]),
+    authority: Option.fromUndefinedOr(match[2]),
+    path: match[3] ?? '',
+    query: Option.fromUndefinedOr(match[4]),
+    fragment: Option.fromUndefinedOr(match[5]),
   };
 };
 
@@ -48,14 +48,14 @@ const parseBase = (base: string): Parts => {
 
 /** `part` between `before` and `after`, or nothing when it is absent. */
 const affix = (part: Option.Option<string>, before: string, after: string): string =>
-  Option.match(part, { onNone: () => '', onSome: (v) => `${before}${v}${after}` });
+  Option.match(part, { onNone: () => '', onSome: (value) => `${before}${value}${after}` });
 
-const recompose = (p: Parts): string =>
-  affix(p.scheme, '', ':') +
-  affix(p.authority, '//', '') +
-  p.path +
-  affix(p.query, '?', '') +
-  affix(p.fragment, '#', '');
+const recompose = (parts: Parts): string =>
+  affix(parts.scheme, '', ':') +
+  affix(parts.authority, '//', '') +
+  parts.path +
+  affix(parts.query, '?', '') +
+  affix(parts.fragment, '#', '');
 
 // A `.` or `..` segment: the only thing `removeDotSegments` changes.
 const DOT_SEGMENT = /(?:^|\/)\.\.?(?:\/|$)/;
@@ -70,7 +70,7 @@ export const removeDotSegments = (path: string): string => {
   if (!DOT_SEGMENT.test(path)) return path;
   let input = path;
   const output: Array<string> = [];
-  while (Str.isNonEmpty(input)) {
+  while (String.isNonEmpty(input)) {
     if (input.startsWith('../')) input = input.slice(3);
     else if (input.startsWith('./')) input = input.slice(2);
     else if (input.startsWith('/./')) input = input.slice(2);
@@ -95,8 +95,8 @@ export const removeDotSegments = (path: string): string => {
 
 const merge = (base: Parts, ref: string): string => {
   if (Option.isSome(base.authority) && base.path === '') return `/${ref}`;
-  const i = base.path.lastIndexOf('/');
-  return i === -1 ? ref : base.path.slice(0, i + 1) + ref;
+  const index = base.path.lastIndexOf('/');
+  return index === -1 ? ref : base.path.slice(0, index + 1) + ref;
 };
 
 // Hoisted: a regex literal makes a new `RegExp` each time it is evaluated.
@@ -129,46 +129,46 @@ const isPlainAbsolute = (iri: string): boolean => SCHEME_THEN_PATH.test(iri) && 
 export const resolve = (reference: string, base?: string): string => {
   if (base === undefined || base === '') return reference;
   if (isPlainAbsolute(reference)) return reference;
-  const r = parse(reference);
+  const firstParts = parse(reference);
   // An absolute reference without dot segments resolves to itself (§5.2.2:
   // only its path is rewritten, by `removeDotSegments`).
-  if (Option.isSome(r.scheme) && !DOT_SEGMENT.test(r.path)) return reference;
-  const b = parseBase(base);
-  const fragment = r.fragment;
-  const t: Parts = Option.isSome(r.scheme)
+  if (Option.isSome(firstParts.scheme) && !DOT_SEGMENT.test(firstParts.path)) return reference;
+  const parts = parseBase(base);
+  const fragment = firstParts.fragment;
+  const secondParts: Parts = Option.isSome(firstParts.scheme)
     ? {
-        scheme: r.scheme,
-        authority: r.authority,
-        path: removeDotSegments(r.path),
-        query: r.query,
+        scheme: firstParts.scheme,
+        authority: firstParts.authority,
+        path: removeDotSegments(firstParts.path),
+        query: firstParts.query,
         fragment,
       }
-    : Option.isSome(r.authority)
+    : Option.isSome(firstParts.authority)
       ? {
-          scheme: b.scheme,
-          authority: r.authority,
-          path: removeDotSegments(r.path),
-          query: r.query,
+          scheme: parts.scheme,
+          authority: firstParts.authority,
+          path: removeDotSegments(firstParts.path),
+          query: firstParts.query,
           fragment,
         }
-      : r.path === ''
+      : firstParts.path === ''
         ? {
-            scheme: b.scheme,
-            authority: b.authority,
-            path: b.path,
-            query: Option.orElse(r.query, () => b.query),
+            scheme: parts.scheme,
+            authority: parts.authority,
+            path: parts.path,
+            query: Option.orElse(firstParts.query, () => parts.query),
             fragment,
           }
         : {
-            scheme: b.scheme,
-            authority: b.authority,
-            path: r.path.startsWith('/')
-              ? removeDotSegments(r.path)
-              : removeDotSegments(merge(b, r.path)),
-            query: r.query,
+            scheme: parts.scheme,
+            authority: parts.authority,
+            path: firstParts.path.startsWith('/')
+              ? removeDotSegments(firstParts.path)
+              : removeDotSegments(merge(parts, firstParts.path)),
+            query: firstParts.query,
             fragment,
           };
-  return recompose(t);
+  return recompose(secondParts);
 };
 
 /**
@@ -177,8 +177,8 @@ export const resolve = (reference: string, base?: string): string => {
  * @since 0.1.0
  */
 export const withoutFragment = (iri: string): string => {
-  const i = iri.indexOf('#');
-  return i === -1 ? iri : iri.slice(0, i);
+  const found = iri.indexOf('#');
+  return found === -1 ? iri : iri.slice(0, found);
 };
 
 /**
@@ -190,12 +190,12 @@ export const withoutFragment = (iri: string): string => {
  */
 export const relativize = (iri: string, base: string): Option.Option<string> => {
   if (iri === base) return Option.some('');
-  const i = parse(iri);
-  const b = parse(base);
+  const firstParts = parse(iri);
+  const secondParts = parse(base);
   if (
-    !Equal.equals(i.scheme, b.scheme) ||
-    !Equal.equals(i.authority, b.authority) ||
-    Option.isNone(i.scheme)
+    !Equal.equals(firstParts.scheme, secondParts.scheme) ||
+    !Equal.equals(firstParts.authority, secondParts.authority) ||
+    Option.isNone(firstParts.scheme)
   ) {
     return Option.none();
   }
@@ -205,33 +205,33 @@ export const relativize = (iri: string, base: string): Option.Option<string> => 
       scheme: Option.none(),
       authority: Option.none(),
       path,
-      query: i.query,
-      fragment: i.fragment,
+      query: firstParts.query,
+      fragment: firstParts.fragment,
     });
   // Each candidate is kept only if it resolves back to `iri`, so a failing one falls through.
   const roundTrips = (candidate: Option.Option<string>): Option.Option<string> =>
-    Option.filter(candidate, (c) => resolve(c, base) === iri);
-  const dir = b.path.slice(0, b.path.lastIndexOf('/') + 1);
-  const rest = i.path.slice(dir.length);
-  return i.path === b.path
+    Option.filter(candidate, (character) => resolve(character, base) === iri);
+  const dir = secondParts.path.slice(0, secondParts.path.lastIndexOf('/') + 1);
+  const rest = firstParts.path.slice(dir.length);
+  return firstParts.path === secondParts.path
     ? roundTrips(
-        Equal.equals(i.query, b.query)
-          ? Option.map(i.fragment, (f) => `#${f}`)
-          : Option.isSome(i.query)
+        Equal.equals(firstParts.query, secondParts.query)
+          ? Option.map(firstParts.fragment, (field) => `#${field}`)
+          : Option.isSome(firstParts.query)
             ? Option.some(relative(''))
             : Option.none(),
       )
     : Option.orElse(
         roundTrips(
           // Avoid references whose first segment looks like a scheme.
-          dir !== '' && i.path.startsWith(dir) && rest !== '' && !/^[^/]*:/.test(rest)
+          dir !== '' && firstParts.path.startsWith(dir) && rest !== '' && !/^[^/]*:/.test(rest)
             ? Option.some(relative(rest))
             : Option.none(),
         ),
         () =>
           roundTrips(
-            i.path.startsWith('/') && !i.path.startsWith('//')
-              ? Option.some(relative(i.path))
+            firstParts.path.startsWith('/') && !firstParts.path.startsWith('//')
+              ? Option.some(relative(firstParts.path))
               : Option.none(),
           ),
       );
@@ -287,7 +287,7 @@ export const isValidReference = (reference: string): boolean =>
  * @category schemas
  */
 export const IriSchema: Schema.String = Schema.String.check(
-  Schema.makeFilter((s: string) => isValid(s), {
+  Schema.makeFilter((text: string) => isValid(text), {
     identifier: 'isIri',
     title: 'IRI',
     description: 'An absolute IRI (RFC 3987).',
@@ -312,7 +312,7 @@ export type IriSchema = typeof IriSchema.Type;
  * @category schemas
  */
 export const IriReferenceSchema: Schema.String = Schema.String.check(
-  Schema.makeFilter((s: string) => isValidReference(s), {
+  Schema.makeFilter((text: string) => isValidReference(text), {
     identifier: 'isIriReference',
     title: 'IRI reference',
     description: 'An absolute IRI or relative reference (RFC 3987).',

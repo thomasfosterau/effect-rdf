@@ -3,7 +3,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 import {
@@ -65,7 +65,7 @@ export const generateNodeMap = (
   list: Option.Option<JsonObject> = Option.none(),
 ): void => {
   // 1
-  if (Array.isArray(element)) {
+  if (globalThis.Array.isArray(element)) {
     element.forEach((item) =>
       generateNodeMap(item, nodeMap, issuer, activeGraph, activeSubject, activeProperty, list),
     );
@@ -76,8 +76,8 @@ export const generateNodeMap = (
   // 3
   if ('@type' in element) {
     const type = element['@type'];
-    element['@type'] = Array.isArray(type)
-      ? type.map((t: string) => (isBlankNodeId(t) ? issuer.issue(t) : t))
+    element['@type'] = globalThis.Array.isArray(type)
+      ? type.map((text: string) => (isBlankNodeId(text) ? issuer.issue(text) : text))
       : isBlankNodeId(type)
         ? issuer.issue(type)
         : type;
@@ -127,8 +127,8 @@ export const generateNodeMap = (
   // 6.7
   if ('@type' in element) {
     const types: Array<Json> = getOrInit(node, '@type', () => []);
-    asArray(element['@type']).forEach((t) => {
-      if (!types.includes(t)) types.push(t);
+    asArray(element['@type']).forEach((target) => {
+      if (!types.includes(target)) types.push(target);
     });
   }
   // 6.8
@@ -157,7 +157,7 @@ export const generateNodeMap = (
   }
   // 6.12
   const subject = Option.some(id);
-  Arr.sort(Record.keys(element), compareStrings).forEach((key) => {
+  Array.sort(Record.keys(element), compareStrings).forEach((key) => {
     if (
       key === '@id' ||
       key === '@type' ||
@@ -179,7 +179,7 @@ const nodesOf = (
   graph: globalThis.Record<string, JsonObject>,
   ordered: boolean,
 ): Array<JsonObject> => {
-  const ids = ordered ? Arr.sort(Record.keys(graph), compareStrings) : Record.keys(graph);
+  const ids = ordered ? Array.sort(Record.keys(graph), compareStrings) : Record.keys(graph);
   const nodes: Array<JsonObject> = [];
   ids.forEach((id) => {
     const node = graph[id];
@@ -197,8 +197,8 @@ export const flattenExpanded = (expanded: Json, ordered: boolean): Array<JsonObj
   const defaultGraph: globalThis.Record<string, JsonObject> = {};
   const nodeMap: NodeMap = { '@default': defaultGraph };
   generateNodeMap(expanded, nodeMap, new IdIssuer());
-  const named = Record.keys(nodeMap).filter((g) => g !== '@default');
-  const graphNames = ordered ? Arr.sort(named, compareStrings) : named;
+  const named = Record.keys(nodeMap).filter((key) => key !== '@default');
+  const graphNames = ordered ? Array.sort(named, compareStrings) : named;
   graphNames.forEach((graphName) => {
     const entry = getOrInit(defaultGraph, graphName, () => ({ '@id': graphName }));
     entry['@graph'] = nodesOf(nodeMap[graphName] ?? {}, ordered);
@@ -214,17 +214,17 @@ const isOnlyId = (node: JsonObject): boolean => {
 /** @internal */
 export const mergeNodeMaps = (graphs: NodeMap) => {
   const merged: globalThis.Record<string, JsonObject> = {};
-  Arr.sort(Record.keys(graphs), compareStrings).forEach((graphName) => {
+  Array.sort(Record.keys(graphs), compareStrings).forEach((graphName) => {
     const graph = graphs[graphName] ?? {};
-    Arr.sort(Record.keys(graph), compareStrings).forEach((id) => {
+    Array.sort(Record.keys(graph), compareStrings).forEach((id) => {
       const node = graph[id] ?? {};
       const mergedNode = getOrInit(merged, id, () => ({ '@id': id }));
-      Arr.sort(Record.keys(node), compareStrings).forEach((property) => {
+      Array.sort(Record.keys(node), compareStrings).forEach((property) => {
         if (property === '@id') return;
         if (property === '@type') {
           const types: Array<Json> = getOrInit(mergedNode, '@type', () => []);
-          asArray(node['@type']).forEach((t) => {
-            if (!types.includes(t)) types.push(t);
+          asArray(node['@type']).forEach((target) => {
+            if (!types.includes(target)) types.push(target);
           });
           return;
         }
@@ -233,8 +233,8 @@ export const mergeNodeMaps = (graphs: NodeMap) => {
           return;
         }
         const values: Array<Json> = getOrInit(mergedNode, property, () => []);
-        asArray(node[property]).forEach((v) => {
-          if (!values.some((x) => deepEqual(x, v))) values.push(structuredClone(v));
+        asArray(node[property]).forEach((value) => {
+          if (!values.some((item) => deepEqual(item, value))) values.push(structuredClone(value));
         });
       });
     });

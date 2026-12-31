@@ -3,7 +3,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
@@ -59,22 +59,27 @@ type PatternTerm = Ast.TermPattern | Term.Term;
  * is unbound. Plain branches rather than `Match`: it runs for every term of
  * every triple pattern per solution.
  */
-const ground = (t: PatternTerm, b: Bindings): Option.Option<Term.GroundTerm> => {
-  if (Term.isVariable(t)) return Option.fromUndefinedOr(b.map.get(t.value));
-  if (Term.isTriple(t)) {
-    const s = ground(t.subject, b);
-    if (Option.isNone(s)) return s;
-    const p = ground(t.predicate, b);
-    if (Option.isNone(p)) return p;
-    const o = ground(t.object, b);
-    if (Option.isNone(o)) return o;
+const ground = (patternTerm: PatternTerm, bindings: Bindings): Option.Option<Term.GroundTerm> => {
+  if (Term.isVariable(patternTerm))
+    return Option.fromUndefinedOr(bindings.map.get(patternTerm.value));
+  if (Term.isTriple(patternTerm)) {
+    const firstOption = ground(patternTerm.subject, bindings);
+    if (Option.isNone(firstOption)) return firstOption;
+    const secondOption = ground(patternTerm.predicate, bindings);
+    if (Option.isNone(secondOption)) return secondOption;
+    const thirdOption = ground(patternTerm.object, bindings);
+    if (Option.isNone(thirdOption)) return thirdOption;
     // Unchanged components keep the triple pattern ground; otherwise substitution keeps each
     // position's kind.
-    return t.subject === s.value && t.predicate === p.value && t.object === o.value
-      ? Option.some(t)
-      : Option.some(Term.triple<any, any, any>(s.value, p.value, o.value));
+    return patternTerm.subject === firstOption.value &&
+      patternTerm.predicate === secondOption.value &&
+      patternTerm.object === thirdOption.value
+      ? Option.some(patternTerm)
+      : Option.some(
+          Term.triple<any, any, any>(firstOption.value, secondOption.value, thirdOption.value),
+        );
   }
-  return Term.isDefaultGraph(t) ? Option.none() : Option.some(t);
+  return Term.isDefaultGraph(patternTerm) ? Option.none() : Option.some(patternTerm);
 };
 
 /**
@@ -82,34 +87,34 @@ const ground = (t: PatternTerm, b: Bindings): Option.Option<Term.GroundTerm> => 
  * Plain branches rather than `Match`: it runs for every matched quad.
  */
 const unify = (
-  t: PatternTerm,
+  patternTerm: PatternTerm,
   value: Term.GroundTerm,
   map: Map<string, Term.GroundTerm>,
 ): boolean => {
-  if (Term.isVariable(t)) {
-    const bound = map.get(t.value);
+  if (Term.isVariable(patternTerm)) {
+    const bound = map.get(patternTerm.value);
     if (bound !== undefined) return bound.key === value.key;
-    map.set(t.value, value);
+    map.set(patternTerm.value, value);
     return true;
   }
-  if (Term.isTriple(t)) {
+  if (Term.isTriple(patternTerm)) {
     return (
       Term.isTriple(value) &&
-      unify(t.subject, value.subject, map) &&
-      unify(t.predicate, value.predicate, map) &&
-      unify(t.object, value.object, map)
+      unify(patternTerm.subject, value.subject, map) &&
+      unify(patternTerm.predicate, value.predicate, map) &&
+      unify(patternTerm.object, value.object, map)
     );
   }
-  return t.key === value.key;
+  return patternTerm.key === value.key;
 };
 
 const dedupeTriples = (quads: Stream.Stream<Term.Quad, Store.StoreError>) =>
   Stream.suspend(() => {
     const seen = StringMap.emptySet();
-    return Stream.filter(quads, (q) => {
-      const k = `${q.subject.key} ${q.predicate.key} ${q.object.key}`;
-      if (seen.has(k)) return false;
-      seen.set(k, true);
+    return Stream.filter(quads, (quad) => {
+      const key = `${quad.subject.key} ${quad.predicate.key} ${quad.object.key}`;
+      if (seen.has(key)) return false;
+      seen.set(key, true);
       return true;
     });
   });
@@ -126,13 +131,15 @@ export const matchQuads = (
   const def = env.dataset.defaultGraph;
   if (def === 'default') return env.store.match({ ...pattern, graph: Term.defaultGraph });
   if (def === 'union') return dedupeTriples(env.store.match({ ...pattern, graph: undefined }));
-  if (!Arr.isReadonlyArrayNonEmpty(def)) return Stream.empty;
-  if (def.length === 1) return env.store.match({ ...pattern, graph: Arr.headNonEmpty(def) });
-  return dedupeTriples(concatAll(def.map((g) => env.store.match({ ...pattern, graph: g }))));
+  if (!Array.isReadonlyArrayNonEmpty(def)) return Stream.empty;
+  if (def.length === 1) return env.store.match({ ...pattern, graph: Array.headNonEmpty(def) });
+  return dedupeTriples(concatAll(def.map((graph) => env.store.match({ ...pattern, graph }))));
 };
 
 const concatAll = <A, X>(streams: ReadonlyArray<Stream.Stream<A, X>>): Stream.Stream<A, X> =>
-  Arr.isReadonlyArrayEmpty(streams) ? Stream.empty : streams.reduce((a, b) => Stream.concat(a, b));
+  Array.isReadonlyArrayEmpty(streams)
+    ? Stream.empty
+    : streams.reduce((accumulated, stream) => Stream.concat(accumulated, stream));
 
 interface GroundPattern {
   readonly pattern: Ast.TriplePattern;
@@ -142,43 +149,45 @@ interface GroundPattern {
   readonly unifyO: boolean;
 }
 
-const groundPattern = (pattern: Ast.TriplePattern, b: Bindings): GroundPattern => {
-  const s = ground(pattern.subject, b);
-  const p = ground(pattern.predicate, b);
-  const o = ground(pattern.object, b);
+const groundPattern = (pattern: Ast.TriplePattern, bindings: Bindings): GroundPattern => {
+  const firstOption = ground(pattern.subject, bindings);
+  const secondOption = ground(pattern.predicate, bindings);
+  const thirdOption = ground(pattern.object, bindings);
   return {
     pattern,
     quad: {
-      subject: Option.getOrUndefined(s),
-      predicate: Option.getOrUndefined(p),
-      object: Option.getOrUndefined(o),
+      subject: Option.getOrUndefined(firstOption),
+      predicate: Option.getOrUndefined(secondOption),
+      object: Option.getOrUndefined(thirdOption),
     },
-    unifyS: Option.isNone(s),
-    unifyP: Option.isNone(p),
-    unifyO: Option.isNone(o),
+    unifyS: Option.isNone(firstOption),
+    unifyP: Option.isNone(secondOption),
+    unifyO: Option.isNone(thirdOption),
   };
 };
 
 /** Extends `b` with a matching quad's terms, or fails where a variable repeats with another value. */
 const bindQuad = (
-  g: GroundPattern,
-  b: Bindings,
-  q: Term.Quad,
+  group: GroundPattern,
+  bindings: Bindings,
+  quad: Term.Quad,
 ): Result.Result<Bindings, undefined> => {
-  const map = StringMap.copy(b.map);
+  const map = StringMap.copy(bindings.map);
   if (
-    (!g.unifyS || unify(g.pattern.subject, q.subject, map)) &&
-    (!g.unifyP || unify(g.pattern.predicate, q.predicate, map)) &&
-    (!g.unifyO || unify(g.pattern.object, q.object, map))
+    (!group.unifyS || unify(group.pattern.subject, quad.subject, map)) &&
+    (!group.unifyP || unify(group.pattern.predicate, quad.predicate, map)) &&
+    (!group.unifyO || unify(group.pattern.object, quad.object, map))
   ) {
     return Result.succeed(new B.Bindings(map));
   }
   return Result.fail(undefined);
 };
 
-const matchTriple = (pattern: Ast.TriplePattern, env: Env, b: Bindings): S => {
-  const g = groundPattern(pattern, b);
-  return matchQuads(env, g.quad).pipe(Stream.filterMap((q) => bindQuad(g, b, q)));
+const matchTriple = (pattern: Ast.TriplePattern, env: Env, bindings: Bindings): S => {
+  const groundPatternResult = groundPattern(pattern, bindings);
+  return matchQuads(env, groundPatternResult.quad).pipe(
+    Stream.filterMap((quad) => bindQuad(groundPatternResult, bindings, quad)),
+  );
 };
 
 /** The one graph a pattern reads, when it needs no deduplication across graphs. */
@@ -188,29 +197,31 @@ const singleGraph = (env: Env): Option.Option<Term.Graph> => {
   const def = env.dataset.defaultGraph;
   if (def === 'default') return Option.some(Term.defaultGraph);
   if (def === 'union' || def.length !== 1) return Option.none();
-  return Arr.head(def);
+  return Array.head(def);
 };
 
 const joinSnapshot = (
   match: (pattern: Store.QuadPattern) => Iterable<Term.Quad>,
   graph: Term.Graph,
   patterns: ReadonlyArray<Ast.TriplePattern>,
-  i: number,
-  b: Bindings,
+  index: number,
+  bindings: Bindings,
 ): Iterable<Bindings> => {
-  const pattern = patterns[i];
-  if (pattern === undefined) return [b];
-  const g = groundPattern(pattern, b);
+  const pattern = patterns[index];
+  if (pattern === undefined) return [bindings];
+  const groundPatternResult = groundPattern(pattern, bindings);
   return Iterable.flatMap(
-    Iterable.filterMap(match({ ...g.quad, graph }), (q) => bindQuad(g, b, q)),
-    (next) => joinSnapshot(match, graph, patterns, i + 1, next),
+    Iterable.filterMap(match({ ...groundPatternResult.quad, graph }), (quad) =>
+      bindQuad(groundPatternResult, bindings, quad),
+    ),
+    (next) => joinSnapshot(match, graph, patterns, index + 1, next),
   );
 };
 
 const evalBgp = (patterns: ReadonlyArray<Ast.TriplePattern>, env: Env, initial: Bindings): S => {
   const snapshot = env.store.snapshotMatcher;
   const graph = singleGraph(env);
-  if (snapshot !== undefined && Option.isSome(graph) && Arr.isReadonlyArrayNonEmpty(patterns)) {
+  if (snapshot !== undefined && Option.isSome(graph) && Array.isReadonlyArrayNonEmpty(patterns)) {
     // One snapshot for the whole pattern, enumerated without a stream per solution.
     return Stream.unwrap(
       Effect.map(snapshot, (match) =>
@@ -222,7 +233,7 @@ const evalBgp = (patterns: ReadonlyArray<Ast.TriplePattern>, env: Env, initial: 
   }
   const start: S = Stream.succeed(initial);
   return patterns.reduce(
-    (stream, p) => Stream.flatMap(stream, (b) => matchTriple(p, env, b)),
+    (stream, pattern) => Stream.flatMap(stream, (bindings) => matchTriple(pattern, env, bindings)),
     start,
   );
 };
@@ -236,9 +247,9 @@ type E<A> = Effect.Effect<A, Store.StoreError>;
 /** `Effect.forEach` in order, concatenating each element's results. */
 const forEachFlat = <A, B>(
   items: Iterable<A>,
-  f: (a: A) => E<ReadonlyArray<B>>,
+  transform: (a: A) => E<ReadonlyArray<B>>,
 ): E<ReadonlyArray<B>> =>
-  Effect.map(Effect.forEach(items, f, { concurrency: 1 }), (lists) => lists.flat());
+  Effect.map(Effect.forEach(items, transform, { concurrency: 1 }), (lists) => lists.flat());
 
 const collect = (
   env: Env,
@@ -246,14 +257,14 @@ const collect = (
 ): E<ReadonlyArray<Term.Quad>> => Stream.runCollect(matchQuads(env, pattern));
 
 const iriValueSet = (list: ReadonlyArray<Term.NamedNode>) =>
-  StringMap.setOf(list.map((i) => i.value));
+  StringMap.setOf(list.map((namedNode) => namedNode.value));
 
 const distinctTerms = (terms: ReadonlyArray<Term.GroundTerm>): Array<Term.GroundTerm> => {
   const seen = StringMap.empty<Term.GroundTerm>();
-  terms.forEach((t) => {
-    if (!seen.has(t.key)) seen.set(t.key, t);
+  terms.forEach((term) => {
+    if (!seen.has(term.key)) seen.set(term.key, term);
   });
-  return Array.from(seen.values());
+  return globalThis.Array.from(seen.values());
 };
 
 /** Nodes reachable from `start` by `path` (forward) or reaching `start` (backward); a bag. */
@@ -272,7 +283,7 @@ const pathFrom = (
             ? { subject: start, predicate: link.iri }
             : { predicate: link.iri, object: start },
         ),
-        (qs) => qs.map((q) => (forward ? q.object : q.subject)),
+        (qs) => qs.map((quad) => (forward ? quad.object : quad.subject)),
       ),
     ),
     Match.tag('PathInverse', (inv) => pathFrom(env, inv.path, start, !forward)),
@@ -281,11 +292,12 @@ const pathFrom = (
       return Effect.reduce(
         steps,
         (): ReadonlyArray<Term.GroundTerm> => [start],
-        (frontier, step) => forEachFlat(frontier, (n) => pathFrom(env, step, n, forward)),
+        (frontier, step) =>
+          forEachFlat(frontier, (groundTerm) => pathFrom(env, step, groundTerm, forward)),
       );
     }),
     Match.tag('PathAlternative', (alt) =>
-      forEachFlat(alt.paths, (p) => pathFrom(env, p, start, forward)),
+      forEachFlat(alt.paths, (part) => pathFrom(env, part, start, forward)),
     ),
     Match.tag('PathZeroOrOne', (opt) =>
       Effect.map(pathFrom(env, opt.path, start, forward), (ns) => distinctTerms([start, ...ns])),
@@ -295,23 +307,23 @@ const pathFrom = (
     ),
     Match.tag('PathNegated', (neg) => {
       const parts: Array<E<ReadonlyArray<Term.GroundTerm>>> = [];
-      if (Arr.isReadonlyArrayNonEmpty(neg.iris) || Arr.isReadonlyArrayEmpty(neg.inverse)) {
+      if (Array.isReadonlyArrayNonEmpty(neg.iris) || Array.isReadonlyArrayEmpty(neg.inverse)) {
         const ex = iriValueSet(neg.iris);
         parts.push(
           Effect.map(collect(env, forward ? { subject: start } : { object: start }), (qs) =>
             qs
-              .filter((q) => !ex.has(q.predicate.value))
-              .map((q) => (forward ? q.object : q.subject)),
+              .filter((quad) => !ex.has(quad.predicate.value))
+              .map((quad) => (forward ? quad.object : quad.subject)),
           ),
         );
       }
-      if (Arr.isReadonlyArrayNonEmpty(neg.inverse)) {
+      if (Array.isReadonlyArrayNonEmpty(neg.inverse)) {
         const ex = iriValueSet(neg.inverse);
         parts.push(
           Effect.map(collect(env, forward ? { object: start } : { subject: start }), (qs) =>
             qs
-              .filter((q) => !ex.has(q.predicate.value))
-              .map((q) => (forward ? q.subject : q.object)),
+              .filter((quad) => !ex.has(quad.predicate.value))
+              .map((quad) => (forward ? quad.subject : quad.object)),
           ),
         );
       }
@@ -334,33 +346,35 @@ const closure = (
     const expanded = StringMap.emptySet();
     /** Expands the frontier's unexpanded nodes, then the nodes they newly reach. */
     const expand = (frontier: ReadonlyArray<Term.GroundTerm>): E<void> => {
-      if (Arr.isReadonlyArrayEmpty(frontier)) return Effect.void;
+      if (Array.isReadonlyArrayEmpty(frontier)) return Effect.void;
       const next: Array<Term.GroundTerm> = [];
-      const unexpanded = frontier.filter((n) => {
-        if (expanded.has(n.key)) return false;
-        expanded.set(n.key, true);
+      const unexpanded = frontier.filter((groundTerm) => {
+        if (expanded.has(groundTerm.key)) return false;
+        expanded.set(groundTerm.key, true);
         return true;
       });
       return Effect.forEach(
         unexpanded,
-        (n) =>
-          Effect.map(pathFrom(env, path, n, forward), (reached) =>
-            reached.forEach((m) => {
-              if (!visited.has(m.key)) {
-                visited.set(m.key, m);
-                next.push(m);
+        (groundTerm) =>
+          Effect.map(pathFrom(env, path, groundTerm, forward), (reached) =>
+            reached.forEach((match) => {
+              if (!visited.has(match.key)) {
+                visited.set(match.key, match);
+                next.push(match);
               }
             }),
           ),
         { concurrency: 1, discard: true },
       ).pipe(Effect.flatMap(() => expand(next)));
     };
-    return Effect.map(expand([start]), () => Array.from(visited.values()));
+    return Effect.map(expand([start]), () => globalThis.Array.from(visited.values()));
   });
 
 /** All nodes (subjects and objects) of the active graph. */
 const allNodes = (env: Env): E<ReadonlyArray<Term.GroundTerm>> =>
-  Effect.map(collect(env, {}), (qs) => distinctTerms(qs.flatMap((q) => [q.subject, q.object])));
+  Effect.map(collect(env, {}), (qs) =>
+    distinctTerms(qs.flatMap((quad) => [quad.subject, quad.object])),
+  );
 
 const pathAll = (
   env: Env,
@@ -369,52 +383,62 @@ const pathAll = (
   return Match.value(path).pipe(
     Match.tag('PathLink', (link): E<ReadonlyArray<readonly [Term.GroundTerm, Term.GroundTerm]>> =>
       Effect.map(collect(env, { predicate: link.iri }), (qs) =>
-        qs.map((q) => [q.subject, q.object] as const),
+        qs.map((quad) => [quad.subject, quad.object] as const),
       ),
     ),
     Match.tag('PathInverse', (inv) =>
-      Effect.map(pathAll(env, inv.path), (ps) => ps.map(([a, b]) => [b, a] as const)),
+      Effect.map(pathAll(env, inv.path), (ps) =>
+        ps.map(
+          ([firstGroundTerm, secondGroundTerm]) => [secondGroundTerm, firstGroundTerm] as const,
+        ),
+      ),
     ),
     Match.tag('PathSequence', (seq) => {
       const [first, ...rest] = seq.paths;
       // A parsed sequence has at least two steps.
       if (first === undefined) return Effect.succeed([]);
       return Effect.flatMap(pathAll(env, first), (pairs) =>
-        forEachFlat(pairs, ([x, m]) =>
+        forEachFlat(pairs, ([firstGroundTerm, secondGroundTerm]) =>
           Effect.map(
-            Arr.isReadonlyArrayEmpty(rest)
-              ? Effect.succeed([m])
-              : pathFrom(env, { _tag: 'PathSequence', paths: rest }, m, true),
-            (ys) => ys.map((y) => [x, y] as const),
+            Array.isReadonlyArrayEmpty(rest)
+              ? Effect.succeed([secondGroundTerm])
+              : pathFrom(env, { _tag: 'PathSequence', paths: rest }, secondGroundTerm, true),
+            (ys) => ys.map((groundTerm) => [firstGroundTerm, groundTerm] as const),
           ),
         ),
       );
     }),
-    Match.tag('PathAlternative', (alt) => forEachFlat(alt.paths, (p) => pathAll(env, p))),
+    Match.tag('PathAlternative', (alt) => forEachFlat(alt.paths, (part) => pathAll(env, part))),
     Match.tag('PathNegated', (neg) => {
       const out: Array<E<ReadonlyArray<readonly [Term.GroundTerm, Term.GroundTerm]>>> = [];
-      if (Arr.isReadonlyArrayNonEmpty(neg.iris) || Arr.isReadonlyArrayEmpty(neg.inverse)) {
+      if (Array.isReadonlyArrayNonEmpty(neg.iris) || Array.isReadonlyArrayEmpty(neg.inverse)) {
         const ex = iriValueSet(neg.iris);
         out.push(
           Effect.map(collect(env, {}), (qs) =>
-            qs.filter((q) => !ex.has(q.predicate.value)).map((q) => [q.subject, q.object] as const),
+            qs
+              .filter((quad) => !ex.has(quad.predicate.value))
+              .map((quad) => [quad.subject, quad.object] as const),
           ),
         );
       }
-      if (Arr.isReadonlyArrayNonEmpty(neg.inverse)) {
+      if (Array.isReadonlyArrayNonEmpty(neg.inverse)) {
         const ex = iriValueSet(neg.inverse);
         out.push(
           Effect.map(collect(env, {}), (qs) =>
-            qs.filter((q) => !ex.has(q.predicate.value)).map((q) => [q.object, q.subject] as const),
+            qs
+              .filter((quad) => !ex.has(quad.predicate.value))
+              .map((quad) => [quad.object, quad.subject] as const),
           ),
         );
       }
       return Effect.map(Effect.all(out, { concurrency: 1 }), (lists) => lists.flat());
     }),
-    Match.orElse((p) =>
+    Match.orElse((part) =>
       Effect.flatMap(allNodes(env), (nodes) =>
-        forEachFlat(nodes, (n) =>
-          Effect.map(pathFrom(env, p, n, true), (ys) => ys.map((y) => [n, y] as const)),
+        forEachFlat(nodes, (groundTerm) =>
+          Effect.map(pathFrom(env, part, groundTerm, true), (ys) =>
+            ys.map((other) => [groundTerm, other] as const),
+          ),
         ),
       ),
     ),
@@ -424,9 +448,9 @@ const pathAll = (
 /** Whether a path can match with zero length. */
 const nullable: (path: Ast.Path) => boolean = Match.type<Ast.Path>().pipe(
   Match.tag('PathZeroOrMore', 'PathZeroOrOne', () => true),
-  Match.tag('PathInverse', (p) => nullable(p.path)),
-  Match.tag('PathSequence', (p) => p.paths.every(nullable)),
-  Match.tag('PathAlternative', (p) => p.paths.some(nullable)),
+  Match.tag('PathInverse', (pathInverse) => nullable(pathInverse.path)),
+  Match.tag('PathSequence', (pathSequence) => pathSequence.paths.every(nullable)),
+  Match.tag('PathAlternative', (pathAlternative) => pathAlternative.paths.some(nullable)),
   Match.orElse(() => false),
 );
 
@@ -439,22 +463,22 @@ const isGraphNode = (env: Env, term: Term.GroundTerm): E<boolean> =>
       ],
       { concurrency: 1 },
     ),
-    ([a, b]) => Option.isSome(a) || Option.isSome(b),
+    ([firstOption, secondOption]) => Option.isSome(firstOption) || Option.isSome(secondOption),
   );
 
 const evalPath = (op: Algebra.Path, env: Env, initial: Bindings): S =>
   Stream.fromIterableEffect(
     Effect.gen(function* () {
-      const s = ground(op.subject, initial);
-      const o = ground(op.object, initial);
+      const firstOption = ground(op.subject, initial);
+      const secondOption = ground(op.object, initial);
       const out: Array<Bindings> = [];
       // A variable endpoint ranges over the nodes of the graph only (the
       // zero-length case must not produce terms that are not in the graph),
       // so an endpoint bound by an outer solution must be a graph node.
       if (nullable(op.path)) {
         const endpoints = [
-          [op.subject, s],
-          [op.object, o],
+          [op.subject, firstOption],
+          [op.object, secondOption],
         ] as const;
         const outsideGraph = yield* Effect.findFirst(endpoints, ([term, value]) =>
           Option.isSome(value) && !Term.isNamedNode(term) && !Term.isLiteral(term)
@@ -463,22 +487,26 @@ const evalPath = (op: Algebra.Path, env: Env, initial: Bindings): S =>
         );
         if (Option.isSome(outsideGraph)) return out;
       }
-      const emit = (x: Term.GroundTerm, y: Term.GroundTerm) => {
+      const emit = (left: Term.GroundTerm, right: Term.GroundTerm) => {
         const map = StringMap.copy(initial.map);
-        if (unify(op.subject, x, map) && unify(op.object, y, map)) out.push(new B.Bindings(map));
+        if (unify(op.subject, left, map) && unify(op.object, right, map))
+          out.push(new B.Bindings(map));
       };
-      if (Option.isSome(s)) {
-        const from = s.value;
+      if (Option.isSome(firstOption)) {
+        const from = firstOption.value;
         const ys = yield* pathFrom(env, op.path, from, true);
-        ys.forEach((y) => emit(from, y));
-      } else if (Option.isSome(o)) {
-        const to = o.value;
+        ys.forEach((groundTerm) => emit(from, groundTerm));
+      } else if (Option.isSome(secondOption)) {
+        const to = secondOption.value;
         const xs = yield* pathFrom(env, op.path, to, false);
-        xs.forEach((x) => emit(x, to));
+        xs.forEach((groundTerm) => emit(groundTerm, to));
       } else {
         const pairs = yield* pathAll(env, op.path);
-        pairs.forEach(([x, y]) => emit(x, y));
+        pairs.forEach(([firstGroundTerm, secondGroundTerm]) =>
+          emit(firstGroundTerm, secondGroundTerm),
+        );
       }
+
       return out;
     }),
   );
@@ -488,12 +516,14 @@ const evalPath = (op: Algebra.Path, env: Env, initial: Bindings): S =>
 // -----------------------------------------------------------------------------
 
 const collectExists: (e: Algebra.Expression, out: Array<Algebra.ExistsExpression>) => void =
-  Match.fn((e: Algebra.Expression, _out: Array<Algebra.ExistsExpression>) => e).pipe(
-    Match.tag('Exists', (x, _e, out) => {
-      out.push(x);
+  Match.fn(
+    (expression: Algebra.Expression, _out: Array<Algebra.ExistsExpression>) => expression,
+  ).pipe(
+    Match.tag('Exists', (existsExpression, _e, out) => {
+      out.push(existsExpression);
     }),
     Match.tag('Operation', 'FunctionCall', (call, _e, out) =>
-      call.args.forEach((a) => collectExists(a, out)),
+      call.args.forEach((arg) => collectExists(arg, out)),
     ),
     Match.orElse(() => undefined),
   );
@@ -508,19 +538,29 @@ const prepare = (
 ): ((b: Bindings) => Effect.Effect<Expression.Context, Err>) => {
   const nodes: Array<Algebra.ExistsExpression> = [];
   collectExists(expression, nodes);
-  if (Arr.isReadonlyArrayEmpty(nodes)) return () => Effect.succeed(env.expr);
-  return (b) =>
+  if (Array.isReadonlyArrayEmpty(nodes)) return () => Effect.succeed(env.expr);
+  return (bindings) =>
     Effect.map(
       Effect.forEach(
         nodes,
-        (n) => Effect.map(Stream.runHead(evaluate(n.input, { ...env, context: b })), Option.isSome),
+        (node) =>
+          Effect.map(
+            Stream.runHead(evaluate(node.input, { ...env, context: bindings })),
+            Option.isSome,
+          ),
         { concurrency: 1 },
       ),
       (results) => {
         // By identity: each `EXISTS` node of the expression and its result.
         const table = new WeakMap<Algebra.ExistsExpression, boolean>();
-        Arr.zip(nodes, results).forEach(([n, r]) => table.set(n, r));
-        return { ...env.expr, exists: (e: Algebra.ExistsExpression) => table.get(e) ?? false };
+        Array.zip(nodes, results).forEach(([existsExpression, flag]) =>
+          table.set(existsExpression, flag),
+        );
+        return {
+          ...env.expr,
+          exists: (existsExpression: Algebra.ExistsExpression) =>
+            table.get(existsExpression) ?? false,
+        };
       },
     );
 };
@@ -528,17 +568,17 @@ const prepare = (
 const filterStream = (stream: S, expression: Algebra.Expression, env: Env): S => {
   const ctxFor = prepare(expression, env);
   if (!Algebra_containsExists(expression)) {
-    return Stream.filter(stream, (b) => Expression.test(expression, b, env.expr));
+    return Stream.filter(stream, (bindings) => Expression.test(expression, bindings, env.expr));
   }
-  return Stream.filterEffect(stream, (b) =>
-    Effect.map(ctxFor(b), (ctx) => Expression.test(expression, b, ctx)),
+  return Stream.filterEffect(stream, (bindings) =>
+    Effect.map(ctxFor(bindings), (ctx) => Expression.test(expression, bindings, ctx)),
   );
 };
 
-const Algebra_containsExists = (e: Algebra.Expression): boolean => {
+const Algebra_containsExists = (expression: Algebra.Expression): boolean => {
   const out: Array<Algebra.ExistsExpression> = [];
-  collectExists(e, out);
-  return Arr.isReadonlyArrayNonEmpty(out);
+  collectExists(expression, out);
+  return Array.isReadonlyArrayNonEmpty(out);
 };
 
 // -----------------------------------------------------------------------------
@@ -562,19 +602,21 @@ const evalWith = (op: Algebra.Operation, env: Env, initial: Bindings): S => {
   if (Predicate.isTagged(op, 'Bgp')) return evalBgp(op.patterns, env, initial);
   if (Predicate.isTagged(op, 'Path')) return evalPath(op, env, initial);
   if (Predicate.isTagged(op, 'Join')) {
-    return Stream.flatMap(evalWith(op.left, env, initial), (b) => evalWith(op.right, env, b));
+    return Stream.flatMap(evalWith(op.left, env, initial), (bindings) =>
+      evalWith(op.right, env, bindings),
+    );
   }
   if (Predicate.isTagged(op, 'Service')) return evalBoundService(op, env, initial);
   return Stream.die(new Cause.IllegalArgumentError('not bindable'));
 };
 
 const isUnit = (op: Algebra.Operation): boolean =>
-  Predicate.isTagged(op, 'Bgp') && Arr.isReadonlyArrayEmpty(op.patterns);
+  Predicate.isTagged(op, 'Bgp') && Array.isReadonlyArrayEmpty(op.patterns);
 
 /** An index of solutions by the values of the variables bound in all of them. */
 /** The index key of a solution: its terms for `vars`, all of which it binds. */
-const indexKey = (sig: string, vars: ReadonlyArray<string>, b: Bindings): string =>
-  `${sig}#${vars.map((v) => b.map.get(v)?.key ?? '').join('\u0001')}`;
+const indexKey = (sig: string, vars: ReadonlyArray<string>, bindings: Bindings): string =>
+  `${sig}#${vars.map((value) => bindings.map.get(value)?.key ?? '').join('\u0001')}`;
 
 class SolutionIndex {
   readonly keyVars: ReadonlyArray<string>;
@@ -586,23 +628,25 @@ class SolutionIndex {
     this.keyVars =
       first === undefined
         ? []
-        : Array.from(first.map.keys()).filter((v) => solutions.every((s) => s.map.has(v)));
+        : globalThis.Array.from(first.map.keys()).filter((value) =>
+            solutions.every((solution) => solution.map.has(value)),
+          );
   }
-  candidates(b: Bindings): ReadonlyArray<Bindings> {
-    const vars = this.keyVars.filter((v) => b.map.has(v));
-    if (Arr.isReadonlyArrayEmpty(vars)) return this.all;
+  candidates(bindings: Bindings): ReadonlyArray<Bindings> {
+    const vars = this.keyVars.filter((keyVar) => bindings.map.has(keyVar));
+    if (Array.isReadonlyArrayEmpty(vars)) return this.all;
     const sig = vars.join('|');
     const built = `${sig}#__built`;
     if (!this.buckets.has(built)) {
       this.buckets.set(built, []);
-      this.all.forEach((s) => {
-        const k = indexKey(sig, vars, s);
-        const list = this.buckets.get(k);
-        if (list === undefined) this.buckets.set(k, [s]);
-        else list.push(s);
+      this.all.forEach((state) => {
+        const indexKeyText = indexKey(sig, vars, state);
+        const list = this.buckets.get(indexKeyText);
+        if (list === undefined) this.buckets.set(indexKeyText, [state]);
+        else list.push(state);
       });
     }
-    return this.buckets.get(indexKey(sig, vars, b)) ?? [];
+    return this.buckets.get(indexKey(sig, vars, bindings)) ?? [];
   }
 }
 
@@ -615,7 +659,7 @@ const evalJoin = (op: Algebra.Join, env: Env): S => {
       : joinWith(Stream.succeed(env.context), op.right, env);
   }
   if (bindable(op.right)) {
-    return Stream.flatMap(evaluate(op.left, env), (b) => evalWith(op.right, env, b));
+    return Stream.flatMap(evaluate(op.left, env), (bindings) => evalWith(op.right, env, bindings));
   }
   return joinWith(evaluate(op.left, env), op.right, env);
 };
@@ -624,11 +668,11 @@ const joinWith = (left: S, right: Algebra.Operation, env: Env): S =>
   Stream.unwrap(
     Effect.map(materialize(right, env), (rs) => {
       const index = new SolutionIndex(rs);
-      return Stream.flatMap(left, (a) =>
+      return Stream.flatMap(left, (bindings) =>
         Stream.fromIterable(
-          index.candidates(a).flatMap((r) => {
-            const m = B.merge(a, r);
-            return m === undefined ? [] : [m];
+          index.candidates(bindings).flatMap((candidate) => {
+            const mergeResult = B.merge(bindings, candidate);
+            return mergeResult === undefined ? [] : [mergeResult];
           }),
         ),
       );
@@ -643,7 +687,8 @@ const keepWhere = (
   env: Env,
 ): ((b: Bindings) => Effect.Effect<boolean, Err>) => {
   const ctxFor = prepare(expression, env);
-  return (b) => Effect.map(ctxFor(b), (ctx) => Expression.test(expression, b, ctx));
+  return (bindings) =>
+    Effect.map(ctxFor(bindings), (ctx) => Expression.test(expression, bindings, ctx));
 };
 
 const evalLeftJoin = (op: Algebra.LeftJoin, env: Env): S => {
@@ -653,26 +698,28 @@ const evalLeftJoin = (op: Algebra.LeftJoin, env: Env): S => {
     expression === undefined
       ? (): Effect.Effect<boolean, Err> => keepAll
       : keepWhere(expression, env);
-  const extend = (a: Bindings, matches: ReadonlyArray<Bindings>) =>
+  const extend = (bindings: Bindings, matches: ReadonlyArray<Bindings>) =>
     Effect.map(Effect.filter(matches, keep), (kept) =>
-      Arr.isReadonlyArrayNonEmpty(kept) ? kept : [a],
+      Array.isReadonlyArrayNonEmpty(kept) ? kept : [bindings],
     );
   if (bindable(op.right)) {
-    return Stream.flatMap(left, (a) =>
+    return Stream.flatMap(left, (bindings) =>
       Stream.fromIterableEffect(
-        Effect.flatMap(Stream.runCollect(evalWith(op.right, env, a)), (ms) => extend(a, ms)),
+        Effect.flatMap(Stream.runCollect(evalWith(op.right, env, bindings)), (ms) =>
+          extend(bindings, ms),
+        ),
       ),
     );
   }
   return Stream.unwrap(
     Effect.map(materialize(op.right, env), (rs) => {
       const index = new SolutionIndex(rs);
-      return Stream.flatMap(left, (a) => {
-        const merged = index.candidates(a).flatMap((r) => {
-          const m = B.merge(a, r);
-          return m === undefined ? [] : [m];
+      return Stream.flatMap(left, (bindings) => {
+        const merged = index.candidates(bindings).flatMap((candidate) => {
+          const mergeResult = B.merge(bindings, candidate);
+          return mergeResult === undefined ? [] : [mergeResult];
         });
-        return Stream.fromIterableEffect(extend(a, merged));
+        return Stream.fromIterableEffect(extend(bindings, merged));
       });
     }),
   );
@@ -686,7 +733,13 @@ const evalMinus = (op: Algebra.Minus, env: Env): S =>
       const index = new SolutionIndex(rs);
       return Stream.filter(
         isUnit(op.left) ? Stream.succeed(env.context) : evaluate(op.left, env),
-        (a) => !index.candidates(a).some((r) => B.sharesVariable(a, r) && B.compatible(a, r)),
+        (bindings) =>
+          !index
+            .candidates(bindings)
+            .some(
+              (candidate) =>
+                B.sharesVariable(bindings, candidate) && B.compatible(bindings, candidate),
+            ),
       );
     }),
   );
@@ -705,7 +758,7 @@ const evalGraph = (op: Algebra.Graph, env: Env): S => {
   if (Term.isNamedNode(name)) {
     return Stream.unwrap(
       Effect.map(namedGraphs(env), (graphs) =>
-        graphs.some((g) => g.key === name.key)
+        graphs.some((graph) => graph.key === name.key)
           ? evaluate(op.input, { ...env, graph: { _tag: 'NamedGraph', graph: name } })
           : Stream.empty,
       ),
@@ -715,11 +768,16 @@ const evalGraph = (op: Algebra.Graph, env: Env): S => {
   return Stream.unwrap(
     Effect.map(namedGraphs(env), (graphs) =>
       concatAll(
-        graphs.map((g) =>
-          evaluate(op.input, { ...env, graph: { _tag: 'NamedGraph', graph: g } }).pipe(
-            Stream.filterMap((b) => {
-              const m = B.merge(b, new B.Bindings(StringMap.fromEntries([[variable, g]])));
-              return m === undefined ? Result.fail(undefined) : Result.succeed(m);
+        graphs.map((graph) =>
+          evaluate(op.input, { ...env, graph: { _tag: 'NamedGraph', graph } }).pipe(
+            Stream.filterMap((bindings) => {
+              const mergeResult = B.merge(
+                bindings,
+                new B.Bindings(StringMap.fromEntries([[variable, graph]])),
+              );
+              return mergeResult === undefined
+                ? Result.fail(undefined)
+                : Result.succeed(mergeResult);
             }),
           ),
         ),
@@ -732,7 +790,8 @@ const evalGraph = (op: Algebra.Graph, env: Env): S => {
 // Grouping and aggregation
 // -----------------------------------------------------------------------------
 
-const integerLiteral = (n: number): Term.Literal => new Term.Literal(String(n), V.dt.integer);
+const integerLiteral = (count: number): Term.Literal =>
+  new Term.Literal(String(count), V.dt.integer);
 
 /** An aggregate over a group's members; `None` leaves it unbound. */
 const aggregateValue = (
@@ -742,24 +801,26 @@ const aggregateValue = (
 ): Option.Option<Term.GroundTerm> => {
   if (agg.expression === '*') {
     if (agg.name !== 'COUNT') return Option.none();
-    const n = agg.distinct ? StringMap.setOf(members.map((m) => m.key)).size : members.length;
-    return Option.some(integerLiteral(n));
+    const size = agg.distinct
+      ? StringMap.setOf(members.map((member) => member.key)).size
+      : members.length;
+    return Option.some(integerLiteral(size));
   }
   const expr = agg.expression;
-  const evaluated = members.map((m) =>
-    Option.fromUndefinedOr(Expression.evaluateOrUndefined(expr, m, env.expr)),
+  const evaluated = members.map((member) =>
+    Option.fromUndefinedOr(Expression.evaluateOrUndefined(expr, member, env.expr)),
   );
   // With DISTINCT, the first of each value (an error, `None`, counting as one value).
   const seen = StringMap.emptySet();
   const values = agg.distinct
-    ? evaluated.filter((v) => {
-        const k = Option.isNone(v) ? '' : v.value.key;
-        if (seen.has(k)) return false;
-        seen.set(k, true);
+    ? evaluated.filter((option) => {
+        const key = Option.isNone(option) ? '' : option.value.key;
+        if (seen.has(key)) return false;
+        seen.set(key, true);
         return true;
       })
     : evaluated;
-  const defined = Arr.getSomes(values);
+  const defined = Array.getSomes(values);
   // An expression error in the aggregate leaves it unbound.
   return Option.flatten(
     Result.getSuccess(V.catchEvalFailure(() => aggregateOf(agg, values.length, defined))),
@@ -767,7 +828,7 @@ const aggregateValue = (
 };
 
 const sum = (values: ReadonlyArray<Term.GroundTerm>): Term.GroundTerm =>
-  values.reduce<Term.GroundTerm>((acc, v) => V.arithmetic('+', acc, v), integerLiteral(0));
+  values.reduce<Term.GroundTerm>((acc, value) => V.arithmetic('+', acc, value), integerLiteral(0));
 
 /**
  * An aggregate of the values that evaluated (`defined`, of `count`
@@ -784,24 +845,28 @@ const aggregateOf = (
     Match.when('SUM', () => (complete ? Option.some(sum(defined)) : Option.none())),
     Match.when('AVG', (): Option.Option<Term.GroundTerm> => {
       if (!complete) return Option.none();
-      if (Arr.isReadonlyArrayEmpty(defined)) return Option.some(integerLiteral(0));
+      if (Array.isReadonlyArrayEmpty(defined)) return Option.some(integerLiteral(0));
       return Option.some(V.arithmetic('/', sum(defined), integerLiteral(defined.length)));
     }),
     Match.when(Match.is('MIN', 'MAX'), (name) =>
-      Option.map(Arr.head(defined), (first) =>
-        defined.slice(1).reduce((best, v) => {
-          const c = V.compareTerms(v, best);
-          return (name === 'MIN' ? c < 0 : c > 0) ? v : best;
+      Option.map(Array.head(defined), (first) =>
+        defined.slice(1).reduce((best, groundTerm) => {
+          const compareTermsValue = V.compareTerms(groundTerm, best);
+          return (name === 'MIN' ? compareTermsValue < 0 : compareTermsValue > 0)
+            ? groundTerm
+            : best;
         }, first),
       ),
     ),
-    Match.when('SAMPLE', () => Arr.head(defined)),
+    Match.when('SAMPLE', () => Array.head(defined)),
     Match.when('GROUP_CONCAT', (): Option.Option<Term.GroundTerm> => {
       if (!complete) return Option.none();
-      const lits = defined.map((v) => (Term.isLiteral(v) ? v : V.fail('Not a literal')));
+      const lits = defined.map((groundTerm) =>
+        Term.isLiteral(groundTerm) ? groundTerm : V.fail('Not a literal'),
+      );
       const sep = agg.separator ?? ' ';
       // GROUP_CONCAT always produces an xsd:string.
-      return Option.some(V.simple(lits.map((l) => l.value).join(sep)));
+      return Option.some(V.simple(lits.map((lit) => lit.value).join(sep)));
     }),
     Match.exhaustive,
   );
@@ -816,32 +881,32 @@ interface Group {
 /** Evaluates an expression per solution; `None` on errors. */
 const evaluateOption = (
   expression: Algebra.Expression,
-  b: Bindings,
+  bindings: Bindings,
   ctx: Expression.Context,
 ): Option.Option<Term.GroundTerm> =>
-  Option.fromUndefinedOr(Expression.evaluateOrUndefined(expression, b, ctx));
+  Option.fromUndefinedOr(Expression.evaluateOrUndefined(expression, bindings, ctx));
 
 const evalGroup = (op: Algebra.Group, env: Env): S =>
   Stream.fromIterableEffect(
     Effect.map(materialize(op.input, env), (solutions) => {
       const groups = StringMap.empty<Group>();
-      solutions.forEach((s) => {
-        const keys = op.keys.map((k) => evaluateOption(k.expression, s, env.expr));
-        const id = keys.map((k) => (Option.isNone(k) ? '' : k.value.key)).join('\u0001');
-        const g = groups.get(id);
-        if (g === undefined) groups.set(id, { keys, members: [s] });
-        else g.members.push(s);
+      solutions.forEach((solution) => {
+        const keys = op.keys.map((key) => evaluateOption(key.expression, solution, env.expr));
+        const id = keys.map((key) => (Option.isNone(key) ? '' : key.value.key)).join('\u0001');
+        const group = groups.get(id);
+        if (group === undefined) groups.set(id, { keys, members: [solution] });
+        else group.members.push(solution);
       });
-      if (groups.size === 0 && Arr.isReadonlyArrayEmpty(op.keys))
+      if (groups.size === 0 && Array.isReadonlyArrayEmpty(op.keys))
         groups.set('', { keys: [], members: [] });
-      return Array.from(groups.values(), (g) => {
+      return globalThis.Array.from(groups.values(), (group) => {
         const map = StringMap.empty<Term.GroundTerm>();
-        Arr.zip(op.keys, g.keys).forEach(([k, v]) => {
-          if (Option.isSome(v)) map.set(k.variable.value, v.value);
+        Array.zip(op.keys, group.keys).forEach(([key, value]) => {
+          if (Option.isSome(value)) map.set(key.variable.value, value.value);
         });
-        op.aggregates.forEach((a) => {
-          const v = aggregateValue(a.aggregate, g.members, env);
-          if (Option.isSome(v)) map.set(a.variable.value, v.value);
+        op.aggregates.forEach((aggregate) => {
+          const option = aggregateValue(aggregate.aggregate, group.members, env);
+          if (Option.isSome(option)) map.set(aggregate.variable.value, option.value);
         });
         return new B.Bindings(map);
       });
@@ -857,13 +922,16 @@ interface Keyed {
 const unbound = Option.none<Term.GroundTerm>();
 
 const orderOf = (op: Algebra.OrderBy): Order.Order<Keyed> =>
-  Order.make<Keyed>((a, b) => {
+  Order.make<Keyed>((left, right) => {
     // The first condition the solutions differ on decides.
     let order: -1 | 0 | 1 = 0;
-    op.conditions.some((condition, i) => {
-      const c = V.orderCompare(a.keys[i] ?? unbound, b.keys[i] ?? unbound);
-      if (c === 0) return false;
-      order = c < 0 === condition.descending ? 1 : -1;
+    op.conditions.some((condition, index) => {
+      const orderCompareValue = V.orderCompare(
+        left.keys[index] ?? unbound,
+        right.keys[index] ?? unbound,
+      );
+      if (orderCompareValue === 0) return false;
+      order = orderCompareValue < 0 === condition.descending ? 1 : -1;
       return true;
     });
     return order;
@@ -874,22 +942,26 @@ const orderOf = (op: Algebra.OrderBy): Order.Order<Keyed> =>
  * rest: a sorted buffer of at most `k`, each element inserted after its
  * equals.
  */
-const topK = (xs: ReadonlyArray<Keyed>, order: Order.Order<Keyed>, k: number): Array<Keyed> => {
+const topK = (
+  xs: ReadonlyArray<Keyed>,
+  order: Order.Order<Keyed>,
+  position: number,
+): Array<Keyed> => {
   const buffer: Array<Keyed> = [];
-  xs.forEach((x) => {
+  xs.forEach((keyed) => {
     const last = buffer[buffer.length - 1];
-    if (buffer.length >= k && (last === undefined || order(x, last) >= 0)) return;
+    if (buffer.length >= position && (last === undefined || order(keyed, last) >= 0)) return;
     // The first position whose element sorts after `x`.
     let lo = 0;
     let hi = buffer.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
       const at = buffer[mid];
-      if (at !== undefined && order(x, at) < 0) hi = mid;
+      if (at !== undefined && order(keyed, at) < 0) hi = mid;
       else lo = mid + 1;
     }
-    buffer.splice(lo, 0, x);
-    if (buffer.length > k) buffer.pop();
+    buffer.splice(lo, 0, keyed);
+    if (buffer.length > position) buffer.pop();
   });
   return buffer;
 };
@@ -898,16 +970,18 @@ const topK = (xs: ReadonlyArray<Keyed>, order: Order.Order<Keyed>, k: number): A
 const evalOrderBy = (op: Algebra.OrderBy, env: Env, limit?: number): S =>
   Stream.fromIterableEffect(
     Effect.map(materialize(op.input, env), (solutions) => {
-      const keyed = solutions.map((s): Keyed => ({
-        s,
-        keys: op.conditions.map((c) => evaluateOption(c.expression, s, env.expr)),
+      const keyed = solutions.map((solution): Keyed => ({
+        s: solution,
+        keys: op.conditions.map((condition) =>
+          evaluateOption(condition.expression, solution, env.expr),
+        ),
       }));
       const order = orderOf(op);
       const sorted =
         limit !== undefined && limit < keyed.length
           ? topK(keyed, order, limit)
-          : Arr.sort(keyed, order);
-      return sorted.map((k) => k.s);
+          : Array.sort(keyed, order);
+      return sorted.map((key) => key.s);
     }),
   );
 
@@ -915,11 +989,11 @@ const evalExtend = (op: Algebra.Extend, env: Env): S => {
   const name = op.variable.value;
   const ctxFor = prepare(op.expression, env);
   const input = isUnit(op.input) ? Stream.succeed(env.context) : evaluate(op.input, env);
-  return Stream.mapEffect(input, (b) =>
-    Effect.map(ctxFor(b), (ctx) => {
-      if (b.map.has(name)) return b;
-      const v = Expression.evaluateOrUndefined(op.expression, b, ctx);
-      return v === undefined ? b : B.set(b, name, v);
+  return Stream.mapEffect(input, (bindings) =>
+    Effect.map(ctxFor(bindings), (ctx) => {
+      if (bindings.map.has(name)) return bindings;
+      const groundTerm = Expression.evaluateOrUndefined(op.expression, bindings, ctx);
+      return groundTerm === undefined ? bindings : B.set(bindings, name, groundTerm);
     }),
   );
 };
@@ -950,9 +1024,9 @@ const evalService = (op: Algebra.Service, env: Env): S => {
  * solution.
  */
 const mergeWith = (initial: Bindings, solutions: S): S =>
-  Stream.flatMap(solutions, (b) => {
-    const m = B.merge(initial, b);
-    return m === undefined ? Stream.empty : Stream.succeed(m);
+  Stream.flatMap(solutions, (bindings) => {
+    const mergeResult = B.merge(initial, bindings);
+    return mergeResult === undefined ? Stream.empty : Stream.succeed(mergeResult);
   });
 
 const evalBoundService = (op: Algebra.Service, env: Env, initial: Bindings): S => {
@@ -984,7 +1058,8 @@ export const evaluate = (op: Algebra.Operation, env: Env): S => {
     const native = capability.evaluate(op, {
       dataset: env.dataset,
       activeGraph: env.graph,
-      evaluate: (o, g) => evaluate(o, g === undefined ? env : { ...env, graph: g }),
+      evaluate: (operation, activeGraph) =>
+        evaluate(operation, activeGraph === undefined ? env : { ...env, graph: activeGraph }),
     });
     if (Option.isSome(native)) return native.value;
   }
@@ -994,10 +1069,10 @@ export const evaluate = (op: Algebra.Operation, env: Env): S => {
 const evalDistinct = (op: Algebra.Distinct | Algebra.Reduced, env: Env): S =>
   Stream.suspend(() => {
     const seen = StringMap.emptySet();
-    return Stream.filter(evaluate(op.input, env), (b) => {
-      const k = b.key;
-      if (seen.has(k)) return false;
-      seen.set(k, true);
+    return Stream.filter(evaluate(op.input, env), (bindings) => {
+      const key = bindings.key;
+      if (seen.has(key)) return false;
+      seen.set(key, true);
       return true;
     });
   });
@@ -1011,11 +1086,13 @@ const sliceInput = (op: Algebra.Slice, env: Env): S => {
   const input = op.input;
   // A store that evaluates operators itself may claim the `ORDER BY`.
   if (op.limit === undefined || env.store.query !== undefined) return evaluate(input, env);
-  const k = op.offset + op.limit;
-  if (Predicate.isTagged(input, 'OrderBy')) return evalOrderBy(input, env, k);
+  const position = op.offset + op.limit;
+  if (Predicate.isTagged(input, 'OrderBy')) return evalOrderBy(input, env, position);
   if (Predicate.isTagged(input, 'Project') && Predicate.isTagged(input.input, 'OrderBy')) {
-    const names = input.variables.map((v) => v.value);
-    return Stream.map(evalOrderBy(input.input, env, k), (b) => B.project(b, names));
+    const names = input.variables.map((variable) => variable.value);
+    return Stream.map(evalOrderBy(input.input, env, position), (bindings) =>
+      B.project(bindings, names),
+    );
   }
   return evaluate(input, env);
 };
@@ -1032,15 +1109,19 @@ const evalSlice = (op: Algebra.Slice, env: Env): S => {
  */
 const evaluateGeneric = (op: Algebra.Operation, env: Env): S => {
   if (Predicate.isTagged(op, 'Bgp')) {
-    return evalBgp(op.patterns, env, Arr.isReadonlyArrayEmpty(op.patterns) ? env.context : B.empty);
+    return evalBgp(
+      op.patterns,
+      env,
+      Array.isReadonlyArrayEmpty(op.patterns) ? env.context : B.empty,
+    );
   }
   if (Predicate.isTagged(op, 'Join')) return evalJoin(op, env);
   if (Predicate.isTagged(op, 'Filter')) {
     return filterStream(evaluate(op.input, env), op.expression, env);
   }
   if (Predicate.isTagged(op, 'Project')) {
-    const names = op.variables.map((v) => v.value);
-    return Stream.map(evaluate(op.input, env), (b) => B.project(b, names));
+    const names = op.variables.map((variable) => variable.value);
+    return Stream.map(evaluate(op.input, env), (bindings) => B.project(bindings, names));
   }
   if (Predicate.isTagged(op, 'LeftJoin')) return evalLeftJoin(op, env);
   if (Predicate.isTagged(op, 'Union')) {

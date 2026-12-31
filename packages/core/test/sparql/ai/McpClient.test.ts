@@ -5,7 +5,7 @@
  * `McpServer` on every supported effect).
  */
 import { describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Order from 'effect/Order';
@@ -21,8 +21,8 @@ describe('Mcp', () => {
       });
       const tools = yield* client.listTools();
       expect(
-        Arr.sort(
-          tools.tools.map((t) => t.name),
+        Array.sort(
+          tools.tools.map((tool) => tool.name),
           Order.String,
         ),
       ).toEqual([

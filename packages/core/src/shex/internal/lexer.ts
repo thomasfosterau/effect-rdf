@@ -22,17 +22,17 @@ const unescapeOne =
  * Unescapes a ShExC `REGEXP` body: `\/` becomes `/` and numeric escapes are
  * replaced by their code points; every other escape is kept verbatim.
  */
-export const unescapeRegexp = (s: string): string =>
-  s.replace(
+export const unescapeRegexp = (text: string): string =>
+  text.replace(
     /\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})|\\(.)/gs,
-    unescapeOne((c, all) => (c === '/' ? '/' : all)),
+    unescapeOne((character, all) => (character === '/' ? '/' : all)),
   );
 
 /** Unescapes a semantic action `CODE` body (`\%`, `\\` and UCHAR). */
-export const unescapeCode = (s: string): string =>
-  s.replace(
+export const unescapeCode = (text: string): string =>
+  text.replace(
     /\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})|\\([%\\])/g,
-    unescapeOne((c) => c),
+    unescapeOne((character) => character),
   );
 
 /** A 1-based line and column in the source text. */
@@ -53,4 +53,4 @@ export const lineColumn = (input: string, pos: number): Position => {
 const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
 /** Quotes a string as a JSON string literal, for error messages. */
-export const quote = (s: string): string => encodeJsonString(s);
+export const quote = (text: string): string => encodeJsonString(text);

@@ -6,7 +6,7 @@ import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
 import { Manifest, TriG, Turtle } from '../../src/turtle/index.ts';
 
-const ex = (s: string) => Term.namedNode(`http://example.org/${s}`);
+const ex = (text: string) => Term.namedNode(`http://example.org/${text}`);
 const prefixes = PrefixMap.make({ ex: 'http://example.org/' });
 
 const document = `
@@ -50,8 +50,8 @@ describe('Turtle parser', () => {
         'PREFIX : <http://example.org/>\n:s :p :o ~ :r {| :q 1 |} .\n<< :a :b "c"@en--ltr >> :z <<( :x :y :w )>> .',
       );
       expect(dataset.size).toBe(5);
-      const t = Term.triple(ex('s'), ex('p'), ex('o'));
-      expect(Dataset.has(dataset, Term.quad(ex('r'), Vocab.rdf.reifies, t))).toBe(true);
+      const triple = Term.triple(ex('s'), ex('p'), ex('o'));
+      expect(Dataset.has(dataset, Term.quad(ex('r'), Vocab.rdf.reifies, triple))).toBe(true);
       expect(Dataset.objectsOf(dataset, ex('r'), ex('q'))).toEqual([
         Term.literal('1', Vocab.xsd.integer),
       ]);
@@ -255,7 +255,9 @@ describe('Manifest', () => {
           ),
         ),
       );
-      expect(entries.map((e) => [e.name, e.kind, Option.getOrNull(e.action)])).toEqual([
+      expect(
+        entries.map((entry) => [entry.name, entry.kind, Option.getOrNull(entry.action)]),
+      ).toEqual([
         ['t1', 'TestTurtleEval', 'http://t/a.ttl'],
         ['t2', 'TestTurtleNegativeSyntax', 'http://t/sub/b.ttl'],
       ]);

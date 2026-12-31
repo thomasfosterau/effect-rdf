@@ -3,7 +3,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Record from 'effect/Record';
@@ -72,7 +72,7 @@ export const compactElement = (
   // 2
   if (isScalar(element) || element === null) return element;
   // 3
-  if (Array.isArray(element)) {
+  if (globalThis.Array.isArray(element)) {
     const result: Array<Json> = [];
     element.forEach((item) => {
       const compacted = compactElement(env, active, activeProperty, item, options);
@@ -123,9 +123,9 @@ export const compactElement = (
   const result: JsonObject = {};
   // 11
   if ('@type' in element) {
-    const compactedTypes = Arr.sort(
-      asArray(element['@type']).map((t: string) =>
-        compactIri(env, typeScoped, t, null, true, false, options),
+    const compactedTypes = Array.sort(
+      asArray(element['@type']).map((text: string) =>
+        compactIri(env, typeScoped, text, null, true, false, options),
       ),
       compareStrings,
     );
@@ -134,7 +134,7 @@ export const compactElement = (
   // 12
   const scope: Scope = { env, active, typeScoped, activeProperty, options, result, insideReverse };
   const keys = options.ordered
-    ? Arr.sort(Record.keys(element), compareStrings)
+    ? Array.sort(Record.keys(element), compareStrings)
     : Record.keys(element);
   keys.forEach((expandedProperty) => {
     const expandedValue = element[expandedProperty];
@@ -180,7 +180,7 @@ const compactKeywordEntry = (
   } else if (expandedProperty === '@preserve') {
     // 12.4
     const compactedValue = compactElement(env, active, activeProperty, expandedValue, options);
-    if (!(Array.isArray(expandedValue) && Arr.isReadonlyArrayEmpty(expandedValue))) {
+    if (!(globalThis.Array.isArray(expandedValue) && Array.isReadonlyArrayEmpty(expandedValue))) {
       result['@preserve'] = compactedValue;
     }
   } else if (expandedProperty === '@index') {
@@ -208,13 +208,13 @@ const compactTypeEntry = (scope: Scope, expandedValue: Json): void => {
   const types: Array<string> = isString(expandedValue) ? [] : expandedValue;
   const compactedValue: Json = isString(expandedValue)
     ? compactIri(env, typeScoped, expandedValue, null, true, false, options)
-    : types.map((t) => compactIri(env, typeScoped, t, null, true, false, options));
+    : types.map((type) => compactIri(env, typeScoped, type, null, true, false, options));
   const alias = aliasOf(scope, '@type');
   const asArr =
     (env.processingMode !== 'json-ld-1.0' && containerOf(active, alias).includes('@set')) ||
     !options.compactArrays;
   addValue(result, alias, compactedValue, asArr);
-  if (!asArr && Array.isArray(result[alias]) && result[alias].length === 1) {
+  if (!asArr && globalThis.Array.isArray(result[alias]) && result[alias].length === 1) {
     result[alias] = result[alias][0];
   }
 };
@@ -231,7 +231,7 @@ const compactReverseEntry = (scope: Scope, expandedValue: Json): void => {
       delete compactedValue[property];
     }
   });
-  if (Arr.isReadonlyArrayNonEmpty(Record.keys(compactedValue))) {
+  if (Array.isReadonlyArrayNonEmpty(Record.keys(compactedValue))) {
     result[aliasOf(scope, '@reverse')] = compactedValue;
   }
 };
@@ -244,7 +244,7 @@ const compactPropertyEntry = (
 ): void => {
   const { env, active, options, result, insideReverse } = scope;
   // 12.7
-  if (Array.isArray(expandedValue) && Arr.isReadonlyArrayEmpty(expandedValue)) {
+  if (globalThis.Array.isArray(expandedValue) && Array.isReadonlyArrayEmpty(expandedValue)) {
     const itemActiveProperty = compactIri(
       env,
       active,
@@ -361,7 +361,7 @@ const compactGraphItem = (
     addValue(mapObject, mapKey, compactedItem, asArr);
   } else if (container.includes('@graph') && isSimpleGraphObject(expandedItem)) {
     const value =
-      Array.isArray(compactedItem) && compactedItem.length > 1
+      globalThis.Array.isArray(compactedItem) && compactedItem.length > 1
         ? { [aliasOf(scope, '@included')]: compactedItem }
         : compactedItem;
     addValue(nestResult, property, value, asArr);
@@ -431,11 +431,11 @@ const indexPropertyEntry = (scope: Scope, indexKey: string, compactedItem: Json)
           Option.getOrElse(expandIri(env, active, indexKey, true), () => indexKey),
         );
   const values = isObject(compactedItem) ? asArray(compactedItem[containerKey] ?? []) : [];
-  const key = Arr.isReadonlyArrayNonEmpty(values) && isString(values[0]) ? values[0] : undefined;
+  const key = Array.isReadonlyArrayNonEmpty(values) && isString(values[0]) ? values[0] : undefined;
   if (key !== undefined) {
     const rest = values.slice(1);
     delete compactedItem[containerKey];
-    if (Arr.isReadonlyArrayNonEmpty(rest)) addValue(compactedItem, containerKey, rest, false);
+    if (Array.isReadonlyArrayNonEmpty(rest)) addValue(compactedItem, containerKey, rest, false);
   }
   return { key, value: compactedItem };
 };
@@ -453,8 +453,8 @@ const typeMapEntry = (
   const values = asArray(compactedItem[containerKey] ?? []);
   const rest = values.slice(1);
   delete compactedItem[containerKey];
-  if (Arr.isReadonlyArrayNonEmpty(rest)) addValue(compactedItem, containerKey, rest, false);
-  if (rest.length === 1 && Array.isArray(compactedItem[containerKey])) {
+  if (Array.isReadonlyArrayNonEmpty(rest)) addValue(compactedItem, containerKey, rest, false);
+  if (rest.length === 1 && globalThis.Array.isArray(compactedItem[containerKey])) {
     compactedItem[containerKey] = compactedItem[containerKey][0];
   }
   const remaining = Record.keys(compactedItem);
@@ -531,12 +531,12 @@ export const inverseContext = (active: ActiveContext): InverseContext => {
   if (active.inverse !== undefined) return active.inverse;
   const result: InverseContext = new Map();
   const defaultLanguage = active.language !== undefined ? active.language.toLowerCase() : '@none';
-  Arr.sort(active.terms, shortestTermFirst).forEach(([term, def]) => {
+  Array.sort(active.terms, shortestTermFirst).forEach(([term, def]) => {
     if (Option.isNone(def.iri)) return;
     const iri = def.iri.value;
-    const container = Arr.isReadonlyArrayEmpty(def.container)
+    const container = Array.isReadonlyArrayEmpty(def.container)
       ? '@none'
-      : Arr.sort(def.container, Order.String).join('');
+      : Array.sort(def.container, Order.String).join('');
     const containerMap = Option.getOrElse(Option.fromUndefinedOr(result.get(iri)), () => {
       const created: globalThis.Record<string, ContainerEntry> = Object.create(null);
       result.set(iri, created);
@@ -570,13 +570,13 @@ export const inverseContext = (active: ActiveContext): InverseContext => {
     } else if (def.language !== undefined) {
       const language = Option.match(def.language, {
         onNone: () => '@null',
-        onSome: (l) => l.toLowerCase(),
+        onSome: (line) => line.toLowerCase(),
       });
       languageMap[language] ??= term;
     } else if (def.direction !== undefined) {
       const direction = Option.match(def.direction, {
         onNone: () => '@none',
-        onSome: (d) => `_${d}`,
+        onSome: (digits) => `_${digits}`,
       });
       languageMap[direction] ??= term;
     } else if (active.direction !== undefined) {
@@ -603,17 +603,17 @@ const selectTerm = (
   typeLanguage: '@type' | '@language' | '@any',
   preferredValues: ReadonlyArray<string>,
 ): Option.Option<string> =>
-  Arr.findFirst(containers, (container) => {
+  Array.findFirst(containers, (container) => {
     const entry = containerMap[container];
     if (entry === undefined) return Option.none();
     const valueMap = entry[typeLanguage];
-    return Arr.findFirst(preferredValues, (item) => Option.fromUndefinedOr(valueMap[item]));
+    return Array.findFirst(preferredValues, (item) => Option.fromUndefinedOr(valueMap[item]));
   });
 
 /** The `_direction` suffix of a preferred language value (none without one). */
 const directionSuffix = (pv: string): Array<string> => {
-  const i = pv.indexOf('_');
-  return i === -1 ? [] : [pv.slice(i)];
+  const found = pv.indexOf('_');
+  return found === -1 ? [] : [pv.slice(found)];
 };
 
 /** A compact IRI candidate is chosen when it is shorter (or as short and earlier) than the best. */
@@ -667,7 +667,7 @@ export const compactIri = (
       let commonType = '@none';
       let commonLanguage = defaultLanguage;
       // Stops once neither a common language nor a common type remains.
-      list.every((item, i) => {
+      list.every((item, index) => {
         let itemLanguage = '@none';
         let itemType = '@none';
         if (isValueObject(item)) {
@@ -683,7 +683,7 @@ export const compactIri = (
         } else {
           itemType = '@id';
         }
-        if (i === 0) {
+        if (index === 0) {
           commonLanguage = itemLanguage;
           commonType = itemType;
         } else {
@@ -758,7 +758,7 @@ export const compactIri = (
       }
     } else {
       preferredValues.push(typeLanguageValue, '@none');
-      if (isListObject(value) && Arr.isReadonlyArrayEmpty(value['@list'])) typeLanguage = '@any';
+      if (isListObject(value) && Array.isReadonlyArrayEmpty(value['@list'])) typeLanguage = '@any';
     }
     preferredValues.push('@any');
     pushAll(preferredValues, preferredValues.flatMap(directionSuffix));
@@ -826,7 +826,7 @@ export const compactValue = (
   const keys = Record.keys(value);
   // 6
   if ('@id' in value) {
-    if (keys.every((k) => k === '@id' || k === '@index')) {
+    if (keys.every((key) => key === '@id' || key === '@index')) {
       const indexOk = !('@index' in value) || container.includes('@index');
       if (indexOk && typeMapping === '@id') {
         return compactIri(env, active, value['@id'], null, false, false, options);
@@ -849,12 +849,12 @@ export const compactValue = (
         '@language' in value
           ? Option.exists(
               language,
-              (l) => String(value['@language']).toLowerCase() === l.toLowerCase(),
+              (line) => String(value['@language']).toLowerCase() === line.toLowerCase(),
             )
           : Option.isNone(language);
       const dirMatch =
         '@direction' in value
-          ? Option.exists(direction, (d) => value['@direction'] === d)
+          ? Option.exists(direction, (digits) => value['@direction'] === digits)
           : Option.isNone(direction);
       if (langMatch && dirMatch) return value['@value'];
     }

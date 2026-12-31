@@ -1,16 +1,17 @@
 import { describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 import { Term, Xsd } from '@thomasfosterau/effect-rdf';
 import { compareCodepoints, compareTerms, numLiteral } from '../../src/sparql/internal/values.ts';
 
 const xsd = (local: string) => Term.namedNode(`http://www.w3.org/2001/XMLSchema#${local}`);
 const lit = (value: string, local: string) => Term.literal(value, xsd(local));
-const byOrderBy = Order.make<Term.Term>((a, b) => {
-  const c = compareTerms(a, b);
-  return c < 0 ? -1 : c > 0 ? 1 : 0;
+const byOrderBy = Order.make<Term.Term>((left, right) => {
+  const compareTermsValue = compareTerms(left, right);
+  return compareTermsValue < 0 ? -1 : compareTermsValue > 0 ? 1 : 0;
 });
-const sorted = (xs: ReadonlyArray<Term.Term>) => Arr.map(Arr.sort(xs, byOrderBy), (t) => t.key);
+const sorted = (xs: ReadonlyArray<Term.Term>) =>
+  Array.map(Array.sort(xs, byOrderBy), (term) => term.key);
 
 describe('ORDER BY over literals', () => {
   it('is the same order whatever the input order, with numerics by value', () => {
@@ -26,9 +27,11 @@ describe('ORDER BY over literals', () => {
       Term.literal('a', 'en'),
     ];
     const expected = sorted(terms);
-    const rotations = Arr.map(terms, (_, i) => Arr.appendAll(terms.slice(i), terms.slice(0, i)));
+    const rotations = Array.map(terms, (_, index) =>
+      Array.appendAll(terms.slice(index), terms.slice(0, index)),
+    );
     expect(rotations.map(sorted)).toEqual(rotations.map(() => expected));
-    const numbers = expected.filter((k) => /#(integer|decimal|float|double)>$/.test(k));
+    const numbers = expected.filter((key) => /#(integer|decimal|float|double)>$/.test(key));
     expect(numbers).toEqual([
       '"NaN"^^<http://www.w3.org/2001/XMLSchema#double>',
       '"0.5"^^<http://www.w3.org/2001/XMLSchema#float>',

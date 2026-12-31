@@ -3,12 +3,12 @@
  * `typeof`, and a child per other statement carrying `property`.
  */
 import * as Html from '@thomasfosterau/effect-xml/Html';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
-import * as R from 'effect/Record';
-import * as Str from 'effect/String';
+import * as Record from 'effect/Record';
+import * as String from 'effect/String';
 import * as PrefixMap from '../../PrefixMap.ts';
 import * as Term from '../../Term.ts';
 import { initialPrefixes } from './context.ts';
@@ -55,7 +55,7 @@ export class Names {
       PrefixMap.entries(prefixes).filter(([prefix]) => PREFIX_NAME.test(prefix)),
     );
     this.#inScope = new Set([
-      ...R.keys(initialPrefixes),
+      ...Record.keys(initialPrefixes),
       ...PrefixMap.entries(this.prefixes).map(([prefix]) => prefix.toLowerCase()),
     ]);
   }
@@ -95,16 +95,16 @@ export class Names {
 
 const markup = (literal: Term.Literal) =>
   Html.parseDocumentFragment(literal.value, { context: 'div' }).pipe(
-    Effect.mapError((e) => new Unrepresentable(e.message)),
+    Effect.mapError((saxError) => new Unrepresentable(saxError.message)),
   );
 
 /** Runs a naming step, failing with what it cannot write. */
 const attempt = <A>(write: () => A): Effect.Effect<A, Unrepresentable> =>
   Effect.try({
     try: write,
-    catch: (e) => {
-      if (e instanceof Unrepresentable) return e;
-      throw e;
+    catch: (entry) => {
+      if (entry instanceof Unrepresentable) return entry;
+      throw entry;
     },
   });
 
@@ -155,13 +155,14 @@ const statement = (
       attribute('property', names.predicate(quad.predicate.value)),
     );
     const [attributes, children] = yield* objectAttributes(names, quad.object);
+
     return element('span', [property, ...attributes], children);
   });
 
 /** The named type a statement gives, if it is an `rdf:type` one. */
-const typeOf = (q: Term.Quad): Option.Option<Term.NamedNode> =>
-  q.predicate.value === `${RDF}type` && Term.isNamedNode(q.object)
-    ? Option.some(q.object)
+const typeOf = (quad: Term.Quad): Option.Option<Term.NamedNode> =>
+  quad.predicate.value === `${RDF}type` && Term.isNamedNode(quad.object)
+    ? Option.some(quad.object)
     : Option.none();
 
 /** A subject's element: `about`, `typeof` for its named types, a child per other statement. */
@@ -172,23 +173,26 @@ export const describe = (
   name: string,
 ): Effect.Effect<Html.HtmlElement, Unrepresentable> =>
   Effect.gen(function* () {
-    const types = quads.flatMap((q) => Option.toArray(typeOf(q)));
-    const rest = quads.filter((q) => Option.isNone(typeOf(q)));
+    const types = quads.flatMap((quad) => Option.toArray(typeOf(quad)));
+    const rest = quads.filter((quad) => Option.isNone(typeOf(quad)));
     const about = yield* attempt(() => attribute('about', names.resource(subject)));
     const typed = yield* attempt(() =>
-      Arr.isReadonlyArrayNonEmpty(types)
-        ? [attribute('typeof', types.map((t) => names.predicate(t.value)).join(' '))]
+      Array.isReadonlyArrayNonEmpty(types)
+        ? [attribute('typeof', types.map((type) => names.predicate(type.value)).join(' '))]
         : [],
     );
-    const children = yield* Effect.forEach(rest, (q) => statement(names, q), { concurrency: 1 });
+    const children = yield* Effect.forEach(rest, (quad) => statement(names, quad), {
+      concurrency: 1,
+    });
+
     return element(name, [about, ...typed], children);
   });
 
 /** The `prefix` attribute value declaring the prefixes the names used. */
 export const prefixAttribute = (names: Names): string =>
-  Arr.sort(
-    Array.from(names.used),
-    Order.mapInput(Str.Order, ([prefix]: readonly [string, string]) => prefix),
+  Array.sort(
+    globalThis.Array.from(names.used),
+    Order.mapInput(String.Order, ([prefix]: readonly [string, string]) => prefix),
   )
     .map(([prefix, namespace]) => `${prefix}: ${namespace}`)
     .join(' ');

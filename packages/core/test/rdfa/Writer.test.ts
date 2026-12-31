@@ -13,6 +13,7 @@ const roundTrip = (turtle: string) =>
     const { dataset } = yield* Turtle.parse(turtle);
     const html = yield* Rdfa.serialize(dataset, { prefixes });
     const back = yield* Rdfa.parse(html, { baseIri: BASE });
+
     return { html, isomorphic: Isomorphism.isomorphic(dataset, back.dataset) };
   });
 

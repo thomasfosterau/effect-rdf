@@ -184,6 +184,7 @@ export const makeTestClient = (
     const app = yield* HttpRouter.toHttpEffect(
       layerRoutes(options).pipe(Layer.provide(HttpServer.layerServices)),
     );
+
     return Testing.fromApp(
       app.pipe(
         Effect.catchCause((cause) =>

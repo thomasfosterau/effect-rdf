@@ -61,13 +61,13 @@ describe('Xsd', () => {
   });
 });
 
-const sameValue = (a: Xsd.Value, b: Xsd.Value): boolean =>
-  Equal.equals(a, b) ||
-  (Predicate.isTagged(b, a._tag) &&
-    'value' in a &&
-    'value' in b &&
-    Predicate.isNumber(a.value) &&
-    Object.is(a.value, b.value));
+const sameValue = (left: Xsd.Value, right: Xsd.Value): boolean =>
+  Equal.equals(left, right) ||
+  (Predicate.isTagged(right, left._tag) &&
+    'value' in left &&
+    'value' in right &&
+    Predicate.isNumber(left.value) &&
+    Object.is(left.value, right.value));
 
 // Properties over generated literals (core's literal arbitrary, which includes `xsd:float`) and
 // over arbitrary doubles.
@@ -88,19 +88,20 @@ describe('canonical forms (property)', () => {
   it.prop(
     'a double keeps its value through its canonical form',
     { n: Schema.Number },
-    ({ n }) => Object.is(parseCanonical(Xsd.double(n).value), n) || Number.isNaN(n),
+    ({ n: count }) =>
+      Object.is(parseCanonical(Xsd.double(count).value), count) || Number.isNaN(count),
     { arbitrary: { runs: 500 } },
   );
 
   it.prop(
     'a float is the single-precision rounding of the number, and keeps it',
     { n: Schema.Number },
-    ({ n }) => {
-      const value = Xsd.toValue(Xsd.float(n));
+    ({ n: count }) => {
+      const value = Xsd.toValue(Xsd.float(count));
       return (
         Predicate.isTagged(value, 'Float') &&
-        (Object.is(value.value, Math.fround(n)) || Number.isNaN(n)) &&
-        Equal.equals(Xsd.canonicalize(Xsd.float(n)), Xsd.float(n))
+        (Object.is(value.value, Math.fround(count)) || Number.isNaN(count)) &&
+        Equal.equals(Xsd.canonicalize(Xsd.float(count)), Xsd.float(count))
       );
     },
     { arbitrary: { runs: 500 } },

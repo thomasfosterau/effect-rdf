@@ -136,20 +136,22 @@ const jsonResult = (actual: Json, test: TestEntry) => {
 };
 
 runManifest('expand', 'expand-manifest.jsonld', (test, options) =>
-  Effect.map(JsonLd.expand(BASE + test.input, options), (a) => jsonResult(a, test)),
+  Effect.map(JsonLd.expand(BASE + test.input, options), (jsonObjectValues) =>
+    jsonResult(jsonObjectValues, test),
+  ),
 );
 
 runManifest('compact', 'compact-manifest.jsonld', (test, options) =>
   Effect.map(
     JsonLd.compact(BASE + test.input, test.context ? readJson(test.context) : {}, options),
-    (a) => jsonResult(a, test),
+    (jsonObjectValue) => jsonResult(jsonObjectValue, test),
   ),
 );
 
 runManifest('flatten', 'flatten-manifest.jsonld', (test, options) =>
   Effect.map(
     JsonLd.flatten(BASE + test.input, test.context ? readJson(test.context) : undefined, options),
-    (a) => jsonResult(a, test),
+    (value) => jsonResult(value, test),
   ),
 );
 
@@ -169,19 +171,26 @@ runManifest('toRdf', 'toRdf-manifest.jsonld', (test, options) =>
 runManifest('fromRdf', 'fromRdf-manifest.jsonld', (test, options) =>
   Effect.suspend(() => {
     const quads = parseNQuads(fs.readFileSync(path.join(DIR, test.input), 'utf8'));
-    return Effect.map(JsonLd.fromRdf(quads, options), (a) => jsonResult(a, test));
+    return Effect.map(JsonLd.fromRdf(quads, options), (jsonObjectValues) =>
+      jsonResult(jsonObjectValues, test),
+    );
   }),
 );
 
 runManifest('remote-doc', 'remote-doc-manifest.jsonld', (test, options) =>
-  Effect.map(JsonLd.expand(BASE + test.input, options), (a) => jsonResult(a, test)),
+  Effect.map(JsonLd.expand(BASE + test.input, options), (jsonObjectValues) =>
+    jsonResult(jsonObjectValues, test),
+  ),
 );
 
 afterAll(() => {
   if (!exists) return;
   console.log(
     Record.toEntries(stats)
-      .map(([k, v]) => `${k}: ${v.pass} passed, ${v.fail} failed, ${v.skip} skipped`)
+      .map(
+        ([key, value]) =>
+          `${key}: ${value.pass} passed, ${value.fail} failed, ${value.skip} skipped`,
+      )
       .join('\n'),
   );
 });

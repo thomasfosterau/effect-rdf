@@ -10,7 +10,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Match from 'effect/Match';
 import * as Predicate from 'effect/Predicate';
@@ -32,88 +32,106 @@ class Translator {
 
   // --- terms ----------------------------------------------------------------
 
-  termPattern(t: Ast.TermPattern): Ast.TermPattern {
-    return Match.value(t).pipe(
-      Match.tag('BlankNode', (b): Ast.TermPattern => Algebra.internalVariable(`b:${b.value}`)),
-      Match.tag('Triple', (x) =>
+  termPattern(termPattern: Ast.TermPattern): Ast.TermPattern {
+    return Match.value(termPattern).pipe(
+      Match.tag('BlankNode', (blankNode): Ast.TermPattern =>
+        Algebra.internalVariable(`b:${blankNode.value}`),
+      ),
+      Match.tag('Triple', (triple) =>
         Term.triple<any, any, any>(
-          this.termPattern(x.subject),
-          this.termPattern(x.predicate),
-          this.termPattern(x.object),
+          this.termPattern(triple.subject),
+          this.termPattern(triple.predicate),
+          this.termPattern(triple.object),
         ),
       ),
-      Match.orElse((x) => x),
+      Match.orElse((item) => item),
     );
   }
 
   // --- graph patterns -------------------------------------------------------
 
   /** Translates a group graph pattern (without simplification). */
-  group(g: Ast.GroupPattern): Algebra.Operation {
+  group(groupPattern: Ast.GroupPattern): Algebra.Operation {
     const filters: Array<Ast.Expression> = [];
     // Merge adjacent triple blocks (filters do not separate BGPs).
     const elements: Array<Ast.Pattern> = [];
-    g.patterns.forEach((p) => {
-      if (Predicate.isTagged(p, 'Filter')) {
-        filters.push(p.expression);
+    groupPattern.patterns.forEach((pattern) => {
+      if (Predicate.isTagged(pattern, 'Filter')) {
+        filters.push(pattern.expression);
         return;
       }
       const last = elements[elements.length - 1];
-      if (Predicate.isTagged(p, 'Bgp') && Predicate.isTagged(last, 'Bgp')) {
-        elements[elements.length - 1] = Ast.bgp([...last.triples, ...p.triples]);
-      } else elements.push(p);
+      if (Predicate.isTagged(pattern, 'Bgp') && Predicate.isTagged(last, 'Bgp')) {
+        elements[elements.length - 1] = Ast.bgp([...last.triples, ...pattern.triples]);
+      } else elements.push(pattern);
     });
     let result = elements.reduce<Algebra.Operation>(
-      (acc, e) =>
-        Match.value(e).pipe(
-          Match.tag('Optional', (o): Algebra.Operation => {
-            const a = this.group(o.pattern);
-            return Predicate.isTagged(a, 'Filter')
-              ? Algebra.leftJoin(acc, a.input, a.expression)
-              : Algebra.leftJoin(acc, a);
+      (acc, element) =>
+        Match.value(element).pipe(
+          Match.tag('Optional', (optionalPattern): Algebra.Operation => {
+            const operation = this.group(optionalPattern.pattern);
+            return Predicate.isTagged(operation, 'Filter')
+              ? Algebra.leftJoin(acc, operation.input, operation.expression)
+              : Algebra.leftJoin(acc, operation);
           }),
-          Match.tag('Minus', (m) => Algebra.minus(acc, this.group(m.pattern))),
-          Match.tag('Bind', (b) => Algebra.extend(acc, b.variable, this.expression(b.expression))),
-          Match.orElse((p) => Algebra.join(acc, this.pattern(p))),
+          Match.tag('Minus', (minusPattern) =>
+            Algebra.minus(acc, this.group(minusPattern.pattern)),
+          ),
+          Match.tag('Bind', (bindPattern) =>
+            Algebra.extend(acc, bindPattern.variable, this.expression(bindPattern.expression)),
+          ),
+          Match.orElse((pattern) => Algebra.join(acc, this.pattern(pattern))),
         ),
       Algebra.unit,
     );
-    if (Arr.isReadonlyArrayNonEmpty(filters)) {
+    if (Array.isReadonlyArrayNonEmpty(filters)) {
       const conjunction = filters
-        .map((f) => this.expression(f))
-        .reduce((a, b) => ({ _tag: 'Operation', operator: '&&', args: [a, b] }));
+        .map((filter) => this.expression(filter))
+        .reduce((accumulated, expression) => ({
+          _tag: 'Operation',
+          operator: '&&',
+          args: [accumulated, expression],
+        }));
       result = Algebra.filter(conjunction, result);
     }
     return result;
   }
 
-  pattern(p: Ast.Pattern): Algebra.Operation {
-    return Match.value(p).pipe(
-      Match.tag('Bgp', (b): Algebra.Operation => this.triples(b.triples)),
-      Match.tag('Group', (g) => this.group(g)),
-      Match.tag('Union', (u) =>
-        u.patterns.map((g) => this.group(g)).reduce((a, b) => Algebra.union(a, b)),
+  pattern(pattern: Ast.Pattern): Algebra.Operation {
+    return Match.value(pattern).pipe(
+      Match.tag('Bgp', (bgpPattern): Algebra.Operation => this.triples(bgpPattern.triples)),
+      Match.tag('Group', (groupPattern) => this.group(groupPattern)),
+      Match.tag('Union', (unionPattern) =>
+        unionPattern.patterns
+          .map((groupPattern) => this.group(groupPattern))
+          .reduce((accumulated, operation) => Algebra.union(accumulated, operation)),
       ),
-      Match.tag('Graph', (g): Algebra.Operation => ({
+      Match.tag('Graph', (graphPattern): Algebra.Operation => ({
         _tag: 'Graph',
-        name: g.name,
-        input: this.group(g.pattern),
+        name: graphPattern.name,
+        input: this.group(graphPattern.pattern),
       })),
-      Match.tag('Service', (s): Algebra.Operation => ({
+      Match.tag('Service', (servicePattern): Algebra.Operation => ({
         _tag: 'Service',
-        name: s.name,
-        silent: s.silent,
-        input: this.group(s.pattern),
-        pattern: s.pattern,
+        name: servicePattern.name,
+        silent: servicePattern.silent,
+        input: this.group(servicePattern.pattern),
+        pattern: servicePattern.pattern,
         prefixes: {},
       })),
-      Match.tag('Values', (v) => values(v)),
-      Match.tag('SubSelect', (s) => this.query(s.query).input),
-      Match.tag('Optional', (o) => Algebra.leftJoin(Algebra.unit, this.group(o.pattern))),
-      Match.tag('Minus', (m) => Algebra.minus(Algebra.unit, this.group(m.pattern))),
-      Match.tag('Filter', (f) => Algebra.filter(this.expression(f.expression), Algebra.unit)),
-      Match.tag('Bind', (b) =>
-        Algebra.extend(Algebra.unit, b.variable, this.expression(b.expression)),
+      Match.tag('Values', (valuesPattern) => values(valuesPattern)),
+      Match.tag('SubSelect', (subSelectPattern) => this.query(subSelectPattern.query).input),
+      Match.tag('Optional', (optionalPattern) =>
+        Algebra.leftJoin(Algebra.unit, this.group(optionalPattern.pattern)),
+      ),
+      Match.tag('Minus', (minusPattern) =>
+        Algebra.minus(Algebra.unit, this.group(minusPattern.pattern)),
+      ),
+      Match.tag('Filter', (filterPattern) =>
+        Algebra.filter(this.expression(filterPattern.expression), Algebra.unit),
+      ),
+      Match.tag('Bind', (bindPattern) =>
+        Algebra.extend(Algebra.unit, bindPattern.variable, this.expression(bindPattern.expression)),
       ),
       Match.exhaustive,
     );
@@ -123,24 +141,28 @@ class Translator {
     const parts: Array<Algebra.Operation> = [];
     let current: Array<Ast.TriplePattern> = [];
     const flush = () => {
-      if (Arr.isReadonlyArrayNonEmpty(current)) parts.push(Algebra.bgp(current));
+      if (Array.isReadonlyArrayNonEmpty(current)) parts.push(Algebra.bgp(current));
       current = [];
     };
-    const emitPath = (s: Ast.TermPattern, path: Ast.Path, o: Ast.TermPattern): void => {
+    const emitPath = (
+      firstTermPattern: Ast.TermPattern,
+      path: Ast.Path,
+      secondTermPattern: Ast.TermPattern,
+    ): void => {
       const emitted = Match.value(path).pipe(
         Match.tag('PathLink', (link) => {
-          current.push(Ast.triplePattern(s, link.iri, o));
+          current.push(Ast.triplePattern(firstTermPattern, link.iri, secondTermPattern));
           return true;
         }),
         Match.tag('PathInverse', (inv) => {
           if (!Predicate.isTagged(inv.path, 'PathLink')) return false;
-          current.push(Ast.triplePattern(o, inv.path.iri, s));
+          current.push(Ast.triplePattern(secondTermPattern, inv.path.iri, firstTermPattern));
           return true;
         }),
         Match.tag('PathSequence', (seq) => {
-          let from = s;
-          seq.paths.forEach((step, i) => {
-            const to = i === seq.paths.length - 1 ? o : this.fresh('p');
+          let from = firstTermPattern;
+          seq.paths.forEach((step, index) => {
+            const to = index === seq.paths.length - 1 ? secondTermPattern : this.fresh('p');
             emitPath(from, step, to);
             from = to;
           });
@@ -150,57 +172,57 @@ class Translator {
       );
       if (emitted) return;
       flush();
-      parts.push({ _tag: 'Path', subject: s, path, object: o });
+      parts.push({ _tag: 'Path', subject: firstTermPattern, path, object: secondTermPattern });
     };
-    triples.forEach((t) => {
-      const s = this.termPattern(t.subject);
-      const o = this.termPattern(t.object);
-      if (Predicate.isTagged(t, 'TriplePattern'))
-        current.push(Ast.triplePattern(s, t.predicate, o));
-      else emitPath(s, t.path, o);
+    triples.forEach((triple) => {
+      const firstTermPattern = this.termPattern(triple.subject);
+      const secondTermPattern = this.termPattern(triple.object);
+      if (Predicate.isTagged(triple, 'TriplePattern'))
+        current.push(Ast.triplePattern(firstTermPattern, triple.predicate, secondTermPattern));
+      else emitPath(firstTermPattern, triple.path, secondTermPattern);
     });
     flush();
-    if (Arr.isReadonlyArrayEmpty(parts)) return Algebra.unit;
-    return parts.reduce((a, b) => Algebra.join(a, b));
+    if (Array.isReadonlyArrayEmpty(parts)) return Algebra.unit;
+    return parts.reduce((accumulated, part) => Algebra.join(accumulated, part));
   }
 
   // --- expressions ----------------------------------------------------------
 
   expression(
-    e: Ast.Expression,
+    expression: Ast.Expression,
     aggregates?: (a: Ast.AggregateExpression) => Term.Variable,
   ): Algebra.Expression {
-    return Match.value(e).pipe(
+    return Match.value(expression).pipe(
       Match.tag(
         'Variable',
         'NamedNode',
         'Literal',
         'BlankNode',
         'Triple',
-        (t): Algebra.Expression => t,
+        (target): Algebra.Expression => target,
       ),
-      Match.tag('Operation', (o): Algebra.Expression => ({
+      Match.tag('Operation', (operationExpression): Algebra.Expression => ({
         _tag: 'Operation',
-        operator: o.operator,
-        args: o.args.map((a) => this.expression(a, aggregates)),
+        operator: operationExpression.operator,
+        args: operationExpression.args.map((arg) => this.expression(arg, aggregates)),
       })),
-      Match.tag('FunctionCall', (c): Algebra.Expression => ({
+      Match.tag('FunctionCall', (functionCallExpression): Algebra.Expression => ({
         _tag: 'FunctionCall',
-        function: c.function,
-        args: c.args.map((a) => this.expression(a, aggregates)),
+        function: functionCallExpression.function,
+        args: functionCallExpression.args.map((arg) => this.expression(arg, aggregates)),
       })),
       // Not simplified: the empty BGPs at the start of each group are the
       // "ContextSolution" through which the current solution flows into
       // the pattern (SPARQL 1.2 §18.6).
-      Match.tag('Exists', (x): Algebra.Expression => ({
+      Match.tag('Exists', (existsExpression): Algebra.Expression => ({
         _tag: 'Exists',
-        negated: x.negated,
-        input: this.group(x.pattern),
+        negated: existsExpression.negated,
+        input: this.group(existsExpression.pattern),
       })),
-      Match.tag('Aggregate', (a) => {
+      Match.tag('Aggregate', (aggregateExpression) => {
         if (aggregates === undefined)
           throw new Cause.IllegalArgumentError('Aggregate outside of an aggregation context');
-        return aggregates(a);
+        return aggregates(aggregateExpression);
       }),
       Match.exhaustive,
     );
@@ -208,134 +230,162 @@ class Translator {
 
   // --- queries --------------------------------------------------------------
 
-  query(q: Ast.Query): Algebra.Query {
-    let op = this.group(q.where);
+  query(query: Ast.Query): Algebra.Query {
+    let op = this.group(query.where);
     const projection =
-      Predicate.isTagged(q, 'Select') && q.projection !== '*' ? q.projection : ([] as const);
-    const selectExpressions = projection.filter((p): p is Ast.Projection =>
-      Predicate.isTagged(p, 'Projection'),
+      Predicate.isTagged(query, 'Select') && query.projection !== '*'
+        ? query.projection
+        : ([] as const);
+    const selectExpressions = projection.filter((part): part is Ast.Projection =>
+      Predicate.isTagged(part, 'Projection'),
     );
     const grouped =
-      Arr.isReadonlyArrayNonEmpty(q.groupBy) ||
-      selectExpressions.some((p) => Ast.containsAggregate(p.expression)) ||
-      q.having.some(Ast.containsAggregate) ||
-      q.orderBy.some((o) => Ast.containsAggregate(o.expression));
+      Array.isReadonlyArrayNonEmpty(query.groupBy) ||
+      selectExpressions.some((selectExpression) =>
+        Ast.containsAggregate(selectExpression.expression),
+      ) ||
+      query.having.some(Ast.containsAggregate) ||
+      query.orderBy.some((orderCondition) => Ast.containsAggregate(orderCondition.expression));
 
-    let translateLevel: (e: Ast.Expression, aliases: Names) => Algebra.Expression = (e) =>
-      this.expression(e);
+    let translateLevel: (e: Ast.Expression, aliases: Names) => Algebra.Expression = (expression) =>
+      this.expression(expression);
 
     if (grouped) {
-      const keys: Array<Algebra.GroupKey> = q.groupBy.map((g) => ({
-        expression: this.expression(g.expression),
-        variable: g.variable ?? (Term.isVariable(g.expression) ? g.expression : this.fresh('g')),
+      const keys: Array<Algebra.GroupKey> = query.groupBy.map((groupCondition) => ({
+        expression: this.expression(groupCondition.expression),
+        variable:
+          groupCondition.variable ??
+          (Term.isVariable(groupCondition.expression)
+            ? groupCondition.expression
+            : this.fresh('g')),
       }));
       const keyNames = StringMap.setOf([
-        ...keys.map((k) => k.variable.value),
-        ...(q.values?.variables.map((v) => v.value) ?? []),
+        ...keys.map((key) => key.variable.value),
+        ...(query.values?.variables.map((variable) => variable.value) ?? []),
       ]);
       const aggregates: Array<{ variable: Term.Variable; aggregate: Algebra.Aggregate }> = [];
-      const aggregateVariable = (a: Ast.AggregateExpression): Term.Variable => {
+      const aggregateVariable = (aggregateExpression: Ast.AggregateExpression): Term.Variable => {
         const unseparated: Algebra.Aggregate = {
-          name: a.name,
-          distinct: a.distinct,
-          expression: a.expression === '*' ? '*' : this.expression(a.expression),
+          name: aggregateExpression.name,
+          distinct: aggregateExpression.distinct,
+          expression:
+            aggregateExpression.expression === '*'
+              ? '*'
+              : this.expression(aggregateExpression.expression),
         };
         const aggregate: Algebra.Aggregate =
-          a.separator === undefined ? unseparated : { ...unseparated, separator: a.separator };
+          aggregateExpression.separator === undefined
+            ? unseparated
+            : { ...unseparated, separator: aggregateExpression.separator };
         const variable = this.fresh('agg');
         aggregates.push({ variable, aggregate });
         return variable;
       };
       // Variables outside aggregates that are not group keys are sampled.
-      const sampleVariables = (e: Ast.Expression, aliases: Names): Ast.Expression => {
-        return Match.value(e).pipe(
-          Match.tag('Variable', (v): Ast.Expression =>
-            keyNames.has(v.value) || aliases.has(v.value) ? v : Ast.aggregate('SAMPLE', v),
+      const sampleVariables = (expression: Ast.Expression, aliases: Names): Ast.Expression => {
+        return Match.value(expression).pipe(
+          Match.tag('Variable', (variable): Ast.Expression =>
+            keyNames.has(variable.value) || aliases.has(variable.value)
+              ? variable
+              : Ast.aggregate('SAMPLE', variable),
           ),
-          Match.tag('Operation', (o) =>
-            Ast.operation(o.operator, ...o.args.map((a) => sampleVariables(a, aliases))),
-          ),
-          Match.tag('FunctionCall', (c) =>
-            Ast.functionCall(
-              c.function,
-              c.args.map((a) => sampleVariables(a, aliases)),
-              c.distinct,
+          Match.tag('Operation', (operationExpression) =>
+            Ast.operation(
+              operationExpression.operator,
+              ...operationExpression.args.map((arg) => sampleVariables(arg, aliases)),
             ),
           ),
-          Match.orElse((x) => x),
+          Match.tag('FunctionCall', (functionCallExpression) =>
+            Ast.functionCall(
+              functionCallExpression.function,
+              functionCallExpression.args.map((arg) => sampleVariables(arg, aliases)),
+              functionCallExpression.distinct,
+            ),
+          ),
+          Match.orElse((item) => item),
         );
       };
-      translateLevel = (e, aliases) =>
-        this.expression(sampleVariables(e, aliases), aggregateVariable);
+      translateLevel = (expression, aliases) =>
+        this.expression(sampleVariables(expression, aliases), aggregateVariable);
       // Translate expressions now so that the aggregates are collected before
       // the Group node is built.
-      const having = q.having.map((h) => translateLevel(h, StringMap.emptySet()));
+      const having = query.having.map((h) => translateLevel(h, StringMap.emptySet()));
       const aliases = StringMap.emptySet();
-      const extensions = selectExpressions.map((p) => {
-        const e = translateLevel(p.expression, aliases);
-        aliases.set(p.variable.value, true);
-        return { variable: p.variable, expression: e };
+      const extensions = selectExpressions.map((selectExpression) => {
+        const expression = translateLevel(selectExpression.expression, aliases);
+        aliases.set(selectExpression.variable.value, true);
+        return { variable: selectExpression.variable, expression };
       });
-      const order = q.orderBy.map((o) => ({
-        expression: translateLevel(o.expression, aliases),
-        descending: o.descending,
+      const order = query.orderBy.map((orderCondition) => ({
+        expression: translateLevel(orderCondition.expression, aliases),
+        descending: orderCondition.descending,
       }));
       const group: Algebra.Operation = { _tag: 'Group', input: op, keys, aggregates };
       op = having.reduce<Algebra.Operation>((acc, h) => Algebra.filter(h, acc), group);
-      if (q.values !== undefined) op = Algebra.join(op, values(q.values));
+      if (query.values !== undefined) op = Algebra.join(op, values(query.values));
       op = extensions.reduce<Algebra.Operation>(
-        (acc, x) => Algebra.extend(acc, x.variable, x.expression),
+        (acc, extension) => Algebra.extend(acc, extension.variable, extension.expression),
         op,
       );
-      if (Arr.isReadonlyArrayNonEmpty(order))
+      if (Array.isReadonlyArrayNonEmpty(order))
         op = { _tag: 'OrderBy', input: op, conditions: order };
     } else {
-      op = q.having.reduce<Algebra.Operation>(
+      op = query.having.reduce<Algebra.Operation>(
         (acc, h) => Algebra.filter(this.expression(h), acc),
         op,
       );
-      if (q.values !== undefined) op = Algebra.join(op, values(q.values));
+      if (query.values !== undefined) op = Algebra.join(op, values(query.values));
       op = selectExpressions.reduce<Algebra.Operation>(
-        (acc, p) =>
-          Algebra.extend(acc, p.variable, translateLevel(p.expression, StringMap.emptySet())),
+        (acc, selectExpression) =>
+          Algebra.extend(
+            acc,
+            selectExpression.variable,
+            translateLevel(selectExpression.expression, StringMap.emptySet()),
+          ),
         op,
       );
-      if (Arr.isReadonlyArrayNonEmpty(q.orderBy)) {
+      if (Array.isReadonlyArrayNonEmpty(query.orderBy)) {
         op = {
           _tag: 'OrderBy',
           input: op,
-          conditions: q.orderBy.map((o) => ({
-            expression: this.expression(o.expression),
-            descending: o.descending,
+          conditions: query.orderBy.map((orderCondition) => ({
+            expression: this.expression(orderCondition.expression),
+            descending: orderCondition.descending,
           })),
         };
       }
     }
 
     const slice = (input: Algebra.Operation): Algebra.Operation =>
-      q.offset !== undefined || q.limit !== undefined
-        ? { _tag: 'Slice', input, offset: q.offset ?? 0, limit: q.limit }
+      query.offset !== undefined || query.limit !== undefined
+        ? { _tag: 'Slice', input, offset: query.offset ?? 0, limit: query.limit }
         : input;
-    const dataset = q.dataset !== undefined ? { dataset: q.dataset } : {};
+    const dataset = query.dataset !== undefined ? { dataset: query.dataset } : {};
 
-    return Match.value(q).pipe(
-      Match.tag('Select', (s): Algebra.Query => {
-        const variables = Ast.projectedVariables(s).map((v) => Term.variable(v));
+    return Match.value(query).pipe(
+      Match.tag('Select', (selectQuery): Algebra.Query => {
+        const variables = Ast.projectedVariables(selectQuery).map((projectedVariable) =>
+          Term.variable(projectedVariable),
+        );
         op = Algebra.project(op, variables);
-        if (s.distinct) op = { _tag: 'Distinct', input: op };
-        else if (s.reduced) op = { _tag: 'Reduced', input: op };
+        if (selectQuery.distinct) op = { _tag: 'Distinct', input: op };
+        else if (selectQuery.reduced) op = { _tag: 'Reduced', input: op };
         return { _tag: 'Select', input: slice(op), variables, ...dataset };
       }),
       Match.tag('Ask', (): Algebra.Query => ({ _tag: 'Ask', input: slice(op), ...dataset })),
-      Match.tag('Construct', (c): Algebra.Query => ({
+      Match.tag('Construct', (constructQuery): Algebra.Query => ({
         _tag: 'Construct',
         input: slice(op),
-        template: c.template,
+        template: constructQuery.template,
         ...dataset,
       })),
-      Match.tag('Describe', (d): Algebra.Query => {
+      Match.tag('Describe', (describeQuery): Algebra.Query => {
         const terms =
-          d.terms === '*' ? Ast.inScopeVariables(d.where).map((v) => Term.variable(v)) : d.terms;
+          describeQuery.terms === '*'
+            ? Ast.inScopeVariables(describeQuery.where).map((inScopeVariable) =>
+                Term.variable(inScopeVariable),
+              )
+            : describeQuery.terms;
         const vars = terms.filter(Term.isVariable);
         return {
           _tag: 'Describe',
@@ -349,16 +399,18 @@ class Translator {
   }
 }
 
-const values = (p: Ast.ValuesPattern): Algebra.Values => ({
+const values = (valuesPattern: Ast.ValuesPattern): Algebra.Values => ({
   _tag: 'Values',
-  variables: p.variables,
-  bindings: p.rows.map((row) =>
-    Bindings.fromEntries(p.variables.map((v, i) => [v.value, row[i]] as const)),
+  variables: valuesPattern.variables,
+  bindings: valuesPattern.rows.map((row) =>
+    Bindings.fromEntries(
+      valuesPattern.variables.map((variable, index) => [variable.value, row[index]] as const),
+    ),
   ),
 });
 
 const isUnit = (op: Algebra.Operation): boolean =>
-  Predicate.isTagged(op, 'Bgp') && Arr.isReadonlyArrayEmpty(op.patterns);
+  Predicate.isTagged(op, 'Bgp') && Array.isReadonlyArrayEmpty(op.patterns);
 
 /**
  * Removes joins with the empty BGP (`Join(Z, A)` → `A`).
@@ -367,12 +419,12 @@ const isUnit = (op: Algebra.Operation): boolean =>
  * @category simplification
  */
 export const simplify = (op: Algebra.Operation): Algebra.Operation =>
-  Algebra.transform(op, (o) => {
-    if (Predicate.isTagged(o, 'Join')) {
-      if (isUnit(o.left)) return o.right;
-      if (isUnit(o.right)) return o.left;
+  Algebra.transform(op, (operation) => {
+    if (Predicate.isTagged(operation, 'Join')) {
+      if (isUnit(operation.left)) return operation.right;
+      if (isUnit(operation.right)) return operation.left;
     }
-    return o;
+    return operation;
   });
 
 /**
@@ -382,8 +434,8 @@ export const simplify = (op: Algebra.Operation): Algebra.Operation =>
  * @category translation
  */
 export const translateQuery = (query: Ast.Query): Algebra.Query => {
-  const q = new Translator().query(query);
-  return { ...q, input: simplify(q.input) };
+  const queryResult = new Translator().query(query);
+  return { ...queryResult, input: simplify(queryResult.input) };
 };
 
 /**

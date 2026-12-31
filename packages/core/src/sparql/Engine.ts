@@ -9,7 +9,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -181,24 +181,32 @@ export class SparqlEngine extends Context.Service<SparqlEngine, SparqlEngineShap
  * `Match`: it runs for every template term per solution.
  */
 const groundTemplateTerm = (
-  t: Ast.TermPattern,
-  b: B.Bindings,
+  termPattern: Ast.TermPattern,
+  bindings: B.Bindings,
   bnodes: Map<string, Term.BlankNode>,
 ): Option.Option<Term.Term> => {
-  if (Term.isVariable(t)) return Option.fromUndefinedOr(b.map.get(t.value));
-  if (Term.isBlankNode(t)) {
-    const existing = bnodes.get(t.value);
+  if (Term.isVariable(termPattern))
+    return Option.fromUndefinedOr(bindings.map.get(termPattern.value));
+  if (Term.isBlankNode(termPattern)) {
+    const existing = bnodes.get(termPattern.value);
     if (existing !== undefined) return Option.some(existing);
-    const n = Term.blankNode();
-    bnodes.set(t.value, n);
-    return Option.some(n);
+    const blankNode = Term.blankNode();
+    bnodes.set(termPattern.value, blankNode);
+    return Option.some(blankNode);
   }
-  if (Term.isTriple(t)) {
-    return Option.map(groundTriple(t.subject, t.predicate, t.object, b, bnodes), ([s, p, o]) =>
-      Term.triple(s, p, o),
+  if (Term.isTriple(termPattern)) {
+    return Option.map(
+      groundTriple(
+        termPattern.subject,
+        termPattern.predicate,
+        termPattern.object,
+        bindings,
+        bnodes,
+      ),
+      ([subject, predicate, options]) => Term.triple(subject, predicate, options),
     );
   }
-  return Option.some(t);
+  return Option.some(termPattern);
 };
 
 /** The instantiated subject, predicate and object, if they form a well-formed triple. */
@@ -206,14 +214,15 @@ const groundTriple = (
   subject: Ast.TermPattern,
   predicate: Ast.TermPattern,
   object: Ast.TermPattern,
-  b: B.Bindings,
+  bindings: B.Bindings,
   bnodes: Map<string, Term.BlankNode>,
 ): Option.Option<readonly [Term.Subject, Term.Predicate, Term.Object]> => {
-  const s = groundTemplateTerm(subject, b, bnodes);
-  const p = groundTemplateTerm(predicate, b, bnodes);
-  const o = groundTemplateTerm(object, b, bnodes);
-  if (Option.isNone(s) || Option.isNone(p) || Option.isNone(o)) return Option.none();
-  const [sv, pv, ov] = [s.value, p.value, o.value];
+  const firstOption = groundTemplateTerm(subject, bindings, bnodes);
+  const secondOption = groundTemplateTerm(predicate, bindings, bnodes);
+  const thirdOption = groundTemplateTerm(object, bindings, bnodes);
+  if (Option.isNone(firstOption) || Option.isNone(secondOption) || Option.isNone(thirdOption))
+    return Option.none();
+  const [sv, pv, ov] = [firstOption.value, secondOption.value, thirdOption.value];
   return Term.isSubject(sv) && Term.isNamedNode(pv) && Term.isObject(ov)
     ? Option.some([sv, pv, ov] as const)
     : Option.none();
@@ -221,30 +230,37 @@ const groundTriple = (
 
 /** The graph of a template quad for a solution: an IRI or the default graph. */
 const groundGraph = (
-  t: Ast.QuadPattern,
-  b: B.Bindings,
+  quadPattern: Ast.QuadPattern,
+  bindings: B.Bindings,
   bnodes: Map<string, Term.BlankNode>,
   defaultGraph: Term.Graph,
 ): Option.Option<Term.Graph> => {
-  if (Term.isDefaultGraph(t.graph)) return Option.some(defaultGraph);
-  const g = groundTemplateTerm(t.graph, b, bnodes);
-  return Option.isSome(g) && (Term.isNamedNode(g.value) || Term.isDefaultGraph(g.value))
-    ? Option.some(g.value)
+  if (Term.isDefaultGraph(quadPattern.graph)) return Option.some(defaultGraph);
+  const option = groundTemplateTerm(quadPattern.graph, bindings, bnodes);
+  return Option.isSome(option) &&
+    (Term.isNamedNode(option.value) || Term.isDefaultGraph(option.value))
+    ? Option.some(option.value)
     : Option.none();
 };
 
 const instantiate = (
   template: ReadonlyArray<Ast.QuadPattern>,
-  b: B.Bindings,
+  bindings: B.Bindings,
   defaultGraph: Term.Graph,
 ): Array<Term.Quad> => {
   const bnodes = StringMap.empty<Term.BlankNode>();
-  return Arr.filterMap(template, (t) => {
-    const triple = groundTriple(t.subject, t.predicate, t.object, b, bnodes);
-    const g = groundGraph(t, b, bnodes, defaultGraph);
-    if (Option.isNone(triple) || Option.isNone(g)) return Result.failVoid;
-    const [s, p, o] = triple.value;
-    return Result.succeed(new Term.Quad(s, p, o, g.value));
+  return Array.filterMap(template, (quadPattern) => {
+    const triple = groundTriple(
+      quadPattern.subject,
+      quadPattern.predicate,
+      quadPattern.object,
+      bindings,
+      bnodes,
+    );
+    const option = groundGraph(quadPattern, bindings, bnodes, defaultGraph);
+    if (Option.isNone(triple) || Option.isNone(option)) return Result.failVoid;
+    const [subject, predicate, options] = triple.value;
+    return Result.succeed(new Term.Quad(subject, predicate, options, option.value));
   });
 };
 
@@ -257,10 +273,10 @@ const prebind = (op: Algebra.Operation, request: RequestOptions): Algebra.Operat
 const dedupeQuads = <E>(quads: Stream.Stream<Term.Quad, E>): Stream.Stream<Term.Quad, E> =>
   Stream.suspend(() => {
     const seen = StringMap.emptySet();
-    return Stream.filter(quads, (q) => {
-      const k = q.key;
-      if (seen.has(k)) return false;
-      seen.set(k, true);
+    return Stream.filter(quads, (quad) => {
+      const key = quad.key;
+      if (seen.has(key)) return false;
+      seen.set(key, true);
       return true;
     });
   });
@@ -274,13 +290,13 @@ const describeResources = (
   const vars = terms.filter(Term.isVariable);
   const resources: Stream.Stream<Term.GroundTerm, SparqlError> = Stream.concat(
     Stream.fromIterable(constants),
-    Arr.isReadonlyArrayEmpty(vars)
+    Array.isReadonlyArrayEmpty(vars)
       ? Stream.empty
-      : Stream.flatMap(solutions, (b) =>
+      : Stream.flatMap(solutions, (bindings) =>
           Stream.fromIterable(
-            vars.flatMap((v) => {
-              const t = b.map.get(v.value);
-              return t === undefined ? [] : [t];
+            vars.flatMap((variable) => {
+              const groundTerm = bindings.map.get(variable.value);
+              return groundTerm === undefined ? [] : [groundTerm];
             }),
           ),
         ),
@@ -291,9 +307,9 @@ const describeResources = (
     resource: Term.GroundTerm,
     seen: Map<string, true>,
   ): Stream.Stream<Term.Quad, SparqlError> =>
-    Stream.flatMap(Evaluator.matchQuads(env, { subject: resource }), (q) => {
-      const quad = new Term.Quad(q.subject, q.predicate, q.object, Term.defaultGraph);
-      const object = q.object;
+    Stream.flatMap(Evaluator.matchQuads(env, { subject: resource }), (query) => {
+      const quad = new Term.Quad(query.subject, query.predicate, query.object, Term.defaultGraph);
+      const object = query.object;
       if (Term.isBlankNode(object) && !seen.has(object.key)) {
         seen.set(object.key, true);
         return Stream.concat(Stream.succeed(quad), cbd(object, seen));
@@ -303,10 +319,10 @@ const describeResources = (
   return dedupeQuads(
     Stream.suspend(() => {
       const described = StringMap.emptySet();
-      return Stream.flatMap(resources, (r) => {
-        if (described.has(r.key)) return Stream.empty;
-        described.set(r.key, true);
-        return cbd(r, StringMap.setOf([r.key]));
+      return Stream.flatMap(resources, (groundTerm) => {
+        if (described.has(groundTerm.key)) return Stream.empty;
+        described.set(groundTerm.key, true);
+        return cbd(groundTerm, StringMap.setOf([groundTerm.key]));
       });
     }),
   );
@@ -316,14 +332,14 @@ const updateFailed = (message: string) => Effect.fail(new UpdateError({ message 
 
 const freshBlankNodes = (quads: ReadonlyArray<Term.Quad>): Array<Term.Quad> => {
   const map = StringMap.empty<Term.BlankNode>();
-  return quads.map((q) =>
-    Term.mapTerms(q, (t) => {
-      if (!Term.isBlankNode(t)) return t;
-      const existing = map.get(t.value);
+  return quads.map((quad) =>
+    Term.mapTerms(quad, (target) => {
+      if (!Term.isBlankNode(target)) return target;
+      const existing = map.get(target.value);
       if (existing !== undefined) return existing;
-      const n = Term.blankNode();
-      map.set(t.value, n);
-      return n;
+      const blankNode = Term.blankNode();
+      map.set(target.value, blankNode);
+      return blankNode;
     }),
   );
 };
@@ -333,25 +349,27 @@ const quadPatternsToAlgebra = (patterns: ReadonlyArray<Ast.QuadPattern>): Algebr
     graph: Ast.QuadPattern['graph'];
     triples: Array<Ast.TriplePattern>;
   }>();
-  patterns.forEach((p) => {
+  patterns.forEach((pattern) => {
     const triple: Ast.TriplePattern = {
       _tag: 'TriplePattern',
-      subject: p.subject,
-      predicate: p.predicate,
-      object: p.object,
+      subject: pattern.subject,
+      predicate: pattern.predicate,
+      object: pattern.object,
     };
-    const entry = byGraph.get(p.graph.key);
-    if (entry === undefined) byGraph.set(p.graph.key, { graph: p.graph, triples: [triple] });
+    const entry = byGraph.get(pattern.graph.key);
+    if (entry === undefined)
+      byGraph.set(pattern.graph.key, { graph: pattern.graph, triples: [triple] });
     else entry.triples.push(triple);
   });
-  const parts = Array.from(byGraph.values()).map(({ graph, triples }): Algebra.Operation =>
-    Term.isDefaultGraph(graph)
-      ? Algebra.bgp(triples)
-      : { _tag: 'Graph', name: graph, input: Algebra.bgp(triples) },
+  const parts = globalThis.Array.from(byGraph.values()).map(
+    ({ graph, triples }): Algebra.Operation =>
+      Term.isDefaultGraph(graph)
+        ? Algebra.bgp(triples)
+        : { _tag: 'Graph', name: graph, input: Algebra.bgp(triples) },
   );
-  return Arr.isReadonlyArrayEmpty(parts)
+  return Array.isReadonlyArrayEmpty(parts)
     ? Algebra.unit
-    : parts.reduce((a, b) => Algebra.join(a, b));
+    : parts.reduce((accumulated, part) => Algebra.join(accumulated, part));
 };
 
 /**
@@ -390,7 +408,7 @@ export const make = (
     graph: { _tag: 'DefaultGraph' },
     context: B.empty,
     expr: Expression.makeContext({
-      ...Option.match(baseIri, { onNone: () => ({}), onSome: (b) => ({ baseIri: b }) }),
+      ...Option.match(baseIri, { onNone: () => ({}), onSome: (right) => ({ baseIri: right }) }),
       ...(options.functions !== undefined && { functions: options.functions }),
     }),
     service,
@@ -426,6 +444,7 @@ export const make = (
         baseIriFor(request, query.prologue),
       );
       const input = yield* optimize(prebind(algebra.input, request), env);
+
       return { algebra, env, input };
     });
 
@@ -435,17 +454,17 @@ export const make = (
       ? { 'sparql.query.text': text }
       : {};
 
-  const query: SparqlEngineShape['query'] = (q, request = noRequest) =>
+  const query: SparqlEngineShape['query'] = (value, request = noRequest) =>
     Effect.gen(function* () {
-      const ast = yield* parseQuery(q, request);
+      const ast = yield* parseQuery(value, request);
       const { algebra, env, input } = yield* run(ast, request);
       yield* Effect.annotateCurrentSpan('sparql.query.form', algebra._tag);
       const solutions = Evaluator.evaluate(input, env);
       return yield* Match.value(algebra).pipe(
-        Match.tag('Select', (s) =>
+        Match.tag('Select', (state) =>
           Effect.succeed({
             _tag: 'Select',
-            variables: s.variables,
+            variables: state.variables,
             bindings: solutions,
           } as const),
         ),
@@ -459,63 +478,63 @@ export const make = (
               }) as const,
           ),
         ),
-        Match.tag('Construct', (c) => {
-          const template = c.template.map(
-            (t) =>
+        Match.tag('Construct', (current) => {
+          const template = current.template.map(
+            (triplePattern) =>
               ({
                 _tag: 'QuadPattern',
-                subject: t.subject,
-                predicate: t.predicate,
-                object: t.object,
+                subject: triplePattern.subject,
+                predicate: triplePattern.predicate,
+                object: triplePattern.object,
                 graph: Term.defaultGraph,
               }) satisfies Ast.QuadPattern,
           );
           return Effect.succeed({
             _tag: 'Graph',
             quads: dedupeQuads(
-              Stream.flatMap(solutions, (b) =>
-                Stream.fromIterable(instantiate(template, b, Term.defaultGraph)),
+              Stream.flatMap(solutions, (bindings) =>
+                Stream.fromIterable(instantiate(template, bindings, Term.defaultGraph)),
               ),
             ),
           } as const);
         }),
-        Match.tag('Describe', (d) =>
+        Match.tag('Describe', (describe) =>
           Effect.succeed({
             _tag: 'Graph',
-            quads: describeResources(d.terms, solutions, env),
+            quads: describeResources(describe.terms, solutions, env),
           } as const),
         ),
         Match.exhaustive,
       );
-    }).pipe(Effect.withSpan('SparqlEngine.query', { attributes: textAttributes(q) }));
+    }).pipe(Effect.withSpan('SparqlEngine.query', { attributes: textAttributes(value) }));
 
-  const select: SparqlEngineShape['select'] = (q, request) =>
+  const select: SparqlEngineShape['select'] = (value, request) =>
     Effect.filterOrFail(
-      query(q, request),
-      (r) => Predicate.isTagged(r, 'Select'),
+      query(value, request),
+      (queryResult) => Predicate.isTagged(queryResult, 'Select'),
       () => new EvaluationError({ message: 'Not a SELECT query' }),
     );
 
-  const ask: SparqlEngineShape['ask'] = (q, request) =>
-    Effect.flatMap(query(q, request), (r) =>
-      Predicate.isTagged(r, 'Ask')
-        ? Effect.succeed(r.value)
+  const ask: SparqlEngineShape['ask'] = (value, request) =>
+    Effect.flatMap(query(value, request), (queryResult) =>
+      Predicate.isTagged(queryResult, 'Ask')
+        ? Effect.succeed(queryResult.value)
         : Effect.fail(new EvaluationError({ message: 'Not an ASK query' })),
     );
 
-  const construct: SparqlEngineShape['construct'] = (q, request) =>
-    Effect.flatMap(query(q, request), (r) =>
-      Predicate.isTagged(r, 'Graph')
-        ? Effect.succeed(r.quads)
+  const construct: SparqlEngineShape['construct'] = (value, request) =>
+    Effect.flatMap(query(value, request), (queryResult) =>
+      Predicate.isTagged(queryResult, 'Graph')
+        ? Effect.succeed(queryResult.quads)
         : Effect.fail(new EvaluationError({ message: 'Not a CONSTRUCT or DESCRIBE query' })),
     );
 
   // --- updates ---------------------------------------------------------------
 
-  const graphExists = (g: Ast.GraphOrDefault) =>
-    Term.isDefaultGraph(g) ? Effect.succeed(true) : store.hasGraph(g);
+  const graphExists = (graphOrDefault: Ast.GraphOrDefault) =>
+    Term.isDefaultGraph(graphOrDefault) ? Effect.succeed(true) : store.hasGraph(graphOrDefault);
 
-  const graphQuads = (g: Term.Graph) => Stream.runCollect(store.match({ graph: g }));
+  const graphQuads = (graph: Term.Graph) => Stream.runCollect(store.match({ graph }));
 
   const clearTarget = (target: Ast.GraphTarget, silent: boolean, drop: boolean) =>
     Match.value(target).pipe(
@@ -530,10 +549,14 @@ export const make = (
       Match.tag('Named', 'All', (which) =>
         Effect.gen(function* () {
           const graphs = yield* Stream.runCollect(store.graphs);
-          yield* Effect.forEach(graphs, (g) => (drop ? store.dropGraph(g) : store.clear(g)), {
-            concurrency: 1,
-            discard: true,
-          });
+          yield* Effect.forEach(
+            graphs,
+            (graph) => (drop ? store.dropGraph(graph) : store.clear(graph)),
+            {
+              concurrency: 1,
+              discard: true,
+            },
+          );
           if (Predicate.isTagged(which, 'All')) yield* store.clear(Term.defaultGraph);
         }),
       ),
@@ -565,7 +588,7 @@ export const make = (
       }
       if (Term.isNamedNode(destination)) yield* store.createGraph(destination);
       yield* store.insert(
-        quads.map((q) => new Term.Quad(q.subject, q.predicate, q.object, destination)),
+        quads.map((quad) => new Term.Quad(quad.subject, quad.predicate, quad.object, destination)),
       );
       if (Predicate.isTagged(op, 'Move')) {
         if (Term.isDefaultGraph(source)) yield* store.clear(Term.defaultGraph);
@@ -590,8 +613,8 @@ export const make = (
       const input = yield* optimize(prebind(where, request), env);
       const solutions = yield* Stream.runCollect(Evaluator.evaluate(input, env));
       const target: Term.Graph = op.with ?? Term.defaultGraph;
-      const deletes = solutions.flatMap((b) => instantiate(op.delete, b, target));
-      const inserts = solutions.flatMap((b) => instantiate(op.insert, b, target));
+      const deletes = solutions.flatMap((solution) => instantiate(op.delete, solution, target));
+      const inserts = solutions.flatMap((solution) => instantiate(op.insert, solution, target));
       yield* store.delete(deletes);
       yield* store.insert(inserts);
     });
@@ -602,60 +625,76 @@ export const make = (
     request: RequestOptions,
   ): Effect.Effect<void, SparqlError> => {
     return Match.value(op).pipe(
-      Match.tag('InsertData', (o): Effect.Effect<void, SparqlError> =>
-        store.insert(freshBlankNodes(o.quads)),
+      Match.tag('InsertData', (insertDataOperation): Effect.Effect<void, SparqlError> =>
+        store.insert(freshBlankNodes(insertDataOperation.quads)),
       ),
-      Match.tag('DeleteData', (o) => store.delete(o.quads)),
-      Match.tag('DeleteWhere', (o) =>
+      Match.tag('DeleteData', (deleteDataOperation) => store.delete(deleteDataOperation.quads)),
+      Match.tag('DeleteWhere', (deleteWhereOperation) =>
         modify(
           {
             _tag: 'Modify',
-            delete: o.patterns,
+            delete: deleteWhereOperation.patterns,
             insert: [],
             where: { _tag: 'Group', patterns: [] },
           },
-          quadPatternsToAlgebra(o.patterns),
+          quadPatternsToAlgebra(deleteWhereOperation.patterns),
           baseIri,
           request,
         ),
       ),
-      Match.tag('Modify', (o) => modify(o, Translate.translatePattern(o.where), baseIri, request)),
-      Match.tag('Load', (o) => {
+      Match.tag('Modify', (modifyOperation) =>
+        modify(
+          modifyOperation,
+          Translate.translatePattern(modifyOperation.where),
+          baseIri,
+          request,
+        ),
+      ),
+      Match.tag('Load', (loadOperation) => {
         const loader = options.load;
         if (loader === undefined) {
-          return o.silent
+          return loadOperation.silent
             ? Effect.void
             : updateFailed('LOAD is not supported (no loader configured)');
         }
-        const destination: Term.Graph = o.destination ?? Term.defaultGraph;
-        const load = Effect.flatMap(loader(o.source), (quads) =>
+        const destination: Term.Graph = loadOperation.destination ?? Term.defaultGraph;
+        const load = Effect.flatMap(loader(loadOperation.source), (quads) =>
           store.insert(
-            Array.from(quads, (q) => new Term.Quad(q.subject, q.predicate, q.object, destination)),
+            globalThis.Array.from(
+              quads,
+              (quad) => new Term.Quad(quad.subject, quad.predicate, quad.object, destination),
+            ),
           ),
         );
-        return o.silent ? Effect.ignore(load) : load;
+        return loadOperation.silent ? Effect.ignore(load) : load;
       }),
-      Match.tag('Clear', (o) => clearTarget(o.target, o.silent, false)),
-      Match.tag('Drop', (o) => clearTarget(o.target, o.silent, true)),
-      Match.tag('Create', (o) =>
-        Effect.flatMap(store.hasGraph(o.graph), (exists): Effect.Effect<void, SparqlError> =>
-          exists
-            ? o.silent
-              ? Effect.void
-              : updateFailed(`Graph <${o.graph.value}> already exists`)
-            : store.createGraph(o.graph),
+      Match.tag('Clear', (clearOperation) =>
+        clearTarget(clearOperation.target, clearOperation.silent, false),
+      ),
+      Match.tag('Drop', (dropOperation) =>
+        clearTarget(dropOperation.target, dropOperation.silent, true),
+      ),
+      Match.tag('Create', (createOperation) =>
+        Effect.flatMap(
+          store.hasGraph(createOperation.graph),
+          (exists): Effect.Effect<void, SparqlError> =>
+            exists
+              ? createOperation.silent
+                ? Effect.void
+                : updateFailed(`Graph <${createOperation.graph.value}> already exists`)
+              : store.createGraph(createOperation.graph),
         ),
       ),
-      Match.tag('Add', 'Move', 'Copy', (o) => transfer(o)),
+      Match.tag('Add', 'Move', 'Copy', (transferOperation) => transfer(transferOperation)),
       Match.exhaustive,
     );
   };
 
-  const update: SparqlEngineShape['update'] = (u, request = noRequest) =>
+  const update: SparqlEngineShape['update'] = (input, request = noRequest) =>
     Effect.gen(function* () {
-      const ast = Predicate.isString(u)
-        ? yield* Parser.parseUpdate(u, parseOptionsFor(request))
-        : u;
+      const ast = Predicate.isString(input)
+        ? yield* Parser.parseUpdate(input, parseOptionsFor(request))
+        : input;
       const baseIri = baseIriFor(request, ast.prologue);
       yield* Effect.annotateCurrentSpan('sparql.update.operations', ast.operations.length);
       yield* store.transaction(
@@ -664,7 +703,7 @@ export const make = (
           discard: true,
         }),
       );
-    }).pipe(Effect.withSpan('SparqlEngine.update', { attributes: textAttributes(u) }));
+    }).pipe(Effect.withSpan('SparqlEngine.update', { attributes: textAttributes(input) }));
 
   const evaluate: SparqlEngineShape['evaluate'] = (op, request = noRequest) =>
     Evaluator.evaluate(

@@ -6,7 +6,7 @@
  *
  *   node --experimental-strip-types bench/results-text.ts
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -23,9 +23,9 @@ const XSD = 'http://www.w3.org/2001/XMLSchema#';
 
 const walk = (dir: string): Array<string> =>
   fs.existsSync(dir)
-    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const p = path.join(dir, e.name);
-        return e.isDirectory() ? walk(p) : [p];
+    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((dirent) => {
+        const joinText = path.join(dir, dirent.name);
+        return dirent.isDirectory() ? walk(joinText) : [joinText];
       })
     : [];
 
@@ -36,8 +36,10 @@ const sets: Array<Results.ResultSet> = walk(path.join(suites, 'rdf-tests/sparql'
       : file.endsWith('.srj')
         ? [Results.Json]
         : [];
-    return codec.flatMap((c) => {
-      const parsed = Effect.runSync(Effect.result(c.parse(fs.readFileSync(file, 'utf8'))));
+    return codec.flatMap((resultsCodec) => {
+      const parsed = Effect.runSync(
+        Effect.result(resultsCodec.parse(fs.readFileSync(file, 'utf8'))),
+      );
       return Result.isSuccess(parsed) && Predicate.isTagged(parsed.success, 'ResultSet')
         ? [parsed.success]
         : [];
@@ -66,24 +68,28 @@ const vars = ['a', 'b', 'c', 'd', 'e'];
 sets.push({
   _tag: 'ResultSet',
   variables: vars,
-  bindings: Array.from({ length: 20_000 }, (_, i) =>
-    B.fromEntries(vars.map((v, j) => [v, terms[(i * 7 + j * 3) % terms.length]] as const)),
+  bindings: globalThis.Array.from({ length: 20_000 }, (_, index) =>
+    B.fromEntries(
+      vars.map(
+        (value, innerIndex) => [value, terms[(index * 7 + innerIndex * 3) % terms.length]] as const,
+      ),
+    ),
   ),
 });
 
-const corpus = (codec: Results.ResultsCodec) => sets.map((s) => codec.serializeString(s));
+const corpus = (codec: Results.ResultsCodec) => sets.map((set) => codec.serializeString(set));
 
 const bench = (name: string, codec: Results.ResultsCodec) => {
   const docs = corpus(codec);
-  const bytes = docs.reduce((n, d) => n + d.length, 0);
-  const run = () => docs.forEach((d) => Effect.runSync(codec.parse(d)));
-  Array.from({ length: 5 }, run);
-  const samples = Array.from({ length: 15 }, () => {
-    const t = performance.now();
+  const bytes = docs.reduce((total, doc) => total + doc.length, 0);
+  const run = () => docs.forEach((doc) => Effect.runSync(codec.parse(doc)));
+  globalThis.Array.from({ length: 5 }, run);
+  const samples = globalThis.Array.from({ length: 15 }, () => {
+    const nowValue = performance.now();
     run();
-    return performance.now() - t;
+    return performance.now() - nowValue;
   });
-  const median = Arr.sort(samples, Order.Number)[Math.floor(samples.length / 2)] ?? 0;
+  const median = Array.sort(samples, Order.Number)[Math.floor(samples.length / 2)] ?? 0;
   console.log(
     `${name}: ${docs.length} docs, ${(bytes / 1e6).toFixed(2)} MB, median ${median.toFixed(1)} ms` +
       ` (${(bytes / 1e3 / median).toFixed(1)} MB/s)`,

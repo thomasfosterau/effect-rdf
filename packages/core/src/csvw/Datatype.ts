@@ -7,7 +7,7 @@
  * @since 0.1.0
  */
 import { Term, Xsd } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as BigDecimal from 'effect/BigDecimal';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
@@ -90,7 +90,7 @@ const aliases: Readonly<Record<string, string>> = {
  * @since 0.1.0
  * @category datatypes
  */
-export const isBuiltIn = (name: string): boolean => Arr.contains(builtIn, name);
+export const isBuiltIn = (name: string): boolean => Array.contains(builtIn, name);
 
 /**
  * The XML Schema name of a built-in datatype (`number` is `double`, …).
@@ -112,7 +112,7 @@ export const iri = (name: string): string =>
     Match.when('xml', () => `${RDF}XMLLiteral`),
     Match.when('html', () => `${RDF}HTML`),
     Match.when('json', () => `${CSVW}JSON`),
-    Match.orElse((n) => `${XSD}${n}`),
+    Match.orElse((text) => `${XSD}${text}`),
   );
 
 /**
@@ -122,7 +122,7 @@ export const iri = (name: string): string =>
  * @category datatypes
  */
 export const fromIri = (url: string): Option.Option<string> =>
-  Arr.findFirst(builtIn, (name) => !Record.has(aliases, name) && iri(name) === url);
+  Array.findFirst(builtIn, (name) => !Record.has(aliases, name) && iri(name) === url);
 
 const integerTypes = [
   'integer',
@@ -169,7 +169,8 @@ const stringTypes = [
  * @since 0.1.0
  * @category datatypes
  */
-export const isInteger = (name: string): boolean => Arr.contains(integerTypes, canonicalName(name));
+export const isInteger = (name: string): boolean =>
+  Array.contains(integerTypes, canonicalName(name));
 
 /**
  * Whether a built-in datatype is `decimal` or one of its subtypes.
@@ -195,7 +196,7 @@ export const isNumeric = (name: string): boolean =>
  * @since 0.1.0
  * @category datatypes
  */
-export const isDateTime = (name: string): boolean => Arr.contains(dateTypes, canonicalName(name));
+export const isDateTime = (name: string): boolean => Array.contains(dateTypes, canonicalName(name));
 
 /**
  * Whether a built-in datatype is a duration type.
@@ -204,7 +205,7 @@ export const isDateTime = (name: string): boolean => Arr.contains(dateTypes, can
  * @category datatypes
  */
 export const isDuration = (name: string): boolean =>
-  Arr.contains(durationTypes, canonicalName(name));
+  Array.contains(durationTypes, canonicalName(name));
 
 /**
  * Whether a built-in datatype is `string` or one of its subtypes.
@@ -212,7 +213,7 @@ export const isDuration = (name: string): boolean =>
  * @since 0.1.0
  * @category datatypes
  */
-export const isString = (name: string): boolean => Arr.contains(stringTypes, canonicalName(name));
+export const isString = (name: string): boolean => Array.contains(stringTypes, canonicalName(name));
 
 /**
  * Whether a built-in datatype is a binary type.
@@ -320,7 +321,7 @@ export interface Value {
 // Format validation
 // -----------------------------------------------------------------------------
 
-const quote = (s: string): string => `"${s}"`;
+const quote = (text: string): string => `"${text}"`;
 
 const isValidRegex = (source: string): boolean => Result.isSuccess(regexOf(source));
 
@@ -342,7 +343,7 @@ export const checkFormat = (
   if (isNumeric(base)) return checkNumberFormat(format);
   if (!Predicate.isString(format))
     return Option.some(`format for a ${base} datatype must be a string`);
-  return Arr.contains(['date', 'dateTime', 'dateTimeStamp', 'time'], canonicalName(base))
+  return Array.contains(['date', 'dateTime', 'dateTimeStamp', 'time'], canonicalName(base))
     ? invalidUnless(
         Option.isSome(DateFormat.compile(format)),
         `invalid date/time format ${quote(format)}`,
@@ -363,10 +364,10 @@ const checkNumberFormat = (format: string | NumericFormat): Option.Option<string
         decimalChar: format.decimalChar ?? '.',
         groupChar: format.groupChar ?? ',',
       };
-  return Option.flatMap(Option.fromNullishOr(pattern), (p) =>
+  return Option.flatMap(Option.fromNullishOr(pattern), (path) =>
     invalidUnless(
-      Option.isSome(NumberFormat.parsePattern(p, decimalChar, groupChar)),
-      `invalid number format pattern ${quote(p)}`,
+      Option.isSome(NumberFormat.parsePattern(path, decimalChar, groupChar)),
+      `invalid number format pattern ${quote(path)}`,
     ),
   );
 };
@@ -384,8 +385,8 @@ const numberFormatOf = (format: Datatype['format']): NumberFormat.NumberFormat =
   return {
     decimalChar,
     groupChar: Option.fromNullishOr(groupChar),
-    pattern: Option.flatMap(Option.fromNullishOr(pattern), (p) =>
-      NumberFormat.parsePattern(p, decimalChar, groupChar ?? ','),
+    pattern: Option.flatMap(Option.fromNullishOr(pattern), (path) =>
+      NumberFormat.parsePattern(path, decimalChar, groupChar ?? ','),
     ),
   };
 };
@@ -440,9 +441,12 @@ const parseDateTime = (text: string, datatype: Datatype): Result.Result<string, 
       xsdValid(base, text)
         ? Result.succeed(text)
         : Result.fail(`${quote(text)} is not a valid ${base}`),
-    onSome: (p) =>
+    onSome: (datePattern) =>
       Result.flatMap(
-        Result.mapError(DateFormat.parse(text, p, base), (r) => `${quote(text)} ${r}`),
+        Result.mapError(
+          DateFormat.parse(text, datePattern, base),
+          (raw) => `${quote(text)} ${raw}`,
+        ),
         (lexical) =>
           xsdValid(base, lexical)
             ? Result.succeed(lexical)
@@ -474,16 +478,16 @@ const lengthOf = (lexical: string, base: string): number => {
     const clean = lexical.replace(/\s/g, '');
     return (clean.length * 3) / 4 - (clean.match(/=+$/)?.[0].length ?? 0);
   }
-  return Array.from(lexical).length;
+  return globalThis.Array.from(lexical).length;
 };
 
 const orderKey = (lexical: string, datatype: string): Option.Option<number> => {
   const value = Xsd.toValue(Term.literal(lexical, Term.namedNode(datatype)));
   return Match.valueTags(value, {
-    Integer: ({ value: n }) => Option.some(Number(n)),
-    Decimal: ({ value: d }) => Option.some(BigDecimal.toNumberUnsafe(d)),
-    Float: ({ value: f }) => Option.some(f),
-    Double: ({ value: f }) => Option.some(f),
+    Integer: ({ value: count }) => Option.some(Number(count)),
+    Decimal: ({ value: bigDecimal }) => Option.some(BigDecimal.toNumberUnsafe(bigDecimal)),
+    Float: ({ value: amount }) => Option.some(amount),
+    Double: ({ value: amount }) => Option.some(amount),
     DateTime: ({ epochMillis }) => Option.some(epochMillis),
     // An average month, so durations of months and of seconds compare.
     Duration: ({ months, seconds }) => Option.some(months * 2_629_746 + seconds),
@@ -509,7 +513,7 @@ export const boundKey = (bound: Bound, base: string): Option.Option<number> =>
 
 const checkConstraints = (value: Value, datatype: Datatype): ReadonlyArray<string> => {
   const length = lengthOf(value.lexical, datatype.base);
-  const lengthErrors = Arr.getSomes([
+  const lengthErrors = Array.getSomes([
     datatype.length !== undefined && length !== datatype.length
       ? Option.some(`length ${length} is not ${datatype.length}`)
       : Option.none(),
@@ -522,23 +526,31 @@ const checkConstraints = (value: Value, datatype: Datatype): ReadonlyArray<strin
   ]);
   const key = orderKey(value.lexical, iri(datatype.base));
   const bound = (
-    b: Option.Option<Bound>,
+    option: Option.Option<Bound>,
     ok: (v: number, limit: number) => boolean,
     name: string,
   ): Option.Option<string> =>
-    Option.flatMap(b, (limit) =>
-      Option.flatMap(Option.all([key, boundKey(limit, datatype.base)]), ([v, l]) =>
-        ok(v, l) ? Option.none() : Option.some(`value violates ${name} ${limit}`),
+    Option.flatMap(option, (limit) =>
+      Option.flatMap(Option.all([key, boundKey(limit, datatype.base)]), ([amount, innerLength]) =>
+        ok(amount, innerLength) ? Option.none() : Option.some(`value violates ${name} ${limit}`),
       ),
     );
   const of = Option.fromNullishOr;
   return [
     ...lengthErrors,
-    ...Arr.getSomes([
-      bound(of(datatype.minInclusive), (v, l) => v >= l, 'minimum'),
-      bound(of(datatype.maxInclusive), (v, l) => v <= l, 'maximum'),
-      bound(of(datatype.minExclusive), (v, l) => v > l, 'minExclusive'),
-      bound(of(datatype.maxExclusive), (v, l) => v < l, 'maxExclusive'),
+    ...Array.getSomes([
+      bound(of(datatype.minInclusive), (amount, innerLength) => amount >= innerLength, 'minimum'),
+      bound(of(datatype.maxInclusive), (amount, innerLength) => amount <= innerLength, 'maximum'),
+      bound(
+        of(datatype.minExclusive),
+        (amount, innerLength) => amount > innerLength,
+        'minExclusive',
+      ),
+      bound(
+        of(datatype.maxExclusive),
+        (amount, innerLength) => amount < innerLength,
+        'maxExclusive',
+      ),
     ]),
   ];
 };
@@ -566,16 +578,16 @@ export const parse = (
           : parseDateTime(text, datatype)
         : parseOther(text, datatype);
   return Result.match(lexical, {
-    onFailure: (e) => Result.fail([e]),
-    onSuccess: (l) => {
+    onFailure: (entry) => Result.fail([entry]),
+    onSuccess: (line) => {
       const value: Value = {
-        lexical: l,
+        lexical: line,
         base: datatype.base,
         datatype: datatypeIri(datatype),
         language: base === 'string' && datatype.id === undefined ? language : Option.none(),
       };
       const errors = checkConstraints(value, datatype);
-      return Arr.isReadonlyArrayNonEmpty(errors) ? Result.fail(errors) : Result.succeed(value);
+      return Array.isReadonlyArrayNonEmpty(errors) ? Result.fail(errors) : Result.succeed(value);
     },
   });
 };

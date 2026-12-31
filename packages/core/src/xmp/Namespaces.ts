@@ -7,13 +7,17 @@
  */
 import * as PrefixMap from '../PrefixMap.ts';
 
-/**
- * The `x:` namespace of the `<x:xmpmeta>` wrapper element.
- *
- * @since 0.1.0
- * @category namespaces
- */
-export const X = 'adobe:ns:meta/';
+const xmpMeta = 'adobe:ns:meta/';
+
+export {
+  /**
+   * The `x:` namespace of the `<x:xmpmeta>` wrapper element.
+   *
+   * @since 0.1.0
+   * @category namespaces
+   */
+  xmpMeta as X,
+};
 
 /**
  * The RDF namespace.
@@ -202,7 +206,7 @@ export const XMP_TPG = 'http://ns.adobe.com/xap/1.0/t/pg/';
  * @category prefixes
  */
 export const prefixes: PrefixMap.PrefixMap = PrefixMap.make([
-  ['x', X],
+  ['x', xmpMeta],
   ['rdf', RDF],
   ['dc', DC],
   ['xmp', XMP],

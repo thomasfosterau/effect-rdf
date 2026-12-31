@@ -238,8 +238,8 @@ export const toolkitWithUpdate = Toolkit.merge(toolkit, Toolkit.make(SparqlUpdat
 // Handlers
 // -----------------------------------------------------------------------------
 
-const toolError = (e: { readonly message: string }): SparqlToolError =>
-  e instanceof SparqlToolError ? e : new SparqlToolError({ message: e.message });
+const toolError = (entry: { readonly message: string }): SparqlToolError =>
+  entry instanceof SparqlToolError ? entry : new SparqlToolError({ message: entry.message });
 
 // Whether a query's algebra has a `SERVICE` (federated) pattern.
 const usesService = (query: Ast.Query): boolean => {
@@ -264,7 +264,7 @@ const take = <A, E>(stream: Stream.Stream<A, E>, rows: number) =>
   }));
 
 const turtleOf = (quads: ReadonlyArray<Term.Quad>) =>
-  Turtle.serialize(quads.map((q) => Term.quad(q.subject, q.predicate, q.object)));
+  Turtle.serialize(quads.map((quad) => Term.quad(quad.subject, quad.predicate, quad.object)));
 
 const rowsToJson = (
   variables: ReadonlyArray<string>,
@@ -330,7 +330,7 @@ export const handlers = Effect.fnUntraced(function* (options: ToolOptions = {}) 
             Effect.map(take(selected.bindings, rows), ({ items, truncated }) => ({
               type: 'select' as const,
               results: rowsToJson(
-                selected.variables.map((v) => v.value),
+                selected.variables.map((variable) => variable.value),
                 items,
               ),
               isTruncated: truncated,
@@ -358,11 +358,14 @@ export const handlers = Effect.fnUntraced(function* (options: ToolOptions = {}) 
           `SELECT ?p ?o WHERE { ${subject.key} ?p ?o } ORDER BY ?p ?o`,
           rowsFor(limit),
         );
+
         const quads = items.flatMap((row) => {
-          const p = Bindings.getUndefined(row, 'p');
-          const o = Bindings.getUndefined(row, 'o');
-          return p !== undefined && Term.isNamedNode(p) && o !== undefined
-            ? [Term.quad(subject, p, o)]
+          const firstUndefined = Bindings.getUndefined(row, 'p');
+          const secondUndefined = Bindings.getUndefined(row, 'o');
+          return firstUndefined !== undefined &&
+            Term.isNamedNode(firstUndefined) &&
+            secondUndefined !== undefined
+            ? [Term.quad(subject, firstUndefined, secondUndefined)]
             : [];
         });
         return { turtle: yield* turtleOf(quads), isTruncated: truncated };

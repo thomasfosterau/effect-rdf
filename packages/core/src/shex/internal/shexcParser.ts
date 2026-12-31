@@ -19,7 +19,7 @@ import * as ParseError from '@thomasfosterau/effect-parse/ParseError';
 import * as Parser from '@thomasfosterau/effect-parse/Parser';
 import * as Token from '@thomasfosterau/effect-parse/Token';
 import * as PrefixMap from '../../PrefixMap.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Match from 'effect/Match';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
@@ -59,7 +59,7 @@ const numericDatatypes = MutableHashSet.fromIterable(
     'unsignedShort',
     'unsignedByte',
     'positiveInteger',
-  ].map((l) => XSD + l),
+  ].map((line) => XSD + line),
 );
 
 const numericFacetNames = ['mininclusive', 'minexclusive', 'maxinclusive', 'maxexclusive'];
@@ -103,10 +103,10 @@ type P<A> = Parser.Parser<A, SemanticError, never, ReadonlyArray<Tok>>;
 
 /** A token of the given kind (see `Tok.kind`). */
 const tok = (kind: string, label = `'${kind}'`): P<Tok> =>
-  Token.oneOf<ReadonlyArray<Tok>>((t) => t.kind === kind).pipe(Parser.expected(label));
+  Token.oneOf<ReadonlyArray<Tok>>((target) => target.kind === kind).pipe(Parser.expected(label));
 
 const anyToken = Token.oneOf<ReadonlyArray<Tok>>(() => true);
-const nextKind = Parser.peek(anyToken).pipe(Parser.map((t) => t.kind));
+const nextKind = Parser.peek(anyToken).pipe(Parser.map((target) => target.kind));
 
 /**
  * Chooses a parser by the kind of the next token, failing (without consuming
@@ -119,7 +119,9 @@ const select = <A, B = never>(
 ): P<A | B> => {
   // The first case listing a kind wins, as `fromEntries` keeps the last entry for a key.
   const record = Record.fromEntries(
-    Arr.flatMap(Arr.reverse(cases), ([kinds, p]) => Arr.map(kinds, (k) => [k, p] as const)),
+    Array.flatMap(Array.reverse(cases), ([kinds, parser]) =>
+      Array.map(kinds, (kind) => [kind, parser] as const),
+    ),
   );
   const chosen: P<A | B> =
     otherwise === undefined
@@ -134,27 +136,27 @@ const failAt = <A>(message: string, at: number): Result.Result<A, SemanticError>
 
 /** Whether the next token is of one of `kinds` (consumed if so). */
 const accept = (...kinds: ReadonlyArray<string>): P<boolean> =>
-  Parser.opt(Token.oneOf<ReadonlyArray<Tok>>((t) => kinds.includes(t.kind))).pipe(
+  Parser.opt(Token.oneOf<ReadonlyArray<Tok>>((target) => kinds.includes(target.kind))).pipe(
     Parser.map(Option.isSome),
   );
 
 const IRI_KINDS = ['IRIREF', 'PNAME'];
 
 /** The IRI of a resolved token (at token index `at`), or its resolution error. */
-const tokenIri = (t: Tok, at: number): Result.Result<string, SemanticError> =>
-  Option.isNone(t.error) ? Result.succeed(t.iri) : failAt(t.error.value, at);
+const tokenIri = (target: Tok, at: number): Result.Result<string, SemanticError> =>
+  Option.isNone(target.error) ? Result.succeed(target.iri) : failAt(target.error.value, at);
 
 /** The IRI of an IRIREF or PNAME token, or the token's resolution error. */
 const iri: P<string> = Parser.seq(
   Parser.location,
-  Token.oneOf<ReadonlyArray<Tok>>((t) => t.kind === 'IRIREF' || t.kind === 'PNAME'),
+  Token.oneOf<ReadonlyArray<Tok>>((target) => target.kind === 'IRIREF' || target.kind === 'PNAME'),
 ).pipe(
-  Parser.tryMap(([at, t]) => tokenIri(t, at)),
+  Parser.tryMap(([at, target]) => tokenIri(target, at)),
   Parser.cut,
   Parser.expected('an IRI'),
 );
 
-const blankNode = tok('BLANK_NODE_LABEL', 'a blank node').pipe(Parser.map((t) => t.text));
+const blankNode = tok('BLANK_NODE_LABEL', 'a blank node').pipe(Parser.map((target) => target.text));
 
 /** shapeExprLabel / tripleExprLabel: iri | blankNode */
 const label: P<string> = select('an IRI or a blank node', [
@@ -170,22 +172,29 @@ const predicate: P<string> = select('a predicate', [
 const LITERAL_KINDS = ['STRING', 'LANG_STRING', 'INTEGER', 'DECIMAL', 'DOUBLE', 'true', 'false'];
 
 const literal: P<ShExJ.ObjectLiteral> = select('a literal', [
-  [['INTEGER'], anyToken.pipe(Parser.map((t) => ({ value: t.text, type: XSD_INTEGER })))],
-  [['DECIMAL'], anyToken.pipe(Parser.map((t) => ({ value: t.text, type: XSD_DECIMAL })))],
-  [['DOUBLE'], anyToken.pipe(Parser.map((t) => ({ value: t.text, type: XSD_DOUBLE })))],
+  [['INTEGER'], anyToken.pipe(Parser.map((target) => ({ value: target.text, type: XSD_INTEGER })))],
+  [['DECIMAL'], anyToken.pipe(Parser.map((target) => ({ value: target.text, type: XSD_DECIMAL })))],
+  [['DOUBLE'], anyToken.pipe(Parser.map((target) => ({ value: target.text, type: XSD_DOUBLE })))],
   [
     ['LANG_STRING'],
-    anyToken.pipe(Parser.map((t) => ({ value: t.text, language: t.suffix.toLowerCase() }))),
+    anyToken.pipe(
+      Parser.map((target) => ({ value: target.text, language: target.suffix.toLowerCase() })),
+    ),
   ],
   [
     ['STRING'],
     Parser.seq(anyToken, Parser.opt(Parser.preceded(tok('^^'), Parser.cut(iri)))).pipe(
-      Parser.map(([t, datatype]): ShExJ.ObjectLiteral =>
-        Option.isSome(datatype) ? { value: t.text, type: datatype.value } : { value: t.text },
+      Parser.map(([target, datatype]): ShExJ.ObjectLiteral =>
+        Option.isSome(datatype)
+          ? { value: target.text, type: datatype.value }
+          : { value: target.text },
       ),
     ),
   ],
-  [['true', 'false'], anyToken.pipe(Parser.map((t) => ({ value: t.text, type: XSD_BOOLEAN })))],
+  [
+    ['true', 'false'],
+    anyToken.pipe(Parser.map((target) => ({ value: target.text, type: XSD_BOOLEAN }))),
+  ],
 ]);
 
 // -----------------------------------------------------------------------------
@@ -201,22 +210,25 @@ interface Atom {
   readonly nested: boolean;
 }
 
-const plain = (e: AnyShapeExpr): Atom => ({ e, nested: false });
+const plain = (shapeExprOrRef: AnyShapeExpr): Atom => ({ e: shapeExprOrRef, nested: false });
 
-const isJunction = (e: AnyShapeExpr): e is ShExJ.ShapeAnd | ShExJ.ShapeOr =>
-  !Predicate.isString(e) && (e.type === 'ShapeAnd' || e.type === 'ShapeOr');
+const isJunction = (
+  shapeExprOrRef: AnyShapeExpr,
+): shapeExprOrRef is ShExJ.ShapeAnd | ShExJ.ShapeOr =>
+  !Predicate.isString(shapeExprOrRef) &&
+  (shapeExprOrRef.type === 'ShapeAnd' || shapeExprOrRef.type === 'ShapeOr');
 
 const junction = (
   type: 'ShapeAnd' | 'ShapeOr',
   atom: Atom,
   juncts: ReadonlyArray<AnyShapeExpr>,
 ): AnyShapeExpr => {
-  if (Arr.isReadonlyArrayEmpty(juncts)) return atom.e;
-  const e = atom.e;
-  if (isJunction(e) && e.type === type && !atom.nested) {
-    return { ...e, shapeExprs: e.shapeExprs.concat(juncts) };
+  if (Array.isReadonlyArrayEmpty(juncts)) return atom.e;
+  const atomE = atom.e;
+  if (isJunction(atomE) && atomE.type === type && !atom.nested) {
+    return { ...atomE, shapeExprs: atomE.shapeExprs.concat(juncts) };
   }
-  return { type, shapeExprs: [e, ...juncts] };
+  return { type, shapeExprs: [atomE, ...juncts] };
 };
 
 /**
@@ -237,7 +249,7 @@ const isAndRest = Predicate.isTagged('And');
 const prepend = (rest: Rest, atoms: ReadonlyArray<AnyShapeExpr>): AnyShapeExpr => {
   if (!isAndRest(rest)) return { type: 'ShapeOr', shapeExprs: [...atoms, ...rest.ors] };
   const and: ShExJ.ShapeAnd = { type: 'ShapeAnd', shapeExprs: [...atoms, ...rest.ands] };
-  return Arr.isReadonlyArrayNonEmpty(rest.ors)
+  return Array.isReadonlyArrayNonEmpty(rest.ors)
     ? { type: 'ShapeOr', shapeExprs: [and, ...rest.ors] }
     : and;
 };
@@ -245,15 +257,15 @@ const prepend = (rest: Rest, atoms: ReadonlyArray<AnyShapeExpr>): AnyShapeExpr =
 const prependAtom = (atom: Atom, rest: Option.Option<Rest>): AnyShapeExpr =>
   Option.match(rest, {
     onNone: () => atom.e,
-    onSome: (r) => {
-      const e = atom.e;
-      return !Predicate.isString(e) &&
-        e.type === 'ShapeAnd' &&
-        isAndRest(r) &&
-        Arr.isReadonlyArrayEmpty(r.ors) &&
+    onSome: (result) => {
+      const atomE = atom.e;
+      return !Predicate.isString(atomE) &&
+        atomE.type === 'ShapeAnd' &&
+        isAndRest(result) &&
+        Array.isReadonlyArrayEmpty(result.ors) &&
         !atom.nested
-        ? prepend(r, e.shapeExprs)
-        : prepend(r, [e]);
+        ? prepend(result, atomE.shapeExprs)
+        : prepend(result, [atomE]);
     },
   });
 
@@ -283,14 +295,14 @@ const codeDecls: P<Array<ShExJ.SemAct>> = Parser.repeat(
       Parser.seq(
         iri,
         select('code or %', [
-          [['CODE'], anyToken.pipe(Parser.map((t) => Option.some(t.text)))],
+          [['CODE'], anyToken.pipe(Parser.map((target) => Option.some(target.text)))],
           [['%'], anyToken.pipe(Parser.as(Option.none<string>()))],
         ]),
       ).pipe(
         Parser.map(([name, code]): ShExJ.SemAct =>
           Option.match(code, {
             onNone: () => ({ type: 'SemAct', name }),
-            onSome: (c) => ({ type: 'SemAct', name, code: c }),
+            onSome: (character) => ({ type: 'SemAct', name, code: character }),
           }),
         ),
       ),
@@ -306,7 +318,10 @@ const cardinality: P<Option.Option<{ min: number; max: number }>> = Parser.opt(
     [['*'], anyToken.pipe(Parser.as({ min: 0, max: -1 }))],
     [['+'], anyToken.pipe(Parser.as({ min: 1, max: -1 }))],
     [['?'], anyToken.pipe(Parser.as({ min: 0, max: 1 }))],
-    [['REPEAT_RANGE'], anyToken.pipe(Parser.map((t) => ({ min: t.min, max: t.max })))],
+    [
+      ['REPEAT_RANGE'],
+      anyToken.pipe(Parser.map((target) => ({ min: target.min, max: target.max }))),
+    ],
   ]),
 );
 
@@ -315,20 +330,20 @@ const cardinality: P<Option.Option<{ min: number; max: number }>> = Parser.opt(
 // -----------------------------------------------------------------------------
 
 const integer = Parser.cut(tok('INTEGER', 'an integer')).pipe(
-  Parser.map((t) => parseInt(t.text, 10)),
+  Parser.map((target) => parseInt(target.text, 10)),
 );
 
 const rawNumeric: P<number> = select('a numeric literal', [
-  [['INTEGER'], anyToken.pipe(Parser.map((t) => parseInt(t.text, 10)))],
-  [['DECIMAL', 'DOUBLE'], anyToken.pipe(Parser.map((t) => parseFloat(t.text)))],
+  [['INTEGER'], anyToken.pipe(Parser.map((target) => parseInt(target.text, 10)))],
+  [['DECIMAL', 'DOUBLE'], anyToken.pipe(Parser.map((target) => parseFloat(target.text)))],
   [
     ['STRING'],
     Parser.seq(
       anyToken,
       Parser.cut(Parser.preceded(tok('^^'), Parser.seq(Parser.location, iri))),
     ).pipe(
-      Parser.tryMap(([t, [at, dt]]) => {
-        const value = t.text;
+      Parser.tryMap(([target, [at, dt]]) => {
+        const value = target.text;
         if (dt === XSD_DECIMAL || dt === XSD_FLOAT || dt === XSD_DOUBLE) {
           return Result.succeed(parseFloat(value));
         }
@@ -355,14 +370,14 @@ interface FacetValues {
 type FacetCase = readonly [ReadonlyArray<string>, P<Facet>];
 
 const integerFacet: P<Facet> = Parser.seq(Parser.location, anyToken, integer).pipe(
-  Parser.map(([at, t, n]): Facet => [t.text.toLowerCase(), n, at]),
+  Parser.map(([at, target, count]): Facet => [target.text.toLowerCase(), count, at]),
 );
 
 const stringFacetCases: ReadonlyArray<FacetCase> = [
   [
     ['REGEXP'],
     Parser.seq(Parser.location, anyToken).pipe(
-      Parser.map(([at, t]): Facet => ['pattern', t.text, at, t.suffix]),
+      Parser.map(([at, target]): Facet => ['pattern', target.text, at, target.suffix]),
     ),
   ],
   [LENGTH_FACETS, integerFacet],
@@ -373,7 +388,7 @@ const numericFacetCases: ReadonlyArray<FacetCase> = [
   [
     RANGE_FACETS,
     Parser.seq(Parser.location, anyToken, Parser.cut(rawNumeric)).pipe(
-      Parser.map(([at, t, n]): Facet => [t.text.toLowerCase(), n, at]),
+      Parser.map(([at, target, count]): Facet => [target.text.toLowerCase(), count, at]),
     ),
   ],
 ];
@@ -388,7 +403,7 @@ const facets = (strings: boolean, numerics: boolean): P<Mutable<ShExJ.Facets>> =
     ]),
   ).pipe(
     Parser.tryMap((list) =>
-      Arr.reduce(list, noFacets(), (acc, [key, value, at, flags]) =>
+      Array.reduce(list, noFacets(), (acc, [key, value, at, flags]) =>
         Result.flatMap(acc, (out) => {
           if (key in out) return failAt<FacetValues>(`facet ${key} defined multiple times`, at);
           out[key] = value;
@@ -404,7 +419,7 @@ const facets = (strings: boolean, numerics: boolean): P<Mutable<ShExJ.Facets>> =
 
 const tilde = accept('~');
 
-const exclusion = <A>(p: P<A>): P<A> => Parser.preceded(tok('-'), Parser.cut(p));
+const exclusion = <A>(parser: P<A>): P<A> => Parser.preceded(tok('-'), Parser.cut(parser));
 
 const iriExclusion: P<string | ShExJ.IriStem> = exclusion(
   Parser.seq(iri, tilde).pipe(
@@ -418,7 +433,7 @@ const literalExclusion: P<string | ShExJ.LiteralStem> = exclusion(
   ),
 );
 
-const langTag = tok('LANGTAG', 'a language tag').pipe(Parser.map((t) => t.text));
+const langTag = tok('LANGTAG', 'a language tag').pipe(Parser.map((target) => target.text));
 
 const languageExclusion: P<string | ShExJ.LanguageStem> = exclusion(
   Parser.seq(langTag, tilde).pipe(
@@ -446,7 +461,7 @@ const stemmed = <A, X>(
 const wildcardExclusions: P<ShExJ.ValueSetValue> = Parser.preceded(
   Parser.peek(tok('-')),
   Parser.dispatch(
-    Parser.peek(Parser.preceded(anyToken, anyToken)).pipe(Parser.map((t) => t.kind)),
+    Parser.peek(Parser.preceded(anyToken, anyToken)).pipe(Parser.map((target) => target.kind)),
     {
       LANGTAG: Parser.repeat(languageExclusion).pipe(
         Parser.map((exclusions): ShExJ.ValueSetValue => ({
@@ -456,11 +471,11 @@ const wildcardExclusions: P<ShExJ.ValueSetValue> = Parser.preceded(
         })),
       ),
       ...Record.fromEntries(
-        Arr.map(
+        Array.map(
           IRI_KINDS,
-          (k) =>
+          (irikind) =>
             [
-              k,
+              irikind,
               Parser.repeat(iriExclusion).pipe(
                 Parser.map((exclusions): ShExJ.ValueSetValue => ({
                   type: 'IriStemRange',
@@ -489,7 +504,7 @@ const valueSetValue: P<ShExJ.ValueSetValue> = select('a value set value', [
       stemmed(iri, iriExclusion, (stem, isStem, exclusions) =>
         !isStem
           ? stem
-          : Arr.isReadonlyArrayNonEmpty(exclusions)
+          : Array.isReadonlyArrayNonEmpty(exclusions)
             ? { type: 'IriStemRange', stem, exclusions }
             : { type: 'IriStem', stem },
       ),
@@ -501,7 +516,7 @@ const valueSetValue: P<ShExJ.ValueSetValue> = select('a value set value', [
       stemmed(literal, literalExclusion, (lit, isStem, exclusions) =>
         !isStem
           ? lit
-          : Arr.isReadonlyArrayNonEmpty(exclusions)
+          : Array.isReadonlyArrayNonEmpty(exclusions)
             ? { type: 'LiteralStemRange', stem: lit.value, exclusions }
             : { type: 'LiteralStem', stem: lit.value },
       ),
@@ -513,7 +528,7 @@ const valueSetValue: P<ShExJ.ValueSetValue> = select('a value set value', [
       stemmed(langTag, languageExclusion, (tag, isStem, exclusions) =>
         !isStem
           ? { type: 'Language', languageTag: tag }
-          : Arr.isReadonlyArrayNonEmpty(exclusions)
+          : Array.isReadonlyArrayNonEmpty(exclusions)
             ? { type: 'LanguageStemRange', stem: tag, exclusions }
             : { type: 'LanguageStem', stem: tag },
       ),
@@ -526,7 +541,7 @@ const valueSetValue: P<ShExJ.ValueSetValue> = select('a value set value', [
       Parser.cut(Parser.preceded(tok('~'), Parser.repeat(languageExclusion))),
     ).pipe(
       Parser.map((exclusions): ShExJ.ValueSetValue =>
-        Arr.isReadonlyArrayNonEmpty(exclusions)
+        Array.isReadonlyArrayNonEmpty(exclusions)
           ? { type: 'LanguageStemRange', stem: '', exclusions }
           : { type: 'LanguageStem', stem: '' },
       ),
@@ -545,24 +560,28 @@ const litInlineNodeConstraint: P<ShExJ.NodeConstraint> = select('a node constrai
   [
     ['LITERAL'],
     Parser.preceded(anyToken, facets(true, true)).pipe(
-      Parser.map((f): ShExJ.NodeConstraint => ({
+      Parser.map((mutable): ShExJ.NodeConstraint => ({
         type: 'NodeConstraint',
         nodeKind: 'literal',
-        ...f,
+        ...mutable,
       })),
     ),
   ],
   [
     IRI_KINDS,
     Parser.seq(Parser.location, iri, facets(true, true)).pipe(
-      Parser.tryMap(([at, datatype, f]) =>
+      Parser.tryMap(([at, datatype, mutable]) =>
         Option.match(
           MutableHashSet.has(numericDatatypes, datatype)
             ? Option.none()
-            : Arr.findFirst(numericFacetNames, (name) => name in f),
+            : Array.findFirst(numericFacetNames, (name) => name in mutable),
           {
             onNone: () =>
-              Result.succeed<ShExJ.NodeConstraint>({ type: 'NodeConstraint', datatype, ...f }),
+              Result.succeed<ShExJ.NodeConstraint>({
+                type: 'NodeConstraint',
+                datatype,
+                ...mutable,
+              }),
             onSome: (name) =>
               failAt<ShExJ.NodeConstraint>(
                 `facet ${name} not allowed for unknown datatype ${datatype}`,
@@ -583,7 +602,7 @@ const litInlineNodeConstraint: P<ShExJ.NodeConstraint> = select('a node constrai
   [
     NUMERIC_FACETS,
     facets(false, true).pipe(
-      Parser.map((f): ShExJ.NodeConstraint => ({ type: 'NodeConstraint', ...f })),
+      Parser.map((mutable): ShExJ.NodeConstraint => ({ type: 'NodeConstraint', ...mutable })),
     ),
   ],
 ]);
@@ -596,13 +615,15 @@ const nodeKindOf = (kind: string): ShExJ.NodeKind =>
   kind === 'IRI' ? 'iri' : kind === 'BNODE' ? 'bnode' : 'nonliteral';
 
 const nonLitInlineNodeConstraint: P<ShExJ.NodeConstraint> = Parser.seq(
-  Parser.opt(select('a node kind', [[NODE_KINDS, anyToken.pipe(Parser.map((t) => t.text))]])),
+  Parser.opt(
+    select('a node kind', [[NODE_KINDS, anyToken.pipe(Parser.map((target) => target.text))]]),
+  ),
   facets(true, false),
 ).pipe(
-  Parser.map(([kind, f]): ShExJ.NodeConstraint =>
+  Parser.map(([kind, mutable]): ShExJ.NodeConstraint =>
     Option.isSome(kind)
-      ? { type: 'NodeConstraint', nodeKind: nodeKindOf(kind.value), ...f }
-      : { type: 'NodeConstraint', ...f },
+      ? { type: 'NodeConstraint', nodeKind: nodeKindOf(kind.value), ...mutable }
+      : { type: 'NodeConstraint', ...mutable },
   ),
 );
 
@@ -614,9 +635,9 @@ const nonLitNodeConstraintOpt: P<Option.Option<ShExJ.NodeConstraint>> = Parser.o
 const withAnnotations = (nc: P<ShExJ.NodeConstraint>): P<ShExJ.NodeConstraint> =>
   Parser.seq(nc, annotations, semanticActions).pipe(
     Parser.map(([constraint, annots, semActs]) => {
-      if (Arr.isReadonlyArrayEmpty(annots) && Option.isNone(semActs)) return constraint;
+      if (Array.isReadonlyArrayEmpty(annots) && Option.isNone(semActs)) return constraint;
       const out: Mutable<ShExJ.NodeConstraint> = constraint;
-      if (Arr.isReadonlyArrayNonEmpty(annots)) out.annotations = annots;
+      if (Array.isReadonlyArrayNonEmpty(annots)) out.annotations = annots;
       if (Option.isSome(semActs)) out.semActs = semActs.value;
       return out;
     }),
@@ -640,7 +661,7 @@ const shapeRef: P<string> = select('a shape reference', [
   [
     ['ATPNAME'],
     Parser.seq(Parser.location, anyToken).pipe(
-      Parser.tryMap(([at, t]) => tokenIri(t, at)),
+      Parser.tryMap(([at, target]) => tokenIri(target, at)),
       Parser.cut,
     ),
   ],
@@ -656,7 +677,7 @@ const parenthesised: P<Atom> = Parser.delimited(
   anyToken,
   Parser.cut(shapeExpressionBody),
   Parser.cut(tok(')')),
-).pipe(Parser.map((e) => ({ e, nested: true })));
+).pipe(Parser.map((shapeExprOrRef) => ({ e: shapeExprOrRef, nested: true })));
 
 const empty: P<Atom> = anyToken.pipe(Parser.as(plain(EMPTY)));
 
@@ -671,7 +692,7 @@ const inlineShapeDefinition: P<ShExJ.Shape> = Parser.seq(
       [
         ['EXTENDS', '&'],
         Parser.preceded(anyToken, Parser.cut(extendsShapeOr)).pipe(
-          Parser.map((e): Qualifier => ({ _tag: 'Extends', e })),
+          Parser.map((shapeExprOrRef): Qualifier => ({ _tag: 'Extends', e: shapeExprOrRef })),
         ),
       ],
       [
@@ -694,18 +715,20 @@ const inlineShapeDefinition: P<ShExJ.Shape> = Parser.seq(
   ),
 ).pipe(
   Parser.map(([qualifiers, expression]): ShExJ.Shape => {
-    if (Option.isNone(expression) && Arr.isReadonlyArrayEmpty(qualifiers)) return EMPTY;
-    const extendsList = Arr.filterMap(qualifiers, (q) =>
-      Predicate.isTagged(q, 'Extends') ? Result.succeed(q.e) : Result.failVoid,
+    if (Option.isNone(expression) && Array.isReadonlyArrayEmpty(qualifiers)) return EMPTY;
+    const extendsList = Array.filterMap(qualifiers, (qualifier) =>
+      Predicate.isTagged(qualifier, 'Extends') ? Result.succeed(qualifier.e) : Result.failVoid,
     );
-    const extra = Arr.flatMap(qualifiers, (q) =>
-      Predicate.isTagged(q, 'Extra') ? q.predicates : [],
+    const extra = Array.flatMap(qualifiers, (qualifier) =>
+      Predicate.isTagged(qualifier, 'Extra') ? qualifier.predicates : [],
     );
     const shape: Mutable<ShExJ.Shape> = { type: 'Shape' };
     if (Option.isSome(expression)) shape.expression = expression.value;
-    if (Arr.isReadonlyArrayNonEmpty(extendsList)) shape.extends = extendsList;
-    if (Arr.some(qualifiers, (q) => Predicate.isTagged(q, 'Extra'))) shape.extra = extra;
-    if (Arr.some(qualifiers, (q) => Predicate.isTagged(q, 'Closed'))) shape.closed = true;
+    if (Array.isReadonlyArrayNonEmpty(extendsList)) shape.extends = extendsList;
+    if (Array.some(qualifiers, (qualifier) => Predicate.isTagged(qualifier, 'Extra')))
+      shape.extra = extra;
+    if (Array.some(qualifiers, (qualifier) => Predicate.isTagged(qualifier, 'Closed')))
+      shape.closed = true;
     return shape;
   }),
 );
@@ -717,7 +740,7 @@ const shapeDefinition: P<AnyShapeExpr> = Parser.seq(
 ).pipe(
   Parser.map(([def, annots, semActs]) => {
     const out: Mutable<ShExJ.Shape> = def === EMPTY ? { type: 'Shape' } : def;
-    if (Arr.isReadonlyArrayNonEmpty(annots)) out.annotations = annots;
+    if (Array.isReadonlyArrayNonEmpty(annots)) out.annotations = annots;
     if (Option.isSome(semActs)) out.semActs = semActs.value;
     return out;
   }),
@@ -736,10 +759,10 @@ const inlineShapeOrRef: P<AnyShapeExpr> = select(
 );
 
 /** A shape definition or reference, if one starts here. */
-const shapeOrRefOpt = (p: P<AnyShapeExpr>): P<Option.Option<AnyShapeExpr>> =>
+const shapeOrRefOpt = (parser: P<AnyShapeExpr>): P<Option.Option<AnyShapeExpr>> =>
   Parser.opt(
     select('a shape definition or reference', [
-      [[...SHAPE_DEF_KINDS, ...REF_KINDS], Parser.cut(p)],
+      [[...SHAPE_DEF_KINDS, ...REF_KINDS], Parser.cut(parser)],
     ]),
   );
 
@@ -767,7 +790,7 @@ const shapeAtom = (allowRef: boolean): P<Atom> =>
             plain(
               Option.match(nc, {
                 onNone: () => sor,
-                onSome: (c) => junction('ShapeAnd', plain(sor), [c]),
+                onSome: (nodeConstraint) => junction('ShapeAnd', plain(sor), [nodeConstraint]),
               }),
             ),
           ),
@@ -784,7 +807,7 @@ const shapeNot: P<Atom> = select(
     [
       ['NOT'],
       Parser.preceded(anyToken, Parser.cut(shapeAtom(true))).pipe(
-        Parser.map((a) => plain({ type: 'ShapeNot', shapeExpr: a.e })),
+        Parser.map((atom) => plain({ type: 'ShapeNot', shapeExpr: atom.e })),
       ),
     ],
   ],
@@ -799,7 +822,7 @@ const shapeAnd: P<AnyShapeExpr> = Parser.seq(
     junction(
       'ShapeAnd',
       first,
-      rest.map((a) => a.e),
+      rest.map((atom) => atom.e),
     ),
   ),
 );
@@ -813,8 +836,10 @@ const shapeOrRest: P<Rest> = select("'AND' or 'OR'", [
     Parser.seq(Parser.repeat(Parser.preceded(tok('AND'), Parser.cut(shapeNot))), ors).pipe(
       Parser.map(([conjuncts, operands]): Rest => ({
         _tag: 'And',
-        ands: Arr.flatMap(conjuncts, (c) =>
-          !Predicate.isString(c.e) && c.e.type === 'ShapeAnd' && !c.nested ? c.e.shapeExprs : [c.e],
+        ands: Array.flatMap(conjuncts, (conjunct) =>
+          !Predicate.isString(conjunct.e) && conjunct.e.type === 'ShapeAnd' && !conjunct.nested
+            ? conjunct.e.shapeExprs
+            : [conjunct.e],
         ),
         ors: operands,
       })),
@@ -846,8 +871,8 @@ const shapeExpressionBodyDef: P<AnyShapeExpr> = select(
               ],
             ],
             Parser.seq(shapeAtom(false), Parser.opt(shapeOrRest)).pipe(
-              Parser.map(([a, rest]) =>
-                prependAtom(plain({ type: 'ShapeNot', shapeExpr: a.e }), rest),
+              Parser.map(([atom, rest]) =>
+                prependAtom(plain({ type: 'ShapeNot', shapeExpr: atom.e }), rest),
               ),
             ),
           ),
@@ -862,7 +887,7 @@ const shapeExpressionBodyDef: P<AnyShapeExpr> = select(
     ],
   ],
   Parser.seq(shapeAtom(false), Parser.opt(shapeOrRest)).pipe(
-    Parser.map(([a, rest]) => prependAtom(a, rest)),
+    Parser.map(([atom, rest]) => prependAtom(atom, rest)),
   ),
 );
 
@@ -892,7 +917,10 @@ const inlineAtom = (extendsAtom: boolean): P<Atom> =>
             plain(
               Option.match(nc, {
                 onNone: () => sor,
-                onSome: (c): AnyShapeExpr => ({ type: 'ShapeAnd', shapeExprs: [sor, c] }),
+                onSome: (nodeConstraint): AnyShapeExpr => ({
+                  type: 'ShapeAnd',
+                  shapeExprs: [sor, nodeConstraint],
+                }),
               }),
             ),
           ),
@@ -910,7 +938,7 @@ const junctions = (atom: P<Atom>) => {
       [
         ['NOT'],
         Parser.preceded(anyToken, Parser.cut(atom)).pipe(
-          Parser.map((a) => plain({ type: 'ShapeNot', shapeExpr: a.e })),
+          Parser.map((value) => plain({ type: 'ShapeNot', shapeExpr: value.e })),
         ),
       ],
     ],
@@ -924,7 +952,7 @@ const junctions = (atom: P<Atom>) => {
       junction(
         'ShapeAnd',
         first,
-        rest.map((a) => a.e),
+        rest.map((value) => value.e),
       ),
     ),
   );
@@ -961,7 +989,7 @@ const tripleConstraint: P<ShExJ.TripleConstraint> = Parser.seq(
       tc.max = card.value.max;
     }
     if (Option.isSome(semActs)) tc.semActs = semActs.value;
-    if (Arr.isReadonlyArrayNonEmpty(annots)) tc.annotations = annots;
+    if (Array.isReadonlyArrayNonEmpty(annots)) tc.annotations = annots;
     return tc;
   }),
 );
@@ -974,7 +1002,7 @@ const bracketedTripleExpr: P<ShExJ.TripleExprOrRef> = Parser.seq(
   semanticActions,
 ).pipe(
   Parser.tryMap(([at, expr, card, annots, semActs]) => {
-    if (Option.isNone(card) && Arr.isReadonlyArrayEmpty(annots) && Option.isNone(semActs)) {
+    if (Option.isNone(card) && Array.isReadonlyArrayEmpty(annots) && Option.isNone(semActs)) {
       return Result.succeed(expr);
     }
     if (Predicate.isString(expr)) {
@@ -993,7 +1021,7 @@ const bracketedTripleExpr: P<ShExJ.TripleExprOrRef> = Parser.seq(
       out.min = card.value.min;
       out.max = card.value.max;
     }
-    if (Arr.isReadonlyArrayNonEmpty(annots)) out.annotations = annots;
+    if (Array.isReadonlyArrayNonEmpty(annots)) out.annotations = annots;
     if (Option.isSome(semActs)) out.semActs = [...(out.semActs ?? []), ...semActs.value];
     return Result.succeed<ShExJ.TripleExprOrRef>(out);
   }),
@@ -1045,7 +1073,7 @@ const groupTripleExpr: P<ShExJ.TripleExprOrRef> = Parser.terminated(
   Parser.opt(separator),
 ).pipe(
   Parser.map(([first, rest]) =>
-    Arr.isReadonlyArrayEmpty(rest) ? first : { type: 'EachOf', expressions: [first, ...rest] },
+    Array.isReadonlyArrayEmpty(rest) ? first : { type: 'EachOf', expressions: [first, ...rest] },
   ),
 );
 
@@ -1054,7 +1082,7 @@ const tripleExpressionDef: P<ShExJ.TripleExprOrRef> = Parser.seq(
   Parser.repeat(Parser.preceded(tok('|'), Parser.cut(groupTripleExpr))),
 ).pipe(
   Parser.map(([first, rest]) =>
-    Arr.isReadonlyArrayEmpty(rest) ? first : { type: 'OneOf', expressions: [first, ...rest] },
+    Array.isReadonlyArrayEmpty(rest) ? first : { type: 'OneOf', expressions: [first, ...rest] },
   ),
 );
 
@@ -1083,9 +1111,9 @@ const directiveCases: ReadonlyArray<readonly [ReadonlyArray<string>, P<Option.Op
         anyToken,
         Parser.cut(
           Parser.seq(
-            Token.oneOf<ReadonlyArray<Tok>>((t) => t.type === 'PNAME' && t.iri === '').pipe(
-              Parser.expected('a prefix name'),
-            ),
+            Token.oneOf<ReadonlyArray<Tok>>(
+              (target) => target.type === 'PNAME' && target.iri === '',
+            ).pipe(Parser.expected('a prefix name')),
             iri,
           ),
         ),
@@ -1130,7 +1158,7 @@ const shapeExprDecl: P<Statement> = Parser.seq(
         REF_KINDS,
         Parser.seq(shapeRef, Parser.opt(shapeOrRest)).pipe(
           Parser.map(([ref, rest]) =>
-            Option.match(rest, { onNone: () => ref, onSome: (r) => prepend(r, [ref]) }),
+            Option.match(rest, { onNone: () => ref, onSome: (result) => prepend(result, [ref]) }),
           ),
         ),
       ],
@@ -1142,7 +1170,7 @@ const shapeExprDecl: P<Statement> = Parser.seq(
     const shapeExpr = body === EMPTY ? { type: 'Shape' as const } : body;
     const decl: Mutable<ShExJ.ShapeDecl> = { type: 'ShapeDecl', id: name, shapeExpr };
     if (abstract) decl.abstract = true;
-    if (Arr.isReadonlyArrayNonEmpty(restricts)) decl.restricts = restricts;
+    if (Array.isReadonlyArrayNonEmpty(restricts)) decl.restricts = restricts;
     return { _tag: 'Decl', decl, at };
   }),
 );
@@ -1169,29 +1197,29 @@ const document = Compiler.jit(
 
 type Visit = (t: ShExJ.TripleExpr, id: string) => void;
 
-const labelledShape = (s: AnyShapeExpr, f: Visit): void => {
-  if (!Predicate.isString(s)) labelledShapeExpr(s, f);
+const labelledShape = (shapeExprOrRef: AnyShapeExpr, visit: Visit): void => {
+  if (!Predicate.isString(shapeExprOrRef)) labelledShapeExpr(shapeExprOrRef, visit);
 };
 
-const labelledTriple = (t: ShExJ.TripleExprOrRef, f: Visit): void => {
-  if (Predicate.isString(t)) return;
-  if (t.type === 'TripleConstraint') {
-    if (t.valueExpr !== undefined) labelledShape(t.valueExpr, f);
-  } else t.expressions.forEach((e) => labelledTriple(e, f));
-  if (t.id !== undefined) f(t, t.id);
+const labelledTriple = (tripleExprOrRef: ShExJ.TripleExprOrRef, visit: Visit): void => {
+  if (Predicate.isString(tripleExprOrRef)) return;
+  if (tripleExprOrRef.type === 'TripleConstraint') {
+    if (tripleExprOrRef.valueExpr !== undefined) labelledShape(tripleExprOrRef.valueExpr, visit);
+  } else tripleExprOrRef.expressions.forEach((expression) => labelledTriple(expression, visit));
+  if (tripleExprOrRef.id !== undefined) visit(tripleExprOrRef, tripleExprOrRef.id);
 };
 
 // Built once: it runs for every shape expression of every declaration.
 const labelledShapeExpr: (s: ShExJ.ShapeExpr, f: Visit) => void = Match.fn(
-  (s: ShExJ.ShapeExpr, _f: Visit) => s,
+  (shapeExpr: ShExJ.ShapeExpr, _f: Visit) => shapeExpr,
 ).pipe(
-  Match.when({ type: Match.is('ShapeOr', 'ShapeAnd') }, (s, _s, f) =>
-    s.shapeExprs.forEach((e) => labelledShape(e, f)),
+  Match.when({ type: Match.is('ShapeOr', 'ShapeAnd') }, (state, _s, visit) =>
+    state.shapeExprs.forEach((shapeExpr) => labelledShape(shapeExpr, visit)),
   ),
-  Match.when({ type: 'ShapeNot' }, (s, _s, f) => labelledShape(s.shapeExpr, f)),
-  Match.when({ type: 'Shape' }, (s, _s, f) => {
-    s.extends?.forEach((e) => labelledShape(e, f));
-    if (s.expression !== undefined) labelledTriple(s.expression, f);
+  Match.when({ type: 'ShapeNot' }, (state, _s, visit) => labelledShape(state.shapeExpr, visit)),
+  Match.when({ type: 'Shape' }, (shape, _s, visit) => {
+    shape.extends?.forEach((extend) => labelledShape(extend, visit));
+    if (shape.expression !== undefined) labelledTriple(shape.expression, visit);
   }),
   Match.orElse(() => undefined),
 );
@@ -1200,7 +1228,8 @@ const labelledShapeExpr: (s: ShExJ.ShapeExpr, f: Visit) => void = Match.fn(
  * Calls `f` on each labelled triple expression of a shape expression, in
  * document order (each after the labelled expressions it contains).
  */
-const eachLabelled = (e: AnyShapeExpr, f: Visit): void => labelledShape(e, f);
+const eachLabelled = (shapeExprOrRef: AnyShapeExpr, visit: Visit): void =>
+  labelledShape(shapeExprOrRef, visit);
 
 const assemble = (
   statements: ReadonlyArray<Statement>,
@@ -1212,9 +1241,9 @@ const assemble = (
   const shapeIds = MutableHashSet.empty<string>();
   const productions = MutableHashSet.empty<string>();
   let error = Option.none<SemanticError>();
-  const production: Visit = (t, id) => {
+  const production: Visit = (tripleExpr, id) => {
     if (Option.isSome(error)) return;
-    const at = labelAt.get(t) ?? 0;
+    const at = labelAt.get(tripleExpr) ?? 0;
     if (MutableHashSet.has(shapeIds, id))
       error = Option.some({ message: `${id} is a shape expression`, at });
     else if (MutableHashSet.has(productions, id))
@@ -1223,19 +1252,21 @@ const assemble = (
   };
   const step = (
     start: Option.Option<AnyShapeExpr>,
-    s: Statement,
+    state: Statement,
   ): Result.Result<Option.Option<AnyShapeExpr>, SemanticError> => {
-    if (Predicate.isTagged(s, 'Import')) {
-      imports.push(s.iri);
+    if (Predicate.isTagged(state, 'Import')) {
+      imports.push(state.iri);
       return Result.succeed(start);
     }
-    if (Predicate.isTagged(s, 'Start')) {
-      if (Option.isSome(start)) return failAt('start already defined', s.at);
-      eachLabelled(s.expr, production);
-      return Option.isSome(error) ? Result.fail(error.value) : Result.succeed(Option.some(s.expr));
+    if (Predicate.isTagged(state, 'Start')) {
+      if (Option.isSome(start)) return failAt('start already defined', state.at);
+      eachLabelled(state.expr, production);
+      return Option.isSome(error)
+        ? Result.fail(error.value)
+        : Result.succeed(Option.some(state.expr));
     }
-    const { decl, at } = s;
-    decl.restricts?.forEach((r) => eachLabelled(r, production));
+    const { decl, at } = state;
+    decl.restricts?.forEach((restrict) => eachLabelled(restrict, production));
     eachLabelled(decl.shapeExpr, production);
     if (Option.isSome(error)) return Result.fail(error.value);
     if (MutableHashSet.has(productions, decl.id))
@@ -1248,15 +1279,15 @@ const assemble = (
   const noStart: Result.Result<Option.Option<AnyShapeExpr>, SemanticError> = Result.succeed(
     Option.none(),
   );
-  return Arr.reduce(statements, noStart, (acc, s) =>
-    Result.flatMap(acc, (start) => step(start, s)),
+  return Array.reduce(statements, noStart, (acc, state) =>
+    Result.flatMap(acc, (start) => step(start, state)),
   ).pipe(
     Result.map((start) => {
       const schema: Mutable<ShExJ.Schema> = { type: 'Schema' };
-      if (Arr.isReadonlyArrayNonEmpty(imports)) schema.imports = imports;
+      if (Array.isReadonlyArrayNonEmpty(imports)) schema.imports = imports;
       if (Option.isSome(startActs)) schema.startActs = startActs.value;
       if (Option.isSome(start)) schema.start = start.value;
-      if (Arr.isReadonlyArrayNonEmpty(shapes)) schema.shapes = shapes;
+      if (Array.isReadonlyArrayNonEmpty(shapes)) schema.shapes = shapes;
       return schema;
     }),
   );
@@ -1277,9 +1308,9 @@ const grammarError = (
   if (error.cause !== undefined) {
     return { message: error.cause.message, offset: offsetOf(tokens, input, error.cause.at) };
   }
-  const t = tokens[error.offset];
-  if (t?.type === 'ERROR') return { message: t.text, offset: t.start };
-  const found = t === undefined ? 'end of input' : quote(input.slice(t.start, t.end));
+  const token = tokens[error.offset];
+  if (token?.type === 'ERROR') return { message: token.text, offset: token.start };
+  const found = token === undefined ? 'end of input' : quote(input.slice(token.start, token.end));
   const expected = ParseError.formatExpected(error.expected);
   return {
     message: expected === '' ? `unexpected ${found}` : `expected ${expected}, found ${found}`,
@@ -1297,7 +1328,7 @@ export const parseShExC = (
   const parsed = Parser.parse(document, tokens);
   if (Result.isFailure(parsed)) return Result.fail(grammarError(input, tokens, parsed.failure));
   const [directives, startActs, statements] = parsed.success;
-  const schema = assemble(Arr.getSomes([...directives, ...statements]), startActs);
+  const schema = assemble(Array.getSomes([...directives, ...statements]), startActs);
   if (Result.isFailure(schema)) {
     return Result.fail({
       message: schema.failure.message,

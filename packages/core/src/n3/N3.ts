@@ -77,17 +77,17 @@ const runParser = (
       Parser.parse(input, { baseIri: Option.fromUndefinedOr(options?.baseIri), blankNodePrefix }),
     ),
   ).pipe(
-    Effect.catchDefect((e) =>
-      e instanceof Parser.SyntaxFailure
+    Effect.catchDefect((entry) =>
+      entry instanceof Parser.SyntaxFailure
         ? Effect.fail(
             new Serialization.RdfParseError({
               format: format.name,
-              message: e.message,
-              line: e.line,
-              column: e.column,
+              message: entry.message,
+              line: entry.line,
+              column: entry.column,
             }),
           )
-        : Effect.die(e),
+        : Effect.die(entry),
     ),
   );
 
@@ -120,6 +120,7 @@ export const parse: (
   });
   const doc = yield* runParser(input, options);
   yield* Effect.annotateCurrentSpan('n3.statements', doc.formula.size);
+
   return doc;
 });
 
@@ -138,7 +139,8 @@ export const parseDataset = (
     Effect.flatMap(Serialization.blankNodePrefix(options), (prefix) => {
       return Mapping.toDataset(doc, { blankNodePrefix: prefix }).pipe(
         Effect.mapError(
-          (e) => new Serialization.RdfParseError({ format: format.name, message: e.message }),
+          (error) =>
+            new Serialization.RdfParseError({ format: format.name, message: error.message }),
         ),
         Effect.map((dataset): Serialization.ParseResult => ({
           dataset,
@@ -207,9 +209,10 @@ export const serialize = (
   options?: SerializeOptions,
 ): Effect.Effect<string, Serialization.RdfSerializeError> =>
   Mapping.fromDataset(quads).pipe(
-    Effect.map((f) => serializeDocument(f, options)),
+    Effect.map((formula) => serializeDocument(formula, options)),
     Effect.mapError(
-      (e) => new Serialization.RdfSerializeError({ format: format.name, message: e.message }),
+      (error) =>
+        new Serialization.RdfSerializeError({ format: format.name, message: error.message }),
     ),
     Serialization.withSerializeSpan(trace),
   );

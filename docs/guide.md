@@ -51,10 +51,10 @@ const program = Effect.fn('program')(function* () {
   const { dataset } = yield* Turtle.parse(data);
 
   // 2. Query it with the typed SPARQL query builder (rows are typed from the projection).
-  const v = Q.vars('person', 'name', 'age');
+  const vars = Q.vars('person', 'name', 'age');
   const query = Q.select('name', 'age')
-    .where(Q.triple(v.person, ex('name'), v.name), Q.triple(v.person, ex('age'), v.age))
-    .orderBy(Q.asc(v.name));
+    .where(Q.triple(vars.person, ex('name'), vars.name), Q.triple(vars.person, ex('age'), vars.age))
+    .orderBy(Q.asc(vars.name));
   const people = yield* Q.decode(
     query,
     Schema.Struct({ name: TermSchema.string, age: TermSchema.integer }),
@@ -77,8 +77,6 @@ const program = Effect.fn('program')(function* () {
 
   return { people, report: ValidationReport.format(report), jsonld };
 });
-
-Effect.runPromise(program().pipe(Effect.provide(Evaluator.layer()))).then(console.log);
 ```
 
 ## Tracing

@@ -53,14 +53,15 @@ const formatsService = Effect.runSync(
   ),
 );
 
-const loadGraphData = (t: ProtocolTest): Dataset.Dataset =>
+const loadGraphData = (protocolTest: ProtocolTest): Dataset.Dataset =>
   Dataset.fromIterable(
-    t.graphData.flatMap((g) => {
-      const text = fs.readFileSync(g.file, 'utf8');
+    protocolTest.graphData.flatMap((graphDatum) => {
+      const text = fs.readFileSync(graphDatum.file, 'utf8');
       const parsed = Effect.runSync(NTriples.parse(text));
       return Array.from(
         parsed.dataset,
-        (q) => new Term.Quad(q.subject, q.predicate, q.object, Term.namedNode(g.name)),
+        (quad) =>
+          new Term.Quad(quad.subject, quad.predicate, quad.object, Term.namedNode(graphDatum.name)),
       );
     }),
   );
@@ -71,7 +72,7 @@ const parseRdf = (contentType: Option.Option<string>, text: string, baseIri: str
   const type = Option.getOrElse(contentType, () => '');
   const parser = Serialization.parserFor(formatsService, mediaType(type));
   if (Option.isNone(parser)) return Effect.fail(`No parser for ${type}`);
-  return Effect.map(parser.value.parse(text, { baseIri }), (r) => r.dataset);
+  return Effect.map(parser.value.parse(text, { baseIri }), (parseResult) => parseResult.dataset);
 };
 
 const toRequest = (
@@ -79,7 +80,8 @@ const toRequest = (
   authority: string,
   vars: MutableHashMap.MutableHashMap<string, string>,
 ) => {
-  const sub = (s: string) => Array.from(vars).reduce((out, [k, v]) => out.split(k).join(v), s);
+  const sub = (text: string) =>
+    Array.from(vars).reduce((out, [key, value]) => out.split(key).join(value), text);
   // The protocol tests' methods are HTTP method names.
   assert(HttpMethod.isHttpMethod(spec.method), `Unknown HTTP method ${spec.method}`);
   const request = HttpClientRequest.make(spec.method)(`http://${authority}${sub(spec.path)}`);
@@ -91,7 +93,7 @@ const toRequest = (
       ),
   });
   return spec.headers.reduce(
-    (r, [name, value]) => HttpClientRequest.setHeader(r, name, value),
+    (accumulated, [name, value]) => HttpClientRequest.setHeader(accumulated, name, value),
     withBody,
   );
 };
@@ -107,17 +109,17 @@ const servers: ReadonlyArray<readonly [string, MakeClient]> = [
   ['SparqlApi', SparqlApiBuilder.makeTestClient(SERVER_OPTIONS)],
 ];
 
-const runTest = (t: ProtocolTest, makeClient: MakeClient) =>
+const runTest = (protocolTest: ProtocolTest, makeClient: MakeClient) =>
   Effect.gen(function* () {
     const client = yield* makeClient;
     const vars = MutableHashMap.empty<string, string>();
     yield* Effect.forEach(
-      t.requests.entries(),
-      Effect.fnUntraced(function* ([i, spec]) {
-        const request = toRequest(spec, t.authority, vars);
+      protocolTest.requests.entries(),
+      Effect.fnUntraced(function* ([index, spec]) {
+        const request = toRequest(spec, protocolTest.authority, vars);
         const response = yield* client.execute(request);
         const text = yield* response.text;
-        const label = `request ${i + 1}: ${spec.method} ${spec.path} -> ${response.status} ${text.slice(0, 300)}`;
+        const label = `request ${index + 1}: ${spec.method} ${spec.path} -> ${response.status} ${text.slice(0, 300)}`;
         assert.strictEqual(statusMatches(response.status, spec.response.statuses), true, label);
         const contentType = response.headers['content-type'];
         if (Option.isSome(spec.response.expectedLocation)) {
@@ -157,7 +159,7 @@ const runTest = (t: ProtocolTest, makeClient: MakeClient) =>
         const expectedBody = spec.response.body;
         if (Option.isSome(expectedBody) && spec.method !== 'HEAD') {
           const expectedType =
-            spec.response.headers.find(([n]) => n.toLowerCase() === 'content-type')?.[1] ??
+            spec.response.headers.find(([name]) => name.toLowerCase() === 'content-type')?.[1] ??
             'text/turtle';
           const url = request.url;
           const expected = yield* parseRdf(Option.some(expectedType), expectedBody.value, url);
@@ -170,7 +172,7 @@ const runTest = (t: ProtocolTest, makeClient: MakeClient) =>
       }),
       { concurrency: 1, discard: true },
     );
-  }).pipe(withFreshServices(SparqlServer.layerMemoryServices(loadGraphData(t))));
+  }).pipe(withFreshServices(SparqlServer.layerMemoryServices(loadGraphData(protocolTest))));
 
 const protocolTests = exists ? readManifest(path.join(sparql11, 'protocol', 'manifest.ttl')) : [];
 const gspTests = exists
@@ -179,15 +181,19 @@ const gspTests = exists
 
 servers.forEach(([server, makeClient]) => {
   describe.skipIf(!exists)(`SPARQL 1.1 Protocol (${server})`, () => {
-    protocolTests.forEach((t) => {
-      it.effect(`${t.id.replace(/.*#/, '')}: ${t.name}`, () => runTest(t, makeClient));
+    protocolTests.forEach((protocolTest) => {
+      it.effect(`${protocolTest.id.replace(/.*#/, '')}: ${protocolTest.name}`, () =>
+        runTest(protocolTest, makeClient),
+      );
     });
   });
 
   describe.skipIf(!exists)(`SPARQL 1.1 Graph Store Protocol (${server})`, () => {
-    gspTests.forEach((t) => {
-      const unlisted = t.unlisted ? ' (defined but not listed in mf:entries)' : '';
-      it.effect(`${t.id.replace(/.*#/, '')}: ${t.name}${unlisted}`, () => runTest(t, makeClient));
+    gspTests.forEach((gspTest) => {
+      const unlisted = gspTest.unlisted ? ' (defined but not listed in mf:entries)' : '';
+      it.effect(`${gspTest.id.replace(/.*#/, '')}: ${gspTest.name}${unlisted}`, () =>
+        runTest(gspTest, makeClient),
+      );
     });
   });
 });
@@ -211,6 +217,7 @@ const fetchDescription = (makeClient: MakeClient, accept?: string) =>
       text,
       'http://www.example/sparql',
     );
+
     return { response, dataset };
   }).pipe(withFreshServices(SparqlServer.layerMemoryServices()));
 
@@ -246,23 +253,31 @@ servers.forEach(([server, makeClient]) => {
         const { dataset } = yield* fetchDescription(makeClient, 'text/turtle');
         const services = Dataset.subjectsOf(dataset, RDF_TYPE, Term.namedNode(`${SD}Service`));
         expect(services.length).toBeGreaterThan(0);
-        services.forEach((s) => {
+        services.forEach((service) => {
           // Every service has an endpoint and supported languages from the sd: vocabulary.
-          expect(Dataset.objectsOf(dataset, s, Term.namedNode(`${SD}endpoint`)).length).toBe(1);
-          const languages = Dataset.objectsOf(dataset, s, Term.namedNode(`${SD}supportedLanguage`));
+          expect(Dataset.objectsOf(dataset, service, Term.namedNode(`${SD}endpoint`)).length).toBe(
+            1,
+          );
+          const languages = Dataset.objectsOf(
+            dataset,
+            service,
+            Term.namedNode(`${SD}supportedLanguage`),
+          );
           expect(languages.length).toBeGreaterThan(0);
-          languages.forEach((l) => {
+          languages.forEach((language) => {
             expect([`${SD}SPARQL10Query`, `${SD}SPARQL11Query`, `${SD}SPARQL11Update`]).toContain(
-              Term.isNamedNode(l) ? l.value : '',
+              Term.isNamedNode(language) ? language.value : '',
             );
           });
-          Dataset.objectsOf(dataset, s, Term.namedNode(`${SD}defaultDataset`)).forEach((ds) => {
-            // An `sd:defaultDataset` value is a node, so it can be a subject.
-            assert(Term.isSubject(ds), 'Expected a node');
-            expect(
-              Dataset.has(dataset, Term.quad(ds, RDF_TYPE, Term.namedNode(`${SD}Dataset`))),
-            ).toBe(true);
-          });
+          Dataset.objectsOf(dataset, service, Term.namedNode(`${SD}defaultDataset`)).forEach(
+            (ds) => {
+              // An `sd:defaultDataset` value is a node, so it can be a subject.
+              assert(Term.isSubject(ds), 'Expected a node');
+              expect(
+                Dataset.has(dataset, Term.quad(ds, RDF_TYPE, Term.namedNode(`${SD}Dataset`))),
+              ).toBe(true);
+            },
+          );
         });
       }),
     );

@@ -4,24 +4,28 @@ import * as Schema from 'effect/Schema';
 import { Dataset, Term, TermJson } from '../src/index.ts';
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
-const s = Term.namedNode('http://example.org/s');
-const p = Term.namedNode('http://example.org/p');
-const g = Term.namedNode('http://example.org/g');
+const firstNamedNode = Term.namedNode('http://example.org/s');
+const secondNamedNode = Term.namedNode('http://example.org/p');
+const thirdNamedNode = Term.namedNode('http://example.org/g');
 const nested = Term.triple(
-  Term.triple(s, p, Term.literal('o')),
-  p,
-  Term.triple(Term.blankNode('b'), p, Term.literal('1', Term.namedNode(`${XSD}integer`))),
+  Term.triple(firstNamedNode, secondNamedNode, Term.literal('o')),
+  secondNamedNode,
+  Term.triple(
+    Term.blankNode('b'),
+    secondNamedNode,
+    Term.literal('1', Term.namedNode(`${XSD}integer`)),
+  ),
 );
 
 const terms: ReadonlyArray<Term.Term> = [
-  s,
+  firstNamedNode,
   Term.blankNode('b0'),
   Term.literal('plain'),
   Term.literal('42', Term.namedNode(`${XSD}integer`)),
   Term.literal('hi', 'en'),
   Term.literal('مرحبا', { language: 'ar', direction: 'rtl' }),
   Term.literal('hi', { language: 'en', direction: 'ltr' }),
-  Term.triple(s, p, Term.literal('o')),
+  Term.triple(firstNamedNode, secondNamedNode, Term.literal('o')),
   nested,
   Term.variable('x'),
   Term.defaultGraph,
@@ -54,7 +58,10 @@ describe('TermJson', () => {
   });
 
   it('uses the SPARQL JSON results shape plus the extensions', () => {
-    expect(roundTrip(Term.TermSchema, s)).toStrictEqual({ type: 'uri', value: s.value });
+    expect(roundTrip(Term.TermSchema, firstNamedNode)).toStrictEqual({
+      type: 'uri',
+      value: firstNamedNode.value,
+    });
     expect(roundTrip(Term.TermSchema, Term.literal('hi', 'en'))).toStrictEqual({
       type: 'literal',
       value: 'hi',
@@ -76,7 +83,7 @@ describe('TermJson', () => {
   });
 
   it('round-trips through the narrower declarations', () => {
-    expect(roundTrips(Term.NamedNodeSchema, s)).toBe(true);
+    expect(roundTrips(Term.NamedNodeSchema, firstNamedNode)).toBe(true);
     expect(roundTrips(Term.BlankNodeSchema, Term.blankNode('b'))).toBe(true);
     expect(roundTrips(Term.LiteralSchema, Term.literal('x', 'fr'))).toBe(true);
     expect(roundTrips(Term.VariableSchema, Term.variable('v'))).toBe(true);
@@ -93,7 +100,7 @@ describe('TermJson', () => {
       type: 'triple',
       value: {
         subject: { type: 'literal', value: 'x' },
-        predicate: { type: 'uri', value: p.value },
+        predicate: { type: 'uri', value: secondNamedNode.value },
         object: { type: 'literal', value: 'y' },
       },
     };
@@ -104,22 +111,32 @@ describe('TermJson', () => {
   });
 
   it('round-trips quads, omitting the default graph', () => {
-    expect(roundTrip(Term.QuadSchema, Term.quad(s, p, Term.literal('o')))).toStrictEqual({
-      subject: { type: 'uri', value: s.value },
-      predicate: { type: 'uri', value: p.value },
+    expect(
+      roundTrip(Term.QuadSchema, Term.quad(firstNamedNode, secondNamedNode, Term.literal('o'))),
+    ).toStrictEqual({
+      subject: { type: 'uri', value: firstNamedNode.value },
+      predicate: { type: 'uri', value: secondNamedNode.value },
       object: { type: 'literal', value: 'o' },
     });
-    expect(roundTrip(Term.QuadSchema, Term.quad(Term.blankNode('x'), p, nested, g))).toMatchObject({
-      graph: { type: 'uri', value: g.value },
+    expect(
+      roundTrip(
+        Term.QuadSchema,
+        Term.quad(Term.blankNode('x'), secondNamedNode, nested, thirdNamedNode),
+      ),
+    ).toMatchObject({
+      graph: { type: 'uri', value: thirdNamedNode.value },
     });
-    roundTrip(Term.QuadSchema, Term.quad(nested, p, s, Term.blankNode('g')));
+    roundTrip(
+      Term.QuadSchema,
+      Term.quad(nested, secondNamedNode, firstNamedNode, Term.blankNode('g')),
+    );
   });
 
   it('round-trips datasets with named graphs, in sorted order', () => {
     const ds = Dataset.make(
-      Term.quad(s, p, Term.literal('b'), g),
-      Term.quad(s, p, Term.literal('a')),
-      Term.quad(nested, p, Term.literal('c', 'en'), Term.blankNode('g2')),
+      Term.quad(firstNamedNode, secondNamedNode, Term.literal('b'), thirdNamedNode),
+      Term.quad(firstNamedNode, secondNamedNode, Term.literal('a')),
+      Term.quad(nested, secondNamedNode, Term.literal('c', 'en'), Term.blankNode('g2')),
     );
     const json = roundTrip(Dataset.DatasetSchema, ds);
     expect(json).toStrictEqual(Dataset.toSortedArray(ds).map(Term.quadToJson));

@@ -6,9 +6,10 @@ import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import { Grammar, Lexical } from '../../src/ntriples/index.ts';
 
-const parse = <A>(p: Parser.Parser<A>, input: string) =>
-  Result.getOrUndefined(Parser.parse(p, input));
-const fails = <A>(p: Parser.Parser<A>, input: string) => Result.isFailure(Parser.parse(p, input));
+const parse = <A>(parser: Parser.Parser<A>, input: string) =>
+  Result.getOrUndefined(Parser.parse(parser, input));
+const fails = <A>(parser: Parser.Parser<A>, input: string) =>
+  Result.isFailure(Parser.parse(parser, input));
 
 describe('Grammar', () => {
   it('has the character classes of Lexical', () => {
@@ -21,19 +22,21 @@ describe('Grammar', () => {
     ];
     // Every BMP code point but the surrogates, then every 97th astral one
     const codePoints = [
-      ...Array.from({ length: 0x10000 }, (_, c) => c),
+      ...Array.from({ length: 0x10000 }, (_, index) => index),
       ...Array.from(
         { length: Math.floor((0x10ffff - 0x10000) / 97) + 1 },
-        (_, i) => 0x10000 + i * 97,
+        (_, index) => 0x10000 + index * 97,
       ),
-    ].filter((c) => c < 0xd800 || c > 0xdfff);
+    ].filter((code) => code < 0xd800 || code > 0xdfff);
     const mismatches = sets.flatMap(([set, predicate]) => {
       const one = Compiler.jit(Token.oneOf(set));
       return codePoints
         .filter(
-          (c) => Result.isSuccess(Parser.parse(one, String.fromCodePoint(c))) !== predicate(c),
+          (codePoint) =>
+            Result.isSuccess(Parser.parse(one, String.fromCodePoint(codePoint))) !==
+            predicate(codePoint),
         )
-        .map((c) => `U+${c.toString(16)}`);
+        .map((codePoint) => `U+${codePoint.toString(16)}`);
     });
     expect(mismatches).toEqual([]);
   });

@@ -53,8 +53,8 @@ describe('TermCodec', () => {
     expect(Result.isFailure(decodes(TermCodec.value, iri))).toBe(true);
     expect(decodes(TermCodec.number, typed('2.5', 'decimal'))).toStrictEqual(Result.succeed(2.5));
     expect(Result.isFailure(decodes(TermCodec.number, Term.literal('x')))).toBe(true);
-    const d = Schema.decodeSync(TermCodec.decimal)(Xsd.integer(4));
-    expect(BigDecimal.format(d)).toBe('4');
+    const bigDecimal = Schema.decodeSync(TermCodec.decimal)(Xsd.integer(4));
+    expect(BigDecimal.format(bigDecimal)).toBe('4');
     expect(Result.isFailure(decodes(TermCodec.decimal, Term.literal('x')))).toBe(true);
     expect(Result.isFailure(decodes(TermCodec.boolean, Xsd.integer(1)))).toBe(true);
     const date = Schema.decodeSync(TermCodec.date)(typed('2024-06-15', 'date'));

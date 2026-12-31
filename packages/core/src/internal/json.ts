@@ -19,7 +19,7 @@ import type * as TermJson from '../TermJson.ts';
 export const parse = (text: string): Result.Result<Schema.Json, SyntaxError> =>
   Result.try({
     try: (): Schema.Json => JSON.parse(text),
-    catch: (e) => (e instanceof SyntaxError ? e : new SyntaxError(String(e))),
+    catch: (entry) => (entry instanceof SyntaxError ? entry : new SyntaxError(String(entry))),
   });
 
 /**

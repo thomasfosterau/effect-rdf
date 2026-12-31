@@ -1,9 +1,9 @@
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 
 const fastest = (run: () => void): number =>
-  Arr.reduce(
-    Arr.makeBy(3, () => {
+  Array.reduce(
+    Array.makeBy(3, () => {
       const start = performance.now();
       run();
       return performance.now() - start;
@@ -18,12 +18,12 @@ const fastest = (run: () => void): number =>
  * test asserts the ratio rather than an absolute budget. Pick `n` so `run(n)` takes a few
  * milliseconds: below that, timer resolution dominates.
  */
-export const growth = (run: (n: number) => void, n: number): number => {
-  run(n); // warm the JIT
+export const growth = (run: (n: number) => void, count: number): number => {
+  run(count); // warm the JIT
   return (
-    fastest(() => run(8 * n)) /
+    fastest(() => run(8 * count)) /
     Math.max(
-      fastest(() => run(n)),
+      fastest(() => run(count)),
       0.5,
     )
   );

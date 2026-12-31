@@ -65,16 +65,16 @@ const blankNode = Parser.preceded(
   Parser.cut(Token.takeTill([whitespace, ')'], { min: 1 })),
 ).pipe(Parser.map((label) => Term.blankNode(label)));
 
-const quoted = (q: '"' | "'") => {
-  const long = q.repeat(3);
+const quoted = (query: '"' | "'") => {
+  const long = query.repeat(3);
   return Parser.alt(
     Parser.delimited(
       Token.literal(long),
       Parser.cut(
         Ascii.escaped(
           Parser.alt(
-            Token.takeTill(['\\', q], { min: 1 }),
-            Parser.terminated(Token.literal(q), Parser.not(Token.literal(q + q))),
+            Token.takeTill(['\\', query], { min: 1 }),
+            Parser.terminated(Token.literal(query), Parser.not(Token.literal(query + query))),
           ),
           '\\',
           escape,
@@ -83,9 +83,9 @@ const quoted = (q: '"' | "'") => {
       Parser.cut(Token.literal(long)),
     ),
     Parser.delimited(
-      Token.literal(q),
-      Parser.cut(Ascii.escaped(Token.takeTill(['\\', q], { min: 1 }), '\\', escape)),
-      Parser.cut(Token.literal(q)),
+      Token.literal(query),
+      Parser.cut(Ascii.escaped(Token.takeTill(['\\', query], { min: 1 }), '\\', escape)),
+      Parser.cut(Token.literal(query)),
     ),
   );
 };
@@ -118,16 +118,16 @@ const literal = Parser.seq(
 ).pipe(
   Parser.map(([lex, suffix]): Term.Literal => {
     if (Option.isNone(suffix)) return Term.literal(lex);
-    const s = suffix.value;
-    if (Array.isArray(s)) {
-      const [language, direction] = s;
+    const value = suffix.value;
+    if (Array.isArray(value)) {
+      const [language, direction] = value;
       return Option.isSome(direction)
         ? Term.literal(lex, { language, direction: direction.value })
         : Term.literal(lex, language);
     }
     // SAFETY: a non-array suffix is the `^^` datatype, which the `iri` parser produces as a named
     // node.
-    return Term.literal(lex, s);
+    return Term.literal(lex, value);
   }),
 );
 
@@ -145,15 +145,18 @@ const number = Parser.taken(
     ),
   ),
 ).pipe(
-  Parser.map((v) =>
-    Term.literal(v, /[eE]/.test(v) ? xsdDouble : v.includes('.') ? xsdDecimal : xsdInteger),
+  Parser.map((value) =>
+    Term.literal(
+      value,
+      /[eE]/.test(value) ? xsdDouble : value.includes('.') ? xsdDecimal : xsdInteger,
+    ),
   ),
 );
 
 const boolean = Parser.terminated(
   Parser.alt(Token.literal('true'), Token.literal('false')),
   Parser.not(Token.oneOf([...alphanumeric, '_'])),
-).pipe(Parser.map((v) => Term.literal(v, xsdBoolean)));
+).pipe(Parser.map((value) => Term.literal(value, xsdBoolean)));
 
 const tripleTerm: Parser.Parser<Term.Triple> = Parser.preceded(
   Token.literal('<<('),
@@ -170,7 +173,9 @@ const tripleTerm: Parser.Parser<Term.Triple> = Parser.preceded(
 ).pipe(
   // The three parts come from `term`; like the other results formats, a triple term's parts are
   // not checked again.
-  Parser.map(([s, p, o]) => Term.triple<any, any, any>(s, p, o)),
+  Parser.map(([firstGroundTerm, secondGroundTerm, thirdGroundTerm]) =>
+    Term.triple<any, any, any>(firstGroundTerm, secondGroundTerm, thirdGroundTerm),
+  ),
 );
 
 const term: Parser.Parser<Term.GroundTerm> = Parser.preceded(

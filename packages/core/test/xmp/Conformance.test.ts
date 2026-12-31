@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert, describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -21,24 +21,24 @@ const corpus = path.join(suites, 'veraPDF-corpus');
 const exists = fs.existsSync(corpus);
 
 const walk = (dir: string): Array<string> =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    return e.isDirectory() ? (e.name === '.git' ? [] : walk(p)) : [p];
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const joinResult = path.join(dir, entry.name);
+    return entry.isDirectory() ? (entry.name === '.git' ? [] : walk(joinResult)) : [joinResult];
   });
 
-const files = exists ? walk(corpus).filter((f) => f.endsWith('.pdf')) : [];
-const isPass = (f: string) => /-pass-/.test(path.basename(f));
+const files = exists ? walk(corpus).filter((field) => field.endsWith('.pdf')) : [];
+const isPass = (field: string) => /-pass-/.test(path.basename(field));
 const passing = files.filter(isPass);
-const failing = files.filter((f) => !isPass(f));
+const failing = files.filter((file) => !isPass(file));
 
 /** The last packet of a file: an incremental update appends the newer one. */
 const lastPacket = (file: string) =>
-  Arr.last(Packet.findAll(new Uint8Array(fs.readFileSync(file))));
+  Array.last(Packet.findAll(new Uint8Array(fs.readFileSync(file))));
 
 /** The PDF/A part a corpus section tests (`PDF_A-2b/…`, `Isartor test files/PDFA-1b/…`). */
 const sectionPart = (file: string): Option.Option<number> =>
-  Option.map(Option.fromNullishOr(/PDF_?A-(\d)/.exec(path.relative(corpus, file))), (m) =>
-    Number(m[1]),
+  Option.map(Option.fromNullishOr(/PDF_?A-(\d)/.exec(path.relative(corpus, file))), (match) =>
+    Number(match[1]),
   );
 
 const readPacketMetadata = (file: string) => {
@@ -52,7 +52,7 @@ describe.skipIf(!exists)('veraPDF corpus', () => {
     expect(passing.length).toBeGreaterThan(400);
   });
 
-  it.each(passing.map((f) => [path.relative(corpus, f), f] as const))(
+  it.each(passing.map((field) => [path.relative(corpus, field), field] as const))(
     'reads the XMP of %s',
     (_, file) => {
       expect(Exit.isSuccess(readPacketMetadata(file))).toBe(true);
@@ -61,8 +61,8 @@ describe.skipIf(!exists)('veraPDF corpus', () => {
 
   it.each(
     passing
-      .filter((f) => f.includes('identification'))
-      .map((f) => [path.relative(corpus, f), f] as const),
+      .filter((field) => field.includes('identification'))
+      .map((field) => [path.relative(corpus, field), field] as const),
   )('reads the PDF/A identification of %s', (_, file) => {
     const exit = readPacketMetadata(file);
     assert(Exit.isSuccess(exit));
@@ -71,8 +71,8 @@ describe.skipIf(!exists)('veraPDF corpus', () => {
 
   it('fails a malformed packet with an error, never a defect', () => {
     const defects = failing.filter((file) =>
-      Option.exists(lastPacket(file), (p) => {
-        const exit = Effect.runSyncExit(Xmp.parseMetadata(p.text));
+      Option.exists(lastPacket(file), (packet) => {
+        const exit = Effect.runSyncExit(Xmp.parseMetadata(packet.text));
         return Exit.isFailure(exit) && Cause.hasDies(exit.cause);
       }),
     );

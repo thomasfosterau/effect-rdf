@@ -60,7 +60,7 @@ export const Cls = {
 } as const;
 
 /** All comparison classes. */
-export const ALL_CLASSES: ReadonlyArray<number> = Array.from({ length: 15 }, (_, i) => i);
+export const ALL_CLASSES: ReadonlyArray<number> = Array.from({ length: 15 }, (_, index) => index);
 
 /** Classes of literals that are well-formed and of a known datatype. */
 export const WELL_FORMED_KNOWN: ReadonlyArray<number> = [1, 2, 3, 4, 6, 7, 8, 11, 13];
@@ -81,15 +81,15 @@ const TEMPORAL = MutableHashSet.fromIterable(
     'duration',
     'dayTimeDuration',
     'yearMonthDuration',
-  ].map((l) => XSD + l),
+  ].map((line) => XSD + line),
 );
 
 const MAX_SAFE = 2n ** 53n;
 
-const decimalDigits = (d: BigDecimal.BigDecimal): number => {
-  const n = BigDecimal.normalize(d);
-  const v = n.value < 0n ? -n.value : n.value;
-  return v.toString().length;
+const decimalDigits = (bigDecimal: BigDecimal.BigDecimal): number => {
+  const normalizeResult = BigDecimal.normalize(bigDecimal);
+  const value = normalizeResult.value < 0n ? -normalizeResult.value : normalizeResult.value;
+  return value.toString().length;
 };
 
 /** A term's comparison class and, for numbers and booleans, its numeric value. */
@@ -106,21 +106,23 @@ const withNumber = (cls: number, num: number): Classification => ({ cls, num: Op
 // Built once: `classify` runs it for every numeric literal.
 const numericClass = Match.type<Xsd.Value>().pipe(
   Match.withReturnType<Classification>(),
-  Match.tag('Integer', (v) =>
-    v.value <= MAX_SAFE && v.value >= -MAX_SAFE
-      ? withNumber(Cls.SafeNumber, Number(v.value))
-      : withNumber(Cls.UnsafeNumber, Number(v.value)),
+  Match.tag('Integer', (integer) =>
+    integer.value <= MAX_SAFE && integer.value >= -MAX_SAFE
+      ? withNumber(Cls.SafeNumber, Number(integer.value))
+      : withNumber(Cls.UnsafeNumber, Number(integer.value)),
   ),
-  Match.tag('Decimal', (v) =>
-    decimalDigits(v.value) <= 15
-      ? withNumber(Cls.SafeNumber, Number(BigDecimal.format(v.value)))
-      : withNumber(Cls.UnsafeNumber, BigDecimal.toNumberUnsafe(v.value)),
+  Match.tag('Decimal', (decimal) =>
+    decimalDigits(decimal.value) <= 15
+      ? withNumber(Cls.SafeNumber, Number(BigDecimal.format(decimal.value)))
+      : withNumber(Cls.UnsafeNumber, BigDecimal.toNumberUnsafe(decimal.value)),
   ),
-  Match.tag('Float', (v) =>
-    Number.isFinite(v.value) ? withNumber(Cls.Float, v.value) : noNumber(Cls.SpecialFloat),
+  Match.tag('Float', (float) =>
+    Number.isFinite(float.value) ? withNumber(Cls.Float, float.value) : noNumber(Cls.SpecialFloat),
   ),
-  Match.tag('Double', (v) =>
-    Number.isFinite(v.value) ? withNumber(Cls.Double, v.value) : noNumber(Cls.SpecialFloat),
+  Match.tag('Double', (double) =>
+    Number.isFinite(double.value)
+      ? withNumber(Cls.Double, double.value)
+      : noNumber(Cls.SpecialFloat),
   ),
   Match.orElse(() => noNumber(Cls.IllFormedNumeric)),
 );
@@ -148,8 +150,8 @@ const classifyTerm = Match.type<Term.GroundTerm>().pipe(
     const valid = Xsd.isValidLexical(dt, term.value);
     if (Xsd.isNumericDatatype(dt)) {
       if (!valid) return ILL_FORMED_NUMERIC;
-      const v = Xsd.toValue(term);
-      return numericClass(v);
+      const value = Xsd.toValue(term);
+      return numericClass(value);
     }
     if (!valid) return ILL_FORMED;
     if (dt === `${XSD}boolean`) {
@@ -268,9 +270,9 @@ const datatypes = MutableHashMap.empty<string, Term.NamedNode>();
 
 const datatype = (iri: string): Term.NamedNode =>
   Option.getOrElse(MutableHashMap.get(datatypes, iri), () => {
-    const n = Term.namedNode(iri);
-    if (MutableHashMap.size(datatypes) < 10_000) MutableHashMap.set(datatypes, iri, n);
-    return n;
+    const namedNode = Term.namedNode(iri);
+    if (MutableHashMap.size(datatypes) < 10_000) MutableHashMap.set(datatypes, iri, namedNode);
+    return namedNode;
   });
 
 // Built once: `decode` runs for every term a query result reads back.
@@ -286,8 +288,10 @@ const decodeRow = Match.fn(
       new Term.Literal(value, datatype(dt), lang, dir === 'ltr' || dir === 'rtl' ? dir : undefined),
   ),
   Match.orElse((_kind, _k, value) => {
-    const [s = Number.NaN, p = Number.NaN, o = Number.NaN] = value.split(' ').map(Number);
-    return [s, p, o];
+    const [start = Number.NaN, position = Number.NaN, offset = Number.NaN] = value
+      .split(' ')
+      .map(Number);
+    return [start, position, offset];
   }),
 );
 

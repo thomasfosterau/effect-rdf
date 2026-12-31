@@ -249,13 +249,13 @@ export const results = (
             ),
           onSome: (events) =>
             Effect.succeed(
-              Stream.mapError(events, (e) =>
-                ClientErrors.isSparqlClientError(e)
-                  ? e
+              Stream.mapError(events, (error) =>
+                ClientErrors.isSparqlClientError(error)
+                  ? error
                   : new ClientErrors.MalformedResponseError({
-                      message: e.message,
+                      message: error.message,
                       contentType: body.mediaType,
-                      cause: e,
+                      cause: error,
                     }),
               ),
             ),
@@ -277,11 +277,11 @@ const parseRdf = (body: Body, baseIri: string): Effect.Effect<Dataset.Dataset, A
         Effect.flatMap((text) =>
           parser.parse(text, { baseIri }).pipe(
             Effect.mapError(
-              (e) =>
+              (error) =>
                 new ClientErrors.MalformedResponseError({
-                  message: Serialization.formatError(e),
+                  message: Serialization.formatError(error),
                   contentType: body.mediaType,
-                  cause: e,
+                  cause: error,
                 }),
             ),
           ),

@@ -6,7 +6,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
@@ -33,27 +33,27 @@ export interface DatePattern {
 /** Timezone offsets by marker length (`x`, `xx`, `xxx`); `X…` also allows `Z`. */
 const TZ_OFFSETS = ['[+-]\\d{2}(?:\\d{2})?', '[+-]\\d{4}', '[+-]\\d{2}:\\d{2}'];
 
-const field = (f: Field, source: string): Option.Option<Token> =>
-  Option.some({ field: Option.some(f), source: `(${source})` });
+const field = (value: Field, source: string): Option.Option<Token> =>
+  Option.some({ field: Option.some(value), source: `(${source})` });
 
-const tzOffset = (n: number, allowZ: boolean): Option.Option<Token> =>
-  Option.flatMap(Arr.get(TZ_OFFSETS, n - 1), (offset) =>
+const tzOffset = (count: number, allowZ: boolean): Option.Option<Token> =>
+  Option.flatMap(Array.get(TZ_OFFSETS, count - 1), (offset) =>
     field('tz', allowZ ? `Z|${offset}` : offset),
   );
 
 const tokenize = (pattern: string): ReadonlyArray<string> => pattern.match(/(.)\1*/gu) ?? [];
 
-/** A field symbol of exactly `n` letters (`yyyy`, `HH`, …). */
+/** A field symbol of exactly `count` letters (`yyyy`, `HH`, …). */
 const exactly =
-  (n: number, f: Field, source: string) =>
+  (count: number, value: Field, source: string) =>
   (length: number): Option.Option<Token> =>
-    length === n ? field(f, source) : Option.none();
+    length === count ? field(value, source) : Option.none();
 
 /** A one- or two-letter numeric field (`M` / `MM`, `d` / `dd`). */
 const oneOrTwo =
-  (f: Field) =>
+  (value: Field) =>
   (length: number): Option.Option<Token> =>
-    length > 2 ? Option.none() : field(f, length === 2 ? '\\d{2}' : '\\d{1,2}');
+    length > 2 ? Option.none() : field(value, length === 2 ? '\\d{2}' : '\\d{1,2}');
 
 /** The field symbols this implementation recognises, by letter. */
 const symbols: Readonly<Record<string, (length: number) => Option.Option<Token>>> = {
@@ -86,20 +86,20 @@ const compileToken = (run: string): Option.Option<Token> =>
  * @internal
  */
 export const compile = (pattern: string): Option.Option<DatePattern> => {
-  const tokens = Arr.map(tokenize(pattern), compileToken);
-  if (!Arr.every(tokens, Option.isSome) || !Arr.isReadonlyArrayNonEmpty(tokens))
+  const tokens = Array.map(tokenize(pattern), compileToken);
+  if (!Array.every(tokens, Option.isSome) || !Array.isReadonlyArrayNonEmpty(tokens))
     return Option.none();
-  const compiled = Arr.getSomes(tokens);
-  const fields = Arr.getSomes(Arr.map(compiled, (t) => t.field));
-  const has = (f: Field) => Arr.contains(fields, f);
+  const compiled = Array.getSomes(tokens);
+  const fields = Array.getSomes(Array.map(compiled, (token) => token.field));
+  const has = (value: Field) => Array.contains(fields, value);
   const hasDate = has('year') || has('month') || has('day');
   const hasTime = has('hour') || has('minute') || has('second');
-  if (Arr.length(Arr.dedupe(fields)) !== Arr.length(fields)) return Option.none();
+  if (Array.length(Array.dedupe(fields)) !== Array.length(fields)) return Option.none();
   if (has('fraction') && !has('second')) return Option.none();
   return Option.some({
     regex: new RegExp(
-      `^${Arr.join(
-        Arr.map(compiled, (t) => t.source),
+      `^${Array.join(
+        Array.map(compiled, (token) => token.source),
         '',
       )}$`,
       'u',
@@ -110,7 +110,7 @@ export const compile = (pattern: string): Option.Option<DatePattern> => {
   });
 };
 
-const pad = (s: string, n: number): string => s.padStart(n, '0');
+const pad = (text: string, count: number): string => text.padStart(count, '0');
 
 const timezone = (tz: string): string => {
   if (tz === 'Z') return 'Z';
@@ -136,13 +136,16 @@ interface Fields {
   readonly tz: string;
 }
 
-const fieldsOf = (m: RegExpExecArray, pattern: DatePattern): Fields => {
-  const values = Arr.map(pattern.fields, (f, i) => [f, m[i + 1] ?? ''] as const);
-  const get = (f: Field, otherwise: string): string =>
+const fieldsOf = (match: RegExpExecArray, pattern: DatePattern): Fields => {
+  const values = Array.map(
+    pattern.fields,
+    (value, index) => [value, match[index + 1] ?? ''] as const,
+  );
+  const get = (innerField: Field, otherwise: string): string =>
     Option.getOrElse(
       Option.map(
-        Arr.findFirst(values, ([g]) => g === f),
-        ([, v]) => v,
+        Array.findFirst(values, ([group]) => group === innerField),
+        ([, value]) => value,
       ),
       () => otherwise,
     );
@@ -156,13 +159,13 @@ const fieldsOf = (m: RegExpExecArray, pattern: DatePattern): Fields => {
 };
 
 const validDate = (date: string): boolean => {
-  const [y = 0, mo = 0, d = 0] = Arr.map(date.split('-'), Number);
-  return mo >= 1 && mo <= 12 && d >= 1 && d <= daysInMonth(y, mo);
+  const [yValue = 0, mo = 0, delta = 0] = Array.map(date.split('-'), Number);
+  return mo >= 1 && mo <= 12 && delta >= 1 && delta <= daysInMonth(yValue, mo);
 };
 
 const validTime = (time: string): boolean => {
-  const [h = 0, mi = 0, s = 0] = Arr.map(time.split(':'), Number);
-  return h <= 23 && mi <= 59 && s < 60;
+  const [step = 0, mi = 0, start = 0] = Array.map(time.split(':'), Number);
+  return step <= 23 && mi <= 59 && start < 60;
 };
 
 const lexicalFor = (
@@ -193,8 +196,8 @@ export const parse = (
 ): Result.Result<string, string> =>
   Option.match(Option.fromNullishOr(pattern.regex.exec(text)), {
     onNone: () => Result.fail('does not match the format'),
-    onSome: (m) => {
-      const fields = fieldsOf(m, pattern);
+    onSome: (match) => {
+      const fields = fieldsOf(match, pattern);
       if (pattern.hasDate && !validDate(fields.date)) return Result.fail('is not a valid date');
       if (pattern.hasTime && !validTime(fields.time)) return Result.fail('is not a valid time');
       return lexicalFor(fields, pattern, base);

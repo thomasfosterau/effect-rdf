@@ -5,7 +5,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Record from 'effect/Record';
@@ -214,8 +214,10 @@ export const terms: Readonly<Record<string, string>> = {
   role: 'http://www.w3.org/1999/xhtml/vocab#role',
   maximum: `${CSVW}maxInclusive`,
   minimum: `${CSVW}minInclusive`,
-  ...Record.fromEntries(Arr.map(xsdTerms, (t) => [t, `${XSD}${t}`] as const)),
-  ...Record.fromEntries(Arr.map(csvwClasses, (t) => [t, `${CSVW}${t}`] as const)),
+  ...Record.fromEntries(Array.map(xsdTerms, (xsdTerm) => [xsdTerm, `${XSD}${xsdTerm}`] as const)),
+  ...Record.fromEntries(
+    Array.map(csvwClasses, (csvwClass) => [csvwClass, `${CSVW}${csvwClass}`] as const),
+  ),
   ...Record.map(csvwProperties, (local) => `${CSVW}${local}`),
 };
 
@@ -227,8 +229,8 @@ const PREFIXED = /^([A-Za-z][\w.-]*):(.*)$/;
  * @internal
  */
 export const expandPrefixed = (value: string): Option.Option<string> =>
-  Option.flatMap(Option.fromNullishOr(PREFIXED.exec(value)), (m) =>
-    Option.map(Record.get(prefixes, m[1] ?? ''), (ns) => ns + (m[2] ?? '')),
+  Option.flatMap(Option.fromNullishOr(PREFIXED.exec(value)), (match) =>
+    Option.map(Record.get(prefixes, match[1] ?? ''), (ns) => ns + (match[2] ?? '')),
   );
 
 /**
@@ -250,14 +252,14 @@ export const expand = (value: string): string =>
 export const isAbsoluteUrl = (value: string): boolean => /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value);
 
 // Longest namespace first; `dc` and `dcterms` share one, and `dc` wins.
-const compactable: ReadonlyArray<readonly [string, string]> = Arr.sort(
-  Arr.filter(Record.toEntries(prefixes), ([prefix]) => prefix !== 'dcterms'),
+const compactable: ReadonlyArray<readonly [string, string]> = Array.sort(
+  Array.filter(Record.toEntries(prefixes), ([prefix]) => prefix !== 'dcterms'),
   Order.mapInput(Order.Number, ([, ns]: readonly [string, string]) => -ns.length),
 );
 
 const termOf: Readonly<Record<string, string>> = Record.fromEntries(
-  Arr.map(
-    Arr.filter(Record.toEntries(terms), ([term]) => !Record.has(prefixes, term)),
+  Array.map(
+    Array.filter(Record.toEntries(terms), ([term]) => !Record.has(prefixes, term)),
     ([term, iri]) => [iri, term] as const,
   ),
 );
@@ -274,7 +276,7 @@ export const compact = (url: string): string =>
     : Option.getOrElse(Record.get(termOf, url), () =>
         Option.getOrElse(
           Option.map(
-            Arr.findFirst(compactable, ([, ns]) => url.startsWith(ns) && url.length > ns.length),
+            Array.findFirst(compactable, ([, ns]) => url.startsWith(ns) && url.length > ns.length),
             ([prefix, ns]) => `${prefix}:${url.slice(ns.length)}`,
           ),
           () => url,

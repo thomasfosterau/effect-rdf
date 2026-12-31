@@ -2,7 +2,7 @@ import * as Dataset from '../../Dataset.ts';
 import * as PrefixMap from '../../PrefixMap.ts';
 import * as Serialization from '../../Serialization.ts';
 import * as Term from '../../Term.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
@@ -109,7 +109,7 @@ export const parseStream =
               Effect.try({
                 try: (): readonly [undefined, ReadonlyArray<Term.Quad>] => [
                   undefined,
-                  Arr.flatMap(chunks, (chunk) =>
+                  Array.flatMap(chunks, (chunk) =>
                     chunk === END ? parser.end() : parser.feed(chunk),
                   ),
                 ],

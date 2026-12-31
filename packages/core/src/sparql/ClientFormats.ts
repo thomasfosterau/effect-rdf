@@ -7,7 +7,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import type * as Layer from 'effect/Layer';
 import * as Serialization from '../Serialization.ts';
 import * as JsonLd from '../jsonld/JsonLd.ts';
@@ -63,8 +63,10 @@ export const layer: Layer.Layer<Serialization.Formats> = Serialization.layer(...
  * @category negotiation
  */
 export const acceptHeader = (formats: Serialization.Formats['Service']): string => {
-  const types = Arr.dedupe(formats.parsers.map((p) => p.format.mediaType));
+  const types = Array.dedupe(formats.parsers.map((parser) => parser.format.mediaType));
   return types
-    .map((t, i) => (i === 0 ? t : `${t};q=${Math.max(0.1, 1 - i * 0.1).toFixed(1)}`))
+    .map((type, index) =>
+      index === 0 ? type : `${type};q=${Math.max(0.1, 1 - index * 0.1).toFixed(1)}`,
+    )
     .join(', ');
 };

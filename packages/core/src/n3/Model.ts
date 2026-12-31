@@ -27,11 +27,11 @@
  * @since 0.1.0
  */
 import * as Option from 'effect/Option';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Hash from 'effect/Hash';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Order from 'effect/Order';
-import { hasProperty } from 'effect/Predicate';
+import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaTransformation from 'effect/SchemaTransformation';
 import { KeyedValue } from '../internal/keyed.ts';
@@ -60,7 +60,7 @@ abstract class N3Base extends KeyedValue {
 }
 
 /** Whether a value is an N3 collection, statement or formula (it carries the `TypeId`). */
-const isN3Base = (u: unknown): u is N3Base => hasProperty(u, TypeId);
+const isN3Base = (input: unknown): input is N3Base => Predicate.hasProperty(input, TypeId);
 
 /**
  * An N3 list (collection): an ordered, first-class sequence of terms,
@@ -80,9 +80,9 @@ export class Collection extends N3Base {
     return this.items.reduce((h, item) => Hash.combine(h, item[Hash.symbol]()), Hash.string('()'));
   }
   protected computeKey(): string {
-    return Arr.isReadonlyArrayEmpty(this.items)
+    return Array.isReadonlyArrayEmpty(this.items)
       ? '()'
-      : `( ${this.items.map((t) => t.key).join(' ')} )`;
+      : `( ${this.items.map((item) => item.key).join(' ')} )`;
   }
 }
 
@@ -126,34 +126,34 @@ export class Statement<
  * part by part. Only leaf terms (IRIs, literals, blank nodes, variables) are
  * compared by key.
  */
-const sameTerm = (a: N3Term, b: N3Term): boolean => {
-  if (a === b) return true;
-  if (a[Hash.symbol]() !== b[Hash.symbol]()) return false;
-  if (a instanceof Formula) return b instanceof Formula && sameFormula(a, b);
-  if (a instanceof Collection) {
+const sameTerm = (left: N3Term, right: N3Term): boolean => {
+  if (left === right) return true;
+  if (left[Hash.symbol]() !== right[Hash.symbol]()) return false;
+  if (left instanceof Formula) return right instanceof Formula && sameFormula(left, right);
+  if (left instanceof Collection) {
     return (
-      b instanceof Collection &&
-      a.items.length === b.items.length &&
-      a.items.every((item, i) => sameTerm(item, b.items[i] ?? item))
+      right instanceof Collection &&
+      left.items.length === right.items.length &&
+      left.items.every((item, index) => sameTerm(item, right.items[index] ?? item))
     );
   }
-  if (b instanceof Formula || b instanceof Collection) return false;
-  return a.key === b.key;
+  if (right instanceof Formula || right instanceof Collection) return false;
+  return left.key === right.key;
 };
 
 /** Whether two statements are equal: their terms are (`sameTerm`). */
-const sameStatement = (a: Statement, b: Statement): boolean =>
-  sameTerm(a.subject, b.subject) &&
-  sameTerm(a.predicate, b.predicate) &&
-  sameTerm(a.object, b.object);
+const sameStatement = (left: Statement, right: Statement): boolean =>
+  sameTerm(left.subject, right.subject) &&
+  sameTerm(left.predicate, right.predicate) &&
+  sameTerm(left.object, right.object);
 
 /** Whether two formulas have the same statements (searched for small ones, by key otherwise). */
-const sameFormula = (a: Formula, b: Formula): boolean => {
-  const as = a.statements;
-  const bs = b.statements;
+const sameFormula = (left: Formula, right: Formula): boolean => {
+  const as = left.statements;
+  const bs = right.statements;
   if (as.length !== bs.length) return false;
-  if (as.length > 8) return a.key === b.key;
-  return as.every((s) => bs.some((t) => sameStatement(s, t)));
+  if (as.length > 8) return left.key === right.key;
+  return as.every((state) => bs.some((target) => sameStatement(state, target)));
 };
 
 /**
@@ -162,33 +162,33 @@ const sameFormula = (a: Formula, b: Formula): boolean => {
  * no key is built for statements that differ.
  */
 const deduplicate = (all: ReadonlyArray<Statement>): ReadonlyArray<Statement> => {
-  const n = all.length;
-  if (n < 2) return all;
+  const count = all.length;
+  if (count < 2) return all;
   // Open addressing over a power-of-two table at most half full: each slot holds a statement's
   // hash and its position + 1 (0 when empty), probed linearly
-  const mask = 2 ** Math.ceil(Math.log2(n * 2)) - 1;
+  const mask = 2 ** Math.ceil(Math.log2(count * 2)) - 1;
   const hashes = new Int32Array(mask + 1);
   const slots = new Int32Array(mask + 1);
   const unique: Array<Statement> = [];
-  all.forEach((s, k) => {
-    const hash = s[Hash.symbol]() | 0;
-    let i = hash & mask;
+  all.forEach((state, index) => {
+    const hash = state[Hash.symbol]() | 0;
+    let masked = hash & mask;
     let duplicate = false;
     for (;;) {
-      const slot = slots[i] ?? 0;
+      const slot = slots[masked] ?? 0;
       if (slot === 0) break;
-      if (hashes[i] === hash && sameStatement(s, all[slot - 1] ?? s)) {
+      if (hashes[masked] === hash && sameStatement(state, all[slot - 1] ?? state)) {
         duplicate = true;
         break;
       }
-      i = (i + 1) & mask;
+      masked = (masked + 1) & mask;
     }
     if (duplicate) return;
-    hashes[i] = hash;
-    slots[i] = k + 1;
-    unique.push(s);
+    hashes[masked] = hash;
+    slots[masked] = index + 1;
+    unique.push(state);
   });
-  return unique.length === n ? all : unique;
+  return unique.length === count ? all : unique;
 };
 
 /**
@@ -207,7 +207,7 @@ export class Formula extends N3Base {
   #deduplicated = false;
   constructor(statements: Iterable<Statement>) {
     super();
-    this.#statements = Array.from(statements);
+    this.#statements = globalThis.Array.from(statements);
   }
   /**
    * The statements, without duplicates, in the order first given. They are
@@ -232,9 +232,9 @@ export class Formula extends N3Base {
     return this.#statements.length < 2 ? this.#statements.length : this.statements.length;
   }
   protected computeKey(): string {
-    if (Arr.isReadonlyArrayEmpty(this.statements)) return '{}';
-    const keys = Arr.sort(
-      this.statements.map((s) => s.key),
+    if (Array.isReadonlyArrayEmpty(this.statements)) return '{}';
+    const keys = Array.sort(
+      this.statements.map((state) => state.key),
       Order.String,
     );
     return `{ ${keys.join(' . ')} }`;
@@ -306,7 +306,7 @@ export const emptyFormula: Formula = new Formula([]);
  * @category constructors
  */
 export const collection = (items: Iterable<N3Term> = []): Collection =>
-  new Collection(Array.from(items));
+  new Collection(globalThis.Array.from(items));
 
 /**
  * Creates a document from a formula.
@@ -331,19 +331,19 @@ export const document = (
  * @since 0.1.0
  * @category guards
  */
-export const isFormula = (u: unknown): u is Formula => u instanceof Formula;
+export const isFormula = (input: unknown): input is Formula => input instanceof Formula;
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isCollection = (u: unknown): u is Collection => u instanceof Collection;
+export const isCollection = (input: unknown): input is Collection => input instanceof Collection;
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isStatement = (u: unknown): u is Statement => u instanceof Statement;
+export const isStatement = (input: unknown): input is Statement => input instanceof Statement;
 
 /**
  * Whether a value is an `N3Term` (a core IRI, blank node, literal or
@@ -352,13 +352,13 @@ export const isStatement = (u: unknown): u is Statement => u instanceof Statemen
  * @since 0.1.0
  * @category guards
  */
-export const isN3Term = (u: unknown): u is N3Term =>
-  isFormula(u) ||
-  isCollection(u) ||
-  Term.isNamedNode(u) ||
-  Term.isBlankNode(u) ||
-  Term.isLiteral(u) ||
-  Term.isVariable(u);
+export const isN3Term = (input: unknown): input is N3Term =>
+  isFormula(input) ||
+  isCollection(input) ||
+  Term.isNamedNode(input) ||
+  Term.isBlankNode(input) ||
+  Term.isLiteral(input) ||
+  Term.isVariable(input);
 
 // -----------------------------------------------------------------------------
 // Inspection
@@ -393,9 +393,9 @@ const collect = <A extends N3Term>(
     collect(self.predicate, test, out);
     collect(self.object, test, out);
   } else if (self instanceof Formula) {
-    self.statements.forEach((s) => collect(s, test, out));
+    self.statements.forEach((state) => collect(state, test, out));
   } else if (self instanceof Collection) {
-    self.items.forEach((i) => collect(i, test, out));
+    self.items.forEach((item) => collect(item, test, out));
   } else if (test(self)) {
     MutableHashMap.set(out, self.key, self);
   }
@@ -412,7 +412,7 @@ const collect = <A extends N3Term>(
 export const variables = (self: N3Term | Statement): ReadonlyArray<Term.Variable> => {
   const out = MutableHashMap.empty<string, Term.Variable>();
   collect(self, Guards.isVariable, out);
-  return Arr.fromIterable(MutableHashMap.values(out));
+  return Array.fromIterable(MutableHashMap.values(out));
 };
 
 /**
@@ -425,7 +425,7 @@ export const variables = (self: N3Term | Statement): ReadonlyArray<Term.Variable
 export const blankNodes = (self: N3Term | Statement): ReadonlyArray<Term.BlankNode> => {
   const out = MutableHashMap.empty<string, Term.BlankNode>();
   collect(self, Guards.isBlankNode, out);
-  return Arr.fromIterable(MutableHashMap.values(out));
+  return Array.fromIterable(MutableHashMap.values(out));
 };
 
 // -----------------------------------------------------------------------------
@@ -445,23 +445,27 @@ export function mapTerms<T extends N3Term | Statement>(
 ): T extends Statement ? Statement : T extends Formula ? Formula : N3Term;
 export function mapTerms(
   self: N3Term | Statement,
-  f: (term: Term.NamedNode | Term.BlankNode | Term.Literal | Term.Variable) => N3Term,
+  transform: (term: Term.NamedNode | Term.BlankNode | Term.Literal | Term.Variable) => N3Term,
 ): N3Term | Statement {
-  return self instanceof Statement ? mapStatement(self, f) : mapTerm(self, f);
+  return self instanceof Statement ? mapStatement(self, transform) : mapTerm(self, transform);
 }
 
 type Atom = Term.NamedNode | Term.BlankNode | Term.Literal | Term.Variable;
 
 // Plain refinements rather than `Match`: `mapTerms` runs for every term it visits.
-const mapTerm = (t: N3Term, f: (term: Atom) => N3Term): N3Term =>
-  t instanceof Formula
-    ? new Formula(t.statements.map((s) => mapStatement(s, f)))
-    : t instanceof Collection
-      ? new Collection(t.items.map((i) => mapTerm(i, f)))
-      : f(t);
+const mapTerm = (n3Term: N3Term, transform: (term: Atom) => N3Term): N3Term =>
+  n3Term instanceof Formula
+    ? new Formula(n3Term.statements.map((state) => mapStatement(state, transform)))
+    : n3Term instanceof Collection
+      ? new Collection(n3Term.items.map((item) => mapTerm(item, transform)))
+      : transform(n3Term);
 
-const mapStatement = (s: Statement, f: (term: Atom) => N3Term): Statement =>
-  new Statement(mapTerm(s.subject, f), mapTerm(s.predicate, f), mapTerm(s.object, f));
+const mapStatement = (state: Statement, transform: (term: Atom) => N3Term): Statement =>
+  new Statement(
+    mapTerm(state.subject, transform),
+    mapTerm(state.predicate, transform),
+    mapTerm(state.object, transform),
+  );
 
 /**
  * Replaces variables by the terms bound to them (by variable name); unbound
@@ -478,7 +482,9 @@ export function substitute(
   self: N3Term | Statement,
   bindings: ReadonlyMap<string, N3Term>,
 ): N3Term | Statement {
-  return mapTerms(self, (t) => (Guards.isVariable(t) ? (bindings.get(t.value) ?? t) : t));
+  return mapTerms(self, (target) =>
+    Guards.isVariable(target) ? (bindings.get(target.value) ?? target) : target,
+  );
 }
 
 /**
@@ -497,7 +503,7 @@ export const addStatements = (self: Formula, statements: Iterable<Statement>): F
  * @category predicates
  */
 export const hasStatement = (self: Formula, candidate: Statement): boolean =>
-  self.statements.some((s) => s.key === candidate.key);
+  self.statements.some((state) => state.key === candidate.key);
 
 // -----------------------------------------------------------------------------
 // Schemas
@@ -520,8 +526,8 @@ export const FormulaSchema: Schema.declare<Formula> = Schema.declare(isFormula, 
         statements: Schema.Array(Schema.suspend(() => StatementSchema)),
       }),
       SchemaTransformation.transform({
-        decode: (j) => new Formula(j.statements),
-        encode: (f) => ({ type: 'formula' as const, statements: f.statements }),
+        decode: (other) => new Formula(other.statements),
+        encode: (field) => ({ type: 'formula' as const, statements: field.statements }),
       }),
     ),
 });
@@ -550,8 +556,8 @@ export const CollectionSchema: Schema.declare<Collection> = Schema.declare(isCol
         items: Schema.Array(Schema.suspend(() => N3TermSchema)),
       }),
       SchemaTransformation.transform({
-        decode: (j) => new Collection(j.items),
-        encode: (c) => ({ type: 'collection' as const, items: c.items }),
+        decode: (other) => new Collection(other.items),
+        encode: (current) => ({ type: 'collection' as const, items: current.items }),
       }),
     ),
 });
@@ -581,7 +587,7 @@ export const StatementSchema: Schema.declare<Statement> = Schema.declare(isState
         object: Schema.suspend(() => N3TermSchema),
       }),
       SchemaTransformation.transform({
-        decode: (j) => new Statement(j.subject, j.predicate, j.object),
+        decode: (other) => new Statement(other.subject, other.predicate, other.object),
         encode: (st) => ({ subject: st.subject, predicate: st.predicate, object: st.object }),
       }),
     ),

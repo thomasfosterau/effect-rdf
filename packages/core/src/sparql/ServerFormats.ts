@@ -55,7 +55,8 @@ export const layer: Layer.Layer<Serialization.Formats> = Serialization.layer(...
  */
 export const serializerMediaTypes = (
   formats: Serialization.Formats['Service'],
-): ReadonlyArray<string> => formats.serializers.flatMap((s) => s.format.mediaTypes);
+): ReadonlyArray<string> =>
+  formats.serializers.flatMap((serializer) => serializer.format.mediaTypes);
 
 /**
  * Chooses a serializer for an `Accept` header (the first registered

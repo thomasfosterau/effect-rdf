@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 import { Dataset, Namespace, Term, Xsd } from '@thomasfosterau/effect-rdf';
 import * as Bindings from '@thomasfosterau/effect-rdf/sparql/Bindings';
@@ -32,10 +32,10 @@ const TestLayer = Engine.layer({ baseIri: 'http://example.org/' }).pipe(
 );
 
 /** The lexical form of a bound non-triple term (`'undefined'` when there is none). */
-const lex = (t: Option.Option<Term.GroundTerm>): string =>
+const lex = (option: Option.Option<Term.GroundTerm>): string =>
   Option.match(
-    Option.filter(t, (x) => !Term.isTriple(x)),
-    { onNone: () => 'undefined', onSome: (x) => x.value },
+    Option.filter(option, (groundTerm) => !Term.isTriple(groundTerm)),
+    { onNone: () => 'undefined', onSome: (item) => item.value },
   );
 
 // A fresh in-memory database for each test (`withLayer`, rather than
@@ -58,7 +58,7 @@ describe('SqlStore', () => {
       expect(yield* count({ predicate: foaf('name'), graph: undefined })).toBe(3);
       expect(yield* count({ subject: ex('nobody') })).toBe(0);
       const graphs = yield* Stream.runCollect(store.graphs);
-      expect(graphs.map((g) => g.value)).toEqual([ex('g1').value]);
+      expect(graphs.map((graph) => graph.value)).toEqual([ex('g1').value]);
       yield* store.delete(data.slice(0, 1));
       expect(yield* count({})).toBe(data.length - 1);
       yield* store.createGraph(ex('empty'));
@@ -93,19 +93,21 @@ describe('SqlStore', () => {
       );
       const rows = yield* Stream.runCollect(result.bindings);
       expect(
-        Arr.sort(
-          rows.map((b) => `${lex(Bindings.get(b, 'name'))}:${lex(Bindings.get(b, 'age'))}`),
+        Array.sort(
+          rows.map((row) => `${lex(Bindings.get(row, 'name'))}:${lex(Bindings.get(row, 'age'))}`),
           Order.String,
         ),
       ).toEqual(['Alice:30', 'Bob:undefined']);
       const count = yield* engine.select('SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }');
-      const c = yield* Stream.runCollect(count.bindings);
-      expect(lex(Bindings.get(c[0] ?? assert.fail('expected a COUNT row'), 'n'))).toBe('1');
+      const firstCollect = yield* Stream.runCollect(count.bindings);
+      expect(lex(Bindings.get(firstCollect[0] ?? assert.fail('expected a COUNT row'), 'n'))).toBe(
+        '1',
+      );
       const since = yield* engine.select(
         'SELECT ?y WHERE { <<( ?a <http://xmlns.com/foaf/0.1/knows> ?b )>> <http://example.org/since> ?y }',
       );
-      const s = yield* Stream.runCollect(since.bindings);
-      expect(s.map((b) => lex(Bindings.get(b, 'y')))).toEqual(['2020']);
+      const secondCollect = yield* Stream.runCollect(since.bindings);
+      expect(secondCollect.map((bindings) => lex(Bindings.get(bindings, 'y')))).toEqual(['2020']);
     }).pipe(withLayer(TestLayer)),
   );
 });

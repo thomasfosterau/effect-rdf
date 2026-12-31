@@ -47,7 +47,7 @@ describe('RdfXml.parseQuads', () => {
         ),
         { graph: ex('g') },
       );
-      expect(result.quads.map((q) => q.toString())).toEqual([
+      expect(result.quads.map((quad) => quad.toString())).toEqual([
         '<http://example.org/b> <http://example.org/p> "2" <http://example.org/g> .',
         '<http://example.org/a> <http://example.org/p> "1" <http://example.org/g> .',
         '<http://example.org/a> <http://example.org/p> "1" <http://example.org/g> .',
@@ -248,7 +248,7 @@ _:r <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <http://example.org
         ),
         { graph: ex('g') },
       );
-      expect(Dataset.toArray(result.dataset).map((q) => q.graph.key)).toEqual([
+      expect(Dataset.toArray(result.dataset).map((quad) => quad.graph.key)).toEqual([
         '<http://example.org/g>',
       ]);
       expect(PrefixMap.get(result.prefixes, 'ex')).toEqual(Option.some('http://example.org/'));
@@ -317,7 +317,7 @@ _:r <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <http://example.org
   it.effect('parses streams', () =>
     Effect.gen(function* () {
       const chunks = [doc(`<rdf:Description rdf:about="http://example.org/s" ex:p="o"/>`)].flatMap(
-        (s) => [s.slice(0, 10), s.slice(10)],
+        (text) => [text.slice(0, 10), text.slice(10)],
       );
       const quads = yield* Stream.runCollect(
         RdfXml.parser.parseStream(Stream.fromIterable(chunks)),
@@ -333,6 +333,7 @@ const roundTrip = (quads: ReadonlyArray<Term.Quad>, options?: RdfXml.SerializeOp
   Effect.gen(function* () {
     const xml = yield* RdfXml.serialize(quads, options);
     const parsed = yield* RdfXml.parse(xml);
+
     expect(Isomorphism.isomorphic(parsed.dataset, Dataset.fromIterable(quads))).toBe(true);
     return xml;
   });
@@ -391,9 +392,12 @@ describe('RdfXml.serialize', () => {
 
   it.effect('handles blank node cycles', () =>
     Effect.gen(function* () {
-      const a = Term.blankNode();
-      const b = Term.blankNode();
-      yield* roundTrip([Term.quad(a, ex('p'), b), Term.quad(b, ex('p'), a)]);
+      const firstBlankNode = Term.blankNode();
+      const secondBlankNode = Term.blankNode();
+      yield* roundTrip([
+        Term.quad(firstBlankNode, ex('p'), secondBlankNode),
+        Term.quad(secondBlankNode, ex('p'), firstBlankNode),
+      ]);
     }),
   );
 
@@ -466,8 +470,8 @@ describe('RdfXml.serialize', () => {
 
   it.effect('serialises more lines than a call can take arguments', () =>
     Effect.gen(function* () {
-      const quads = Array.from({ length: 200_000 }, (_, i) =>
-        Term.quad(ex(`s${i}`), ex('p'), Term.literal(`${i}`)),
+      const quads = Array.from({ length: 200_000 }, (_, index) =>
+        Term.quad(ex(`s${index}`), ex('p'), Term.literal(`${index}`)),
       );
       const xml = yield* RdfXml.serialize(quads, {
         prefixes: PrefixMap.make([['ex', 'http://example.org/']]),
@@ -503,9 +507,9 @@ describe('RdfXml.serialize', () => {
   it('splits long IRIs in linear time', () => {
     expect(RdfXml.splitIri(`http://e/${'a'.repeat(100_000)}/`)).toEqual(Option.none());
     expect(Option.isSome(RdfXml.splitIri(`http://e/${'a'.repeat(100_000)}`))).toBe(true);
-    const ratio = growth((n) => {
-      RdfXml.splitIri(`http://e/${'a'.repeat(n)}/`);
-      RdfXml.splitIri(`http://e/${'a'.repeat(n)}`);
+    const ratio = growth((count) => {
+      RdfXml.splitIri(`http://e/${'a'.repeat(count)}/`);
+      RdfXml.splitIri(`http://e/${'a'.repeat(count)}`);
     }, 200_000);
     expect(ratio).toBeLessThan(LINEAR);
   });
@@ -514,8 +518,8 @@ describe('RdfXml.serialize', () => {
 describe('RdfXml.parse on a long prolog', () => {
   // The document fails after its prolog, which must not be matched again at every split.
   it('takes linear time', () => {
-    const ratio = growth((n) => {
-      Effect.runSyncExit(RdfXml.parse(`${'<?x y?><!-- z -->'.repeat(n)}<`));
+    const ratio = growth((count) => {
+      Effect.runSyncExit(RdfXml.parse(`${'<?x y?><!-- z -->'.repeat(count)}<`));
     }, 500);
     expect(ratio).toBeLessThan(LINEAR);
   });

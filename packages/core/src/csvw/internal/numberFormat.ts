@@ -6,7 +6,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 
@@ -42,22 +42,22 @@ export interface NumberFormat {
   readonly groupChar: Option.Option<string>;
 }
 
-const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const count = (s: string, c: string): number =>
-  Arr.length(Arr.filter(Array.from(s), (x) => x === c));
+const count = (text: string, character: string): number =>
+  Array.length(Array.filter(globalThis.Array.from(text), (item) => item === character));
 
 /** Primary and secondary grouping sizes of a grouped integer pattern (`#,##,#00` → 3, 2). */
 const integerGrouping = (
   segments: ReadonlyArray<string>,
 ): Option.Option<Option.Option<readonly [number, number]>> =>
-  Arr.match(Arr.reverse(segments), {
+  Array.match(Array.reverse(segments), {
     onEmpty: () => Option.some(Option.none()),
     onNonEmpty: ([primary, ...rest]) =>
-      Arr.match(rest, {
+      Array.match(rest, {
         onEmpty: () => Option.some(Option.none()),
         onNonEmpty: ([secondary, ...others]) => {
-          const size = Arr.isReadonlyArrayNonEmpty(others) ? secondary.length : primary.length;
+          const size = Array.isReadonlyArrayNonEmpty(others) ? secondary.length : primary.length;
           return primary === '' || size === 0
             ? Option.none()
             : Option.some(Option.some([primary.length, size] as const));
@@ -67,10 +67,10 @@ const integerGrouping = (
 
 /** The grouping size of a grouped fraction pattern (`0.0#,#` → 2). */
 const fractionGrouping = (segments: ReadonlyArray<string>): Option.Option<Option.Option<number>> =>
-  Arr.match(segments, {
+  Array.match(segments, {
     onEmpty: () => Option.some(Option.none()),
     onNonEmpty: ([first, ...rest]) =>
-      !Arr.isReadonlyArrayNonEmpty(rest)
+      !Array.isReadonlyArrayNonEmpty(rest)
         ? Option.some(Option.none())
         : first === ''
           ? Option.none()
@@ -92,17 +92,17 @@ export const parsePattern = (
   decimalChar: string,
   groupChar: string,
 ): Option.Option<Pattern> => {
-  const g = escape(groupChar);
+  const escapeText = escape(groupChar);
   const re = new RegExp(
-    `^([+\\-%‰]*)([#0${g}]*[#0])(?:${escape(decimalChar)}([#0${g}]*))?(?:E(\\+?)([#0]+))?([%‰]*)$`,
+    `^([+\\-%‰]*)([#0${escapeText}]*[#0])(?:${escape(decimalChar)}([#0${escapeText}]*))?(?:E(\\+?)([#0]+))?([%‰]*)$`,
     'u',
   );
-  return Option.flatMap(Option.fromNullishOr(re.exec(pattern)), (m) => {
-    const int = m[2] ?? '';
-    const frac = Option.fromNullishOr(m[3]);
+  return Option.flatMap(Option.fromNullishOr(re.exec(pattern)), (match) => {
+    const int = match[2] ?? '';
+    const frac = Option.fromNullishOr(match[3]);
     const fracText = Option.getOrElse(frac, () => '');
     const fracDigits = digitsOf(fracText, groupChar);
-    const affixes = (m[1] ?? '') + (m[6] ?? '');
+    const affixes = (match[1] ?? '') + (match[6] ?? '');
     if (!wellOrdered(digitsOf(int, groupChar), fracDigits)) return Option.none();
     if (count(affixes, '%') + count(affixes, '‰') > 1) return Option.none();
     return Option.map(
@@ -111,15 +111,15 @@ export const parsePattern = (
         fractionGrouping(Option.isSome(frac) ? fracText.split(groupChar) : []),
       ]),
       ([grouping, fracGrouping]): Pattern => ({
-        prefix: m[1] ?? '',
-        suffix: m[6] ?? '',
+        prefix: match[1] ?? '',
+        suffix: match[6] ?? '',
         minInt: count(int, '0'),
         grouping,
         minFrac: count(fracDigits, '0'),
         maxFrac: fracDigits.length,
         fracGrouping,
         hasDecimal: Option.isSome(frac),
-        exponent: Option.map(Option.fromNullishOr(m[5]), (e) => count(e, '0')),
+        exponent: Option.map(Option.fromNullishOr(match[5]), (entry) => count(entry, '0')),
       }),
     );
   });
@@ -149,11 +149,11 @@ const checkIntegerGrouping = (
     onNone: () => ungrouped,
     onSome: ([primary, secondary]) => {
       if (ungrouped) return int.length <= primary;
-      const reversed = Arr.reverse(groups);
-      const last = Arr.length(reversed) - 1;
-      return Arr.every(reversed, (group, i) => {
-        const size = i === 0 ? primary : secondary;
-        return i === last ? group !== '' && group.length <= size : group.length === size;
+      const reversed = Array.reverse(groups);
+      const last = Array.length(reversed) - 1;
+      return Array.every(reversed, (group, index) => {
+        const size = index === 0 ? primary : secondary;
+        return index === last ? group !== '' && group.length <= size : group.length === size;
       });
     },
   });
@@ -168,13 +168,15 @@ const checkFractionGrouping = (
   return Option.match(grouping, {
     onNone: () => !frac.includes(groupChar),
     onSome: (size) =>
-      Arr.every(groups, (group, i) =>
-        i === Arr.length(groups) - 1 ? group !== '' && group.length <= size : group.length === size,
+      Array.every(groups, (group, index) =>
+        index === Array.length(groups) - 1
+          ? group !== '' && group.length <= size
+          : group.length === size,
       ),
   });
 };
 
-const digitsOf = (s: string, groupChar: string): string => s.split(groupChar).join('');
+const digitsOf = (text: string, groupChar: string): string => text.split(groupChar).join('');
 
 /**
  * Shifts the decimal point of a decimal lexical form `places` to the left
@@ -208,35 +210,35 @@ const patternChecks: ReadonlyArray<
 > = [
   ({ int, frac }) =>
     int === '' && Option.isNone(frac) ? Option.some('does not match the pattern') : Option.none(),
-  ({ int }, _, g) =>
-    int.endsWith(g) || int.includes(g + g)
+  ({ int }, _, text) =>
+    int.endsWith(text) || int.includes(text + text)
       ? Option.some('does not match the pattern')
       : Option.none(),
-  ({ int }, pattern, g) =>
-    checkIntegerGrouping(int, g, pattern.grouping)
+  ({ int }, pattern, text) =>
+    checkIntegerGrouping(int, text, pattern.grouping)
       ? Option.none()
       : Option.some('does not match the grouping of the pattern'),
-  ({ int }, pattern, g) =>
-    digitsOf(int, g).length < pattern.minInt
+  ({ int }, pattern, text) =>
+    digitsOf(int, text).length < pattern.minInt
       ? Option.some('has fewer integer digits than the pattern')
       : Option.none(),
   ({ frac }, pattern) =>
     Option.isSome(frac) && !pattern.hasDecimal
       ? Option.some('has a fraction the pattern does not allow')
       : Option.none(),
-  ({ frac }, pattern, g) =>
+  ({ frac }, pattern, text) =>
     Option.exists(
       frac,
-      (f) =>
-        digitsOf(f, g).length > pattern.maxFrac ||
-        !checkFractionGrouping(f, g, pattern.fracGrouping),
+      (field) =>
+        digitsOf(field, text).length > pattern.maxFrac ||
+        !checkFractionGrouping(field, text, pattern.fracGrouping),
     )
       ? Option.some('does not match the fraction of the pattern')
       : Option.none(),
-  ({ frac }, pattern, g) =>
+  ({ frac }, pattern, text) =>
     digitsOf(
       Option.getOrElse(frac, () => ''),
-      g,
+      text,
     ).length < pattern.minFrac
       ? Option.some('has fewer fraction digits than the pattern')
       : Option.none(),
@@ -247,22 +249,22 @@ const patternChecks: ReadonlyArray<
           ? Option.some('has an exponent the pattern does not allow')
           : Option.none(),
       onSome: (min) =>
-        Option.exists(exp, (e) => e.replace(/^[+-]/, '').length >= min)
+        Option.exists(exp, (entry) => entry.replace(/^[+-]/, '').length >= min)
           ? Option.none()
           : Option.some('does not have the exponent digits of the pattern'),
     }),
 ];
 
-const partsOf = (body: string, format: NumberFormat, g: string): Option.Option<Parts> => {
+const partsOf = (body: string, format: NumberFormat, text: string): Option.Option<Parts> => {
   const re = new RegExp(
-    `^([+-]?)(\\d[\\d${escape(g)}]*)?(?:${escape(format.decimalChar)}([\\d${escape(g)}]*))?(?:E([+-]?\\d+))?$`,
+    `^([+-]?)(\\d[\\d${escape(text)}]*)?(?:${escape(format.decimalChar)}([\\d${escape(text)}]*))?(?:E([+-]?\\d+))?$`,
     'u',
   );
-  return Option.map(Option.fromNullishOr(re.exec(body)), (m) => ({
-    sign: m[1] ?? '',
-    int: m[2] ?? '',
-    frac: Option.fromNullishOr(m[3]),
-    exp: Option.fromNullishOr(m[4]),
+  return Option.map(Option.fromNullishOr(re.exec(body)), (match) => ({
+    sign: match[1] ?? '',
+    int: match[2] ?? '',
+    frac: Option.fromNullishOr(match[3]),
+    exp: Option.fromNullishOr(match[4]),
   }));
 };
 
@@ -271,29 +273,29 @@ const parseWithPattern = (
   format: NumberFormat,
   pattern: Pattern,
 ): Result.Result<Parsed, string> => {
-  const g = Option.getOrElse(format.groupChar, () => ',');
+  const orElse = Option.getOrElse(format.groupChar, () => ',');
   const prefix = pattern.prefix.replace(/[+-]/g, '');
   const suffix = pattern.suffix;
   const parts =
     text.startsWith(prefix) && text.endsWith(suffix)
-      ? partsOf(text.slice(prefix.length, text.length - suffix.length), format, g)
+      ? partsOf(text.slice(prefix.length, text.length - suffix.length), format, orElse)
       : Option.none();
   return Option.match(parts, {
     onNone: () => Result.fail('does not match the pattern'),
-    onSome: (p) =>
+    onSome: (part) =>
       Option.match(
-        Arr.findFirst(patternChecks, (check) => Option.isSome(check(p, pattern, g))).pipe(
-          Option.flatMap((check) => check(p, pattern, g)),
+        Array.findFirst(patternChecks, (check) => Option.isSome(check(part, pattern, orElse))).pipe(
+          Option.flatMap((check) => check(part, pattern, orElse)),
         ),
         {
           onSome: Result.fail,
           onNone: () =>
             Result.succeed(
               finish(
-                p.sign,
-                digitsOf(p.int, g),
-                Option.map(p.frac, (f) => digitsOf(f, g)),
-                p.exp,
+                part.sign,
+                digitsOf(part.int, orElse),
+                Option.map(part.frac, (field) => digitsOf(field, orElse)),
+                part.exp,
                 text,
               ),
             ),
@@ -309,8 +311,11 @@ const finish = (
   exp: Option.Option<string>,
   text: string,
 ): Parsed => {
-  const mantissa = `${sign}${int === '' ? '0' : int}${Option.match(frac, { onNone: () => '', onSome: (f) => `.${f}` })}`;
-  const plain = Option.match(exp, { onNone: () => mantissa, onSome: (e) => `${mantissa}e${e}` });
+  const mantissa = `${sign}${int === '' ? '0' : int}${Option.match(frac, { onNone: () => '', onSome: (field) => `.${field}` })}`;
+  const plain = Option.match(exp, {
+    onNone: () => mantissa,
+    onSome: (entry) => `${mantissa}e${entry}`,
+  });
   const percent = text.includes('%');
   const permille = text.includes('‰');
   const lexical =
@@ -330,25 +335,28 @@ const finish = (
 const parseWithoutPattern = (text: string, format: NumberFormat): Result.Result<Parsed, string> => {
   if (SPECIAL.test(text))
     return Result.succeed({ lexical: text, hasDecimal: false, hasExponent: false, special: true });
-  const g = Option.getOrUndefined(format.groupChar);
-  const d = format.decimalChar;
-  const groupClass = g === undefined ? '' : escape(g);
+  const orUndefined = Option.getOrUndefined(format.groupChar);
+  const decimalChar = format.decimalChar;
+  const groupClass = orUndefined === undefined ? '' : escape(orUndefined);
   const re = new RegExp(
-    `^([+-]?)(\\d(?:\\d|${g === undefined ? '(?!)' : groupClass})*)?(?:${escape(d)}(\\d+))?(?:[Ee]([+-]?\\d+))?([%‰]?)$`,
+    `^([+-]?)(\\d(?:\\d|${orUndefined === undefined ? '(?!)' : groupClass})*)?(?:${escape(decimalChar)}(\\d+))?(?:[Ee]([+-]?\\d+))?([%‰]?)$`,
     'u',
   );
-  const m = re.exec(text);
-  if (m === null || (m[2] === undefined && m[3] === undefined))
+  const match = re.exec(text);
+  if (match === null || (match[2] === undefined && match[3] === undefined))
     return Result.fail('is not a number');
-  const int = m[2] ?? '';
-  if (g !== undefined && (int.includes(g + g) || int.endsWith(g)))
+  const int = match[2] ?? '';
+  if (
+    orUndefined !== undefined &&
+    (int.includes(orUndefined + orUndefined) || int.endsWith(orUndefined))
+  )
     return Result.fail('contains consecutive group characters');
   return Result.succeed(
     finish(
-      m[1] ?? '',
-      g === undefined ? int : digitsOf(int, g),
-      Option.fromNullishOr(m[3]),
-      Option.fromNullishOr(m[4]),
+      match[1] ?? '',
+      orUndefined === undefined ? int : digitsOf(int, orUndefined),
+      Option.fromNullishOr(match[3]),
+      Option.fromNullishOr(match[4]),
       text,
     ),
   );

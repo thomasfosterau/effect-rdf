@@ -39,7 +39,10 @@ describe('Xmp.parseMetadata', () => {
         Option.some(['Ada Lovelace', 'Charles Babbage']),
       );
       expect(
-        Option.map(Metadata.get(meta, `${DC}creator`), (v) => Metadata.isArray(v) && v.form),
+        Option.map(
+          Metadata.get(meta, `${DC}creator`),
+          (value) => Metadata.isArray(value) && value.form,
+        ),
       ).toEqual(Option.some('Seq'));
       expect(Metadata.getText(meta, `${XMP}CreateDate`)).toEqual(
         Option.some('2026-10-01T09:30:00+10:00'),
@@ -151,20 +154,20 @@ describe('Xmp.parseMetadata', () => {
         ([body]) => parseError(rdf(body, ' rdf:version="1.2"')),
         { concurrency: 1 },
       );
-      errors.forEach((error, i) => expect(error.message).toContain(cases[i]?.[1]));
+      errors.forEach((error, index) => expect(error.message).toContain(cases[index]?.[1]));
     }),
   );
 });
 
 describe('Metadata.fromDataset', () => {
   it('fails on a description about a triple term', () => {
-    const s = Term.triple(
+    const triple = Term.triple(
       Term.namedNode('http://example.org/s'),
       Term.namedNode('http://example.org/p'),
       Term.literal('o'),
     );
     const result = Metadata.fromDatasetResult(
-      Dataset.make(Term.quad(s, Term.namedNode(`${EX}p`), Term.literal('x'))),
+      Dataset.make(Term.quad(triple, Term.namedNode(`${EX}p`), Term.literal('x'))),
     );
     expect(Result.isFailure(result)).toBe(true);
   });

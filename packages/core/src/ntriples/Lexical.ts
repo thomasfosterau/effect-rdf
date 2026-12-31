@@ -24,21 +24,21 @@ const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
  * @since 0.1.0
  * @category character classes
  */
-export const isPnCharsBase = (c: number): boolean =>
-  (c >= 0x41 && c <= 0x5a) ||
-  (c >= 0x61 && c <= 0x7a) ||
-  (c >= 0xc0 && c <= 0xd6) ||
-  (c >= 0xd8 && c <= 0xf6) ||
-  (c >= 0xf8 && c <= 0x2ff) ||
-  (c >= 0x370 && c <= 0x37d) ||
-  (c >= 0x37f && c <= 0x1fff) ||
-  (c >= 0x200c && c <= 0x200d) ||
-  (c >= 0x2070 && c <= 0x218f) ||
-  (c >= 0x2c00 && c <= 0x2fef) ||
-  (c >= 0x3001 && c <= 0xd7ff) ||
-  (c >= 0xf900 && c <= 0xfdcf) ||
-  (c >= 0xfdf0 && c <= 0xfffd) ||
-  (c >= 0x10000 && c <= 0xeffff);
+export const isPnCharsBase = (code: number): boolean =>
+  (code >= 0x41 && code <= 0x5a) ||
+  (code >= 0x61 && code <= 0x7a) ||
+  (code >= 0xc0 && code <= 0xd6) ||
+  (code >= 0xd8 && code <= 0xf6) ||
+  (code >= 0xf8 && code <= 0x2ff) ||
+  (code >= 0x370 && code <= 0x37d) ||
+  (code >= 0x37f && code <= 0x1fff) ||
+  (code >= 0x200c && code <= 0x200d) ||
+  (code >= 0x2070 && code <= 0x218f) ||
+  (code >= 0x2c00 && code <= 0x2fef) ||
+  (code >= 0x3001 && code <= 0xd7ff) ||
+  (code >= 0xf900 && code <= 0xfdcf) ||
+  (code >= 0xfdf0 && code <= 0xfffd) ||
+  (code >= 0x10000 && code <= 0xeffff);
 
 /**
  * `PN_CHARS_U`: `PN_CHARS_BASE` or `_`.
@@ -46,7 +46,7 @@ export const isPnCharsBase = (c: number): boolean =>
  * @since 0.1.0
  * @category character classes
  */
-export const isPnCharsU = (c: number): boolean => c === 0x5f || isPnCharsBase(c);
+export const isPnCharsU = (code: number): boolean => code === 0x5f || isPnCharsBase(code);
 
 /**
  * `PN_CHARS`: `PN_CHARS_U`, `-`, digits, `·` and combining marks.
@@ -54,13 +54,13 @@ export const isPnCharsU = (c: number): boolean => c === 0x5f || isPnCharsBase(c)
  * @since 0.1.0
  * @category character classes
  */
-export const isPnChars = (c: number): boolean =>
-  isPnCharsU(c) ||
-  c === 0x2d ||
-  (c >= 0x30 && c <= 0x39) ||
-  c === 0xb7 ||
-  (c >= 0x300 && c <= 0x36f) ||
-  (c >= 0x203f && c <= 0x2040);
+export const isPnChars = (code: number): boolean =>
+  isPnCharsU(code) ||
+  code === 0x2d ||
+  (code >= 0x30 && code <= 0x39) ||
+  code === 0xb7 ||
+  (code >= 0x300 && code <= 0x36f) ||
+  (code >= 0x203f && code <= 0x2040);
 
 /**
  * Whether a code point is an ASCII digit.
@@ -68,7 +68,7 @@ export const isPnChars = (c: number): boolean =>
  * @since 0.1.0
  * @category character classes
  */
-export const isDigit = (c: number): boolean => c >= 0x30 && c <= 0x39;
+export const isDigit = (code: number): boolean => code >= 0x30 && code <= 0x39;
 
 /**
  * Whether a code point is an ASCII hexadecimal digit.
@@ -76,8 +76,10 @@ export const isDigit = (c: number): boolean => c >= 0x30 && c <= 0x39;
  * @since 0.1.0
  * @category character classes
  */
-export const isHex = (c: number): boolean =>
-  (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66);
+export const isHex = (code: number): boolean =>
+  (code >= 0x30 && code <= 0x39) ||
+  (code >= 0x41 && code <= 0x46) ||
+  (code >= 0x61 && code <= 0x66);
 
 /**
  * Whether a code point may appear unescaped inside an `IRIREF`
@@ -86,17 +88,17 @@ export const isHex = (c: number): boolean =>
  * @since 0.1.0
  * @category character classes
  */
-export const isIriChar = (c: number): boolean =>
-  c > 0x20 &&
-  c !== 0x3c && // <
-  c !== 0x3e && // >
-  c !== 0x22 && // "
-  c !== 0x7b && // {
-  c !== 0x7d && // }
-  c !== 0x7c && // |
-  c !== 0x5e && // ^
-  c !== 0x60 && // `
-  c !== 0x5c; // \
+export const isIriChar = (code: number): boolean =>
+  code > 0x20 &&
+  code !== 0x3c && // <
+  code !== 0x3e && // >
+  code !== 0x22 && // "
+  code !== 0x7b && // {
+  code !== 0x7d && // }
+  code !== 0x7c && // |
+  code !== 0x5e && // ^
+  code !== 0x60 && // `
+  code !== 0x5c; // \
 
 // Hoisted: a regex literal makes a new `RegExp` each time it is evaluated, and this runs per IRI.
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
@@ -135,8 +137,10 @@ export const isBlankNodeLabel = (label: string): boolean => {
   if (label === '') return false;
   const codePoints = Array.from(label, codePointOf);
   return (
-    codePoints.every((c, i) =>
-      i === 0 ? isPnCharsU(c) || isDigit(c) : isPnChars(c) || c === 0x2e,
+    codePoints.every((codePoint, index) =>
+      index === 0
+        ? isPnCharsU(codePoint) || isDigit(codePoint)
+        : isPnChars(codePoint) || codePoint === 0x2e,
     ) && codePoints.at(-1) !== 0x2e
   );
 };
@@ -198,7 +202,7 @@ const echar = Match.type<number>().pipe(
  * @since 0.1.0
  * @category escapes
  */
-export const decodeEchar = (c: number): Option.Option<string> => echar(c);
+export const decodeEchar = (code: number): Option.Option<string> => echar(code);
 
 /**
  * A language tag with an optional base direction.
@@ -222,10 +226,10 @@ const LANG_DIR = /^([a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*)(?:--([a-zA-Z]+))?$/;
  * @category validation
  */
 export const parseLanguageTag = (text: string): Option.Option<LanguageTag> => {
-  const m = LANG_DIR.exec(text);
-  if (m === null) return Option.none();
-  const language = m[1] ?? '';
-  const direction = m[2];
+  const match = LANG_DIR.exec(text);
+  if (match === null) return Option.none();
+  const language = match[1] ?? '';
+  const direction = match[2];
   if (direction === undefined) return Option.some({ language });
   return direction === 'ltr' || direction === 'rtl'
     ? Option.some({ language, direction })
@@ -281,15 +285,15 @@ export const isVarName = (name: string): boolean => {
   const chars = Array.from(name, codePointOf);
   return (
     name !== '' &&
-    chars.every((c, i) =>
-      i === 0
-        ? isPnCharsU(c) || isDigit(c)
-        : isPnCharsU(c) ||
-          isDigit(c) ||
-          c === 0xb7 ||
-          (c >= 0x300 && c <= 0x36f) ||
-          c === 0x203f ||
-          c === 0x2040,
+    chars.every((char, index) =>
+      index === 0
+        ? isPnCharsU(char) || isDigit(char)
+        : isPnCharsU(char) ||
+          isDigit(char) ||
+          char === 0xb7 ||
+          (char >= 0x300 && char <= 0x36f) ||
+          char === 0x203f ||
+          char === 0x2040,
     )
   );
 };
@@ -310,8 +314,10 @@ export const isVarName = (name: string): boolean => {
 export const blankNodeLabel = (label: string): string => {
   if (isBlankNodeLabel(label) && !label.startsWith('x_')) return label;
   return `x_${Array.from(label, (ch) => {
-    const c = codePointOf(ch);
-    return isPnCharsBase(c) || isDigit(c) ? ch : `_${c.toString(16)}_`;
+    const codePointOfValue = codePointOf(ch);
+    return isPnCharsBase(codePointOfValue) || isDigit(codePointOfValue)
+      ? ch
+      : `_${codePointOfValue.toString(16)}_`;
   }).join('')}`;
 };
 
@@ -352,7 +358,7 @@ const formatTermMatch = Match.type<Term.Term>().pipe(
     Option.zipWith(
       formatTerm(term.subject),
       formatTerm(term.object),
-      (s, o) => `<<( ${s} ${formatIri(term.predicate.value)} ${o} )>>`,
+      (text, output) => `<<( ${text} ${formatIri(term.predicate.value)} ${output} )>>`,
     ),
   ),
   Match.orElse(() => Option.none<string>()),

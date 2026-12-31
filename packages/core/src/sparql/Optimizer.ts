@@ -13,7 +13,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
 import * as Match from 'effect/Match';
@@ -37,100 +37,111 @@ export interface OptimizerContext {
   readonly graph: Store.ActiveGraph;
 }
 
-const conjuncts = (e: Algebra.Expression): Array<Algebra.Expression> =>
-  Predicate.isTagged(e, 'Operation') && e.operator === '&&' ? e.args.flatMap(conjuncts) : [e];
+const conjuncts = (expression: Algebra.Expression): Array<Algebra.Expression> =>
+  Predicate.isTagged(expression, 'Operation') && expression.operator === '&&'
+    ? expression.args.flatMap(conjuncts)
+    : [expression];
 
 const conjunction = (es: ReadonlyArray<Algebra.Expression>): Algebra.Expression =>
-  es.reduce((a, b) => ({ _tag: 'Operation', operator: '&&', args: [a, b] }));
+  es.reduce((accumulated, expression) => ({
+    _tag: 'Operation',
+    operator: '&&',
+    args: [accumulated, expression],
+  }));
 
-const subset = (a: HashSet.HashSet<string>, b: HashSet.HashSet<string>): boolean =>
-  Array.from(a).every((x) => HashSet.has(b, x));
+const subset = (left: HashSet.HashSet<string>, right: HashSet.HashSet<string>): boolean =>
+  globalThis.Array.from(left).every((text) => HashSet.has(right, text));
 
 /** Pushes one filter condition as deep as possible; `None` if it cannot move. */
-const push = (e: Algebra.Expression, op: Algebra.Operation): Option.Option<Algebra.Operation> => {
-  const vars = Algebra.expressionVariables(e);
+const push = (
+  expression: Algebra.Expression,
+  op: Algebra.Operation,
+): Option.Option<Algebra.Operation> => {
+  const vars = Algebra.expressionVariables(expression);
   return Match.value(op).pipe(
-    Match.tag('Join', (j): Option.Option<Algebra.Operation> => {
-      if (subset(vars, Algebra.certainVariables(j.left))) {
-        return Option.some({ ...j, left: pushOrWrap(e, j.left) });
+    Match.tag('Join', (join): Option.Option<Algebra.Operation> => {
+      if (subset(vars, Algebra.certainVariables(join.left))) {
+        return Option.some({ ...join, left: pushOrWrap(expression, join.left) });
       }
-      if (subset(vars, Algebra.certainVariables(j.right))) {
-        return Option.some({ ...j, right: pushOrWrap(e, j.right) });
+      if (subset(vars, Algebra.certainVariables(join.right))) {
+        return Option.some({ ...join, right: pushOrWrap(expression, join.right) });
       }
       return Option.none();
     }),
-    Match.tag('LeftJoin', 'Minus', (o) =>
-      subset(vars, Algebra.certainVariables(o.left))
-        ? Option.some({ ...o, left: pushOrWrap(e, o.left) })
+    Match.tag('LeftJoin', 'Minus', (options) =>
+      subset(vars, Algebra.certainVariables(options.left))
+        ? Option.some({ ...options, left: pushOrWrap(expression, options.left) })
         : Option.none(),
     ),
-    Match.tag('Filter', (f) => Option.some({ ...f, input: pushOrWrap(e, f.input) })),
+    Match.tag('Filter', (filter) =>
+      Option.some({ ...filter, input: pushOrWrap(expression, filter.input) }),
+    ),
     Match.orElse(() => Option.none()),
   );
 };
 
-const pushOrWrap = (e: Algebra.Expression, op: Algebra.Operation): Algebra.Operation =>
-  Option.getOrElse(push(e, op), () => Algebra.filter(e, op));
+const pushOrWrap = (expression: Algebra.Expression, op: Algebra.Operation): Algebra.Operation =>
+  Option.getOrElse(push(expression, op), () => Algebra.filter(expression, op));
 
 const pushFilters = (op: Algebra.Operation): Algebra.Operation =>
-  Algebra.transform(op, (o) => {
-    if (!Predicate.isTagged(o, 'Filter')) return o;
+  Algebra.transform(op, (operation) => {
+    if (!Predicate.isTagged(operation, 'Filter')) return operation;
     // The conditions that stay, and the input with the others pushed in.
     const kept: Array<Algebra.Expression> = [];
-    const keep = (input: Algebra.Operation, c: Algebra.Expression): Algebra.Operation => {
-      kept.push(c);
+    const keep = (input: Algebra.Operation, expression: Algebra.Expression): Algebra.Operation => {
+      kept.push(expression);
       return input;
     };
-    const input = conjuncts(o.expression).reduce(
-      (acc, c) =>
-        Algebra.containsExists(c)
-          ? keep(acc, c)
-          : Option.getOrElse(push(c, acc), () => keep(acc, c)),
-      o.input,
+    const input = conjuncts(operation.expression).reduce(
+      (acc, conjunct) =>
+        Algebra.containsExists(conjunct)
+          ? keep(acc, conjunct)
+          : Option.getOrElse(push(conjunct, acc), () => keep(acc, conjunct)),
+      operation.input,
     );
-    return Arr.isReadonlyArrayEmpty(kept) ? input : Algebra.filter(conjunction(kept), input);
+    return Array.isReadonlyArrayEmpty(kept) ? input : Algebra.filter(conjunction(kept), input);
   });
 
-const positions = (p: Ast.TriplePattern): ReadonlyArray<Ast.TermPattern> => [
-  p.subject,
-  p.predicate,
-  p.object,
+const positions = (triplePattern: Ast.TriplePattern): ReadonlyArray<Ast.TermPattern> => [
+  triplePattern.subject,
+  triplePattern.predicate,
+  triplePattern.object,
 ];
 
-const patternVariables = (p: Ast.TriplePattern): ReadonlyArray<string> => {
+const patternVariables = (triplePattern: Ast.TriplePattern): ReadonlyArray<string> => {
   const out: Array<string> = [];
-  const go = (t: Ast.TermPattern | Term.Term): void => {
-    if (Term.isVariable(t)) out.push(t.value);
-    else if (Term.isTriple(t)) {
-      go(t.subject);
-      go(t.predicate);
-      go(t.object);
+  const go = (target: Ast.TermPattern | Term.Term): void => {
+    if (Term.isVariable(target)) out.push(target.value);
+    else if (Term.isTriple(target)) {
+      go(target.subject);
+      go(target.predicate);
+      go(target.object);
     }
   };
-  positions(p).forEach(go);
+  positions(triplePattern).forEach(go);
   return out;
 };
 
 /** A pattern term as a constant: `None` for a variable or a triple pattern with variables. */
-const constant = (t: Ast.TermPattern): Option.Option<Term.GroundTerm> => {
-  if (Term.isVariable(t)) return Option.none();
-  if (Term.isTriple(t)) {
+const constant = (termPattern: Ast.TermPattern): Option.Option<Term.GroundTerm> => {
+  if (Term.isVariable(termPattern)) return Option.none();
+  if (Term.isTriple(termPattern)) {
     const vars = patternVariables({
       _tag: 'TriplePattern',
-      subject: t.subject,
-      predicate: t.predicate,
-      object: t.object,
+      subject: termPattern.subject,
+      predicate: termPattern.predicate,
+      object: termPattern.object,
     });
-    return Arr.isReadonlyArrayNonEmpty(vars) ? Option.none() : Option.some(t);
+    return Array.isReadonlyArrayNonEmpty(vars) ? Option.none() : Option.some(termPattern);
   }
-  return Option.some(t);
+  return Option.some(termPattern);
 };
 
 /** Static selectivity heuristic when the store gives no estimates. */
-const staticCost = (p: Ast.TriplePattern): number =>
-  (Option.isNone(constant(p.subject)) ? 100 : 1) *
-  (Option.isNone(constant(p.object)) ? 10 : 1) *
-  (Option.isNone(constant(p.predicate)) ? 5 : 1);
+const staticCost = (triplePattern: Ast.TriplePattern): number =>
+  (Option.isNone(constant(triplePattern.subject)) ? 100 : 1) *
+  (Option.isNone(constant(triplePattern.object)) ? 10 : 1) *
+  (Option.isNone(constant(triplePattern.predicate)) ? 5 : 1);
 
 const orderBgp = (
   patterns: ReadonlyArray<Ast.TriplePattern>,
@@ -141,13 +152,13 @@ const orderBgp = (
     const estimate = ctx.store.estimate;
     const costs = yield* Effect.forEach(
       patterns,
-      (p) =>
+      (pattern) =>
         estimate === undefined
-          ? Effect.succeed(staticCost(p))
+          ? Effect.succeed(staticCost(pattern))
           : estimate({
-              subject: Option.getOrUndefined(constant(p.subject)),
-              predicate: Option.getOrUndefined(constant(p.predicate)),
-              object: Option.getOrUndefined(constant(p.object)),
+              subject: Option.getOrUndefined(constant(pattern.subject)),
+              predicate: Option.getOrUndefined(constant(pattern.predicate)),
+              object: Option.getOrUndefined(constant(pattern.object)),
               graph: Predicate.isTagged(ctx.graph, 'NamedGraph')
                 ? ctx.graph.graph
                 : ctx.dataset.defaultGraph === 'default'
@@ -156,27 +167,30 @@ const orderBgp = (
             }),
       { concurrency: 1 },
     );
-    const remaining = Arr.zip(patterns, costs).map(([p, cost]) => ({
-      p,
+
+    const remaining = Array.zip(patterns, costs).map(([triplePattern, cost]) => ({
+      p: triplePattern,
       cost,
-      vars: patternVariables(p),
+      vars: patternVariables(triplePattern),
     }));
     const bound = StringMap.emptySet();
     const out: Array<Ast.TriplePattern> = [];
     // Greedily picks the cheapest pattern, preferring those connected to the bound variables.
-    while (Arr.isArrayNonEmpty(remaining)) {
-      const connected = remaining.some((r) => r.vars.some((v) => bound.has(v)));
-      const scored = Arr.map(remaining, (r, i) => {
-        const isConnected = r.vars.some((v) => bound.has(v));
+    while (Array.isArrayNonEmpty(remaining)) {
+      const connected = remaining.some((result) => result.vars.some((value) => bound.has(value)));
+      const scored = Array.map(remaining, (result, index) => {
+        const isConnected = result.vars.some((value) => bound.has(value));
         const eligible = !(connected && !isConnected && bound.size > 0);
-        const boundCount = r.vars.filter((v) => bound.has(v)).length;
-        return { r, i, score: eligible ? r.cost / 10 ** boundCount : Infinity };
+        const boundCount = result.vars.filter((value) => bound.has(value)).length;
+        return { r: result, i: index, score: eligible ? result.cost / 10 ** boundCount : Infinity };
       });
       // The first with the lowest score (the first pattern if none is eligible).
-      const best = scored.reduce((a, b) => (b.score < a.score ? b : a));
+      const best = scored.reduce((accumulated, second) =>
+        second.score < accumulated.score ? second : accumulated,
+      );
       remaining.splice(best.i, 1);
       out.push(best.r.p);
-      best.r.vars.forEach((v) => bound.set(v, true));
+      best.r.vars.forEach((value) => bound.set(value, true));
     }
     return out;
   });
@@ -186,30 +200,32 @@ const orderBgps = (
   ctx: OptimizerContext,
 ): Effect.Effect<Algebra.Operation, Store.StoreError> => {
   return Match.value(op).pipe(
-    Match.tag('Bgp', (b): Effect.Effect<Algebra.Operation, Store.StoreError> =>
-      Effect.map(orderBgp(b.patterns, ctx), (patterns) => Algebra.bgp(patterns)),
+    Match.tag('Bgp', (bgp): Effect.Effect<Algebra.Operation, Store.StoreError> =>
+      Effect.map(orderBgp(bgp.patterns, ctx), (patterns) => Algebra.bgp(patterns)),
     ),
-    Match.tag('Path', 'Values', (o) => Effect.succeed(o)),
-    Match.tag('Graph', (g) =>
+    Match.tag('Path', 'Values', (options) => Effect.succeed(options)),
+    Match.tag('Graph', (graph) =>
       Effect.map(
-        orderBgps(g.input, {
+        orderBgps(graph.input, {
           ...ctx,
-          graph: Term.isNamedNode(g.name) ? { _tag: 'NamedGraph', graph: g.name } : ctx.graph,
+          graph: Term.isNamedNode(graph.name)
+            ? { _tag: 'NamedGraph', graph: graph.name }
+            : ctx.graph,
         }),
-        (input) => ({ ...g, input }),
+        (input) => ({ ...graph, input }),
       ),
     ),
-    Match.orElse((o) => {
+    Match.orElse((options) => {
       const children: Array<Algebra.Operation> = [];
-      Algebra.mapChildren(o, (c) => {
-        children.push(c);
-        return c;
+      Algebra.mapChildren(options, (operation) => {
+        children.push(operation);
+        return operation;
       });
       return Effect.map(
-        Effect.forEach(children, (c) => orderBgps(c, ctx), { concurrency: 1 }),
+        Effect.forEach(children, (child) => orderBgps(child, ctx), { concurrency: 1 }),
         (optimized) => {
-          let i = 0;
-          return Algebra.mapChildren(o, (c) => optimized[i++] ?? c);
+          let index = 0;
+          return Algebra.mapChildren(options, (operation) => optimized[index++] ?? operation);
         },
       );
     }),

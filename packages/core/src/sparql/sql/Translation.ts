@@ -33,7 +33,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Equal from 'effect/Equal';
 import * as Match from 'effect/Match';
 import * as HashMap from 'effect/HashMap';
@@ -131,9 +131,11 @@ export const isRisky = (
   compiled: CompiledQuery,
   storeClasses: HashSet.HashSet<number>,
 ): boolean => {
-  const present = (c: number) =>
-    HashSet.has(storeClasses, c) || HashSet.has(compiled.localClasses, c);
-  return compiled.risks.some((r) => (r.aStatic || present(r.a)) && (r.bStatic || present(r.b)));
+  const present = (code: number) =>
+    HashSet.has(storeClasses, code) || HashSet.has(compiled.localClasses, code);
+  return compiled.risks.some(
+    (risk) => (risk.aStatic || present(risk.a)) && (risk.bStatic || present(risk.b)),
+  );
 };
 
 class Unsupported {
@@ -155,22 +157,22 @@ const unsupported = (reason: string): never => {
 type TermsByKey = MutableHashMap.MutableHashMap<string, Term.GroundTerm>;
 
 /** Whether a term (pattern) is a triple term with no variables. */
-const isGroundTriple = (t: Ast.TermPattern | Term.Term): t is Term.Triple =>
-  Term.isTriple(t) && Term.isGround(t);
+const isGroundTriple = (target: Ast.TermPattern | Term.Term): target is Term.Triple =>
+  Term.isTriple(target) && Term.isGround(target);
 
 const collectTerm = (term: Ast.TermPattern | Term.Term, out: TermsByKey): void => {
   return Match.value(term).pipe(
-    Match.tag('NamedNode', 'Literal', (t) => {
-      MutableHashMap.set(out, t.key, t);
+    Match.tag('NamedNode', 'Literal', (target) => {
+      MutableHashMap.set(out, target.key, target);
       return;
     }),
-    Match.tag('Triple', (t) => {
-      if (isGroundTriple(t)) {
-        MutableHashMap.set(out, t.key, t);
+    Match.tag('Triple', (triple) => {
+      if (isGroundTriple(triple)) {
+        MutableHashMap.set(out, triple.key, triple);
       } else {
-        collectTerm(t.subject, out);
-        collectTerm(t.predicate, out);
-        collectTerm(t.object, out);
+        collectTerm(triple.subject, out);
+        collectTerm(triple.predicate, out);
+        collectTerm(triple.object, out);
       }
       return;
     }),
@@ -178,23 +180,23 @@ const collectTerm = (term: Ast.TermPattern | Term.Term, out: TermsByKey): void =
   );
 };
 
-const collectExpression = (e: Algebra.Expression, out: TermsByKey): void => {
-  Match.value(e).pipe(
+const collectExpression = (expression: Algebra.Expression, out: TermsByKey): void => {
+  Match.value(expression).pipe(
     Match.tag('Operation', 'FunctionCall', (call) =>
-      call.args.forEach((a) => collectExpression(a, out)),
+      call.args.forEach((arg) => collectExpression(arg, out)),
     ),
-    Match.tag('Exists', (x) => collectOperation(x.input, out)),
-    Match.orElse((t) => collectTerm(t, out)),
+    Match.tag('Exists', (existsExpression) => collectOperation(existsExpression.input, out)),
+    Match.orElse((target) => collectTerm(target, out)),
   );
 };
 
 const collectOperation = (operation: Algebra.Operation, out: TermsByKey): void => {
   return Match.value(operation).pipe(
     Match.tag('Bgp', (op) =>
-      op.patterns.forEach((p) => {
-        collectTerm(p.subject, out);
-        collectTerm(p.predicate, out);
-        collectTerm(p.object, out);
+      op.patterns.forEach((pattern) => {
+        collectTerm(pattern.subject, out);
+        collectTerm(pattern.predicate, out);
+        collectTerm(pattern.object, out);
       }),
     ),
     Match.tag('Path', () => undefined),
@@ -225,7 +227,9 @@ const collectOperation = (operation: Algebra.Operation, out: TermsByKey): void =
       return;
     }),
     Match.tag('Values', (op) =>
-      op.bindings.forEach((b) => Arr.forEach(b, ([, t]) => collectTerm(t, out))),
+      op.bindings.forEach((binding) =>
+        Array.forEach(binding, ([, groundTerm]) => collectTerm(groundTerm, out)),
+      ),
     ),
     Match.tag('Group', 'OrderBy', 'Project', 'Distinct', 'Reduced', 'Slice', 'Service', (op) => {
       collectOperation(op.input, out);
@@ -250,19 +254,19 @@ export const constants = (
   collectOperation(op, out);
   const { defaultGraph, namedGraphs } = context.dataset;
   if (!Predicate.isString(defaultGraph)) {
-    defaultGraph.forEach((g) => {
-      if (!Term.isDefaultGraph(g)) MutableHashMap.set(out, g.key, g);
+    defaultGraph.forEach((graph) => {
+      if (!Term.isDefaultGraph(graph)) MutableHashMap.set(out, graph.key, graph);
     });
   }
   if (!Predicate.isString(namedGraphs)) {
-    namedGraphs.forEach((g) => MutableHashMap.set(out, g.key, g));
+    namedGraphs.forEach((namedGraph) => MutableHashMap.set(out, namedGraph.key, namedGraph));
   }
   if (Predicate.isTagged(context.activeGraph, 'NamedGraph')) {
     MutableHashMap.set(out, context.activeGraph.graph.key, context.activeGraph.graph);
   }
   MutableHashMap.set(out, TRUE.key, TRUE);
   MutableHashMap.set(out, FALSE.key, FALSE);
-  return Arr.fromIterable(MutableHashMap.values(out));
+  return Array.fromIterable(MutableHashMap.values(out));
 };
 
 // -----------------------------------------------------------------------------
@@ -307,8 +311,8 @@ const EMPTY: Block = { items: [], where: [], cols: MutableHashMap.empty() };
 
 /** Whether a block is the unit (no items, conditions or columns). */
 const isUnit = (block: Block): boolean =>
-  Arr.isReadonlyArrayEmpty(block.items) &&
-  Arr.isReadonlyArrayEmpty(block.where) &&
+  Array.isReadonlyArrayEmpty(block.items) &&
+  Array.isReadonlyArrayEmpty(block.where) &&
   MutableHashMap.isEmpty(block.cols);
 
 type GraphCtx =
@@ -320,7 +324,7 @@ const isHidden = (name: string): boolean => name.startsWith('#');
 
 /** The distinct values of `items`, in order of first occurrence. */
 const distinct = <A extends string | number>(items: Iterable<A>): Array<A> =>
-  Arr.fromIterable(MutableHashSet.fromIterable(items));
+  Array.fromIterable(MutableHashSet.fromIterable(items));
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
 const TRUE = new Term.Literal('true', Term.namedNode(`${XSD}boolean`));
@@ -378,22 +382,22 @@ type Operand =
   | (Fields & { readonly tag: 'null' });
 
 /** The term id of a term-valued operand. */
-const operandId = (o: Operand): Option.Option<F> =>
-  o.tag === 'term' || o.tag === 'const' ? Option.some(o.id) : Option.none();
+const operandId = (operand: Operand): Option.Option<F> =>
+  operand.tag === 'term' || operand.tag === 'const' ? Option.some(operand.id) : Option.none();
 
-const S = (s: Scalar): F => ({ s: Option.some(s) });
-const SO = (s: Static): F => ({ s });
+const firstCallback = (scalar: Scalar): F => ({ s: Option.some(scalar) });
+const SO = (state: Static): F => ({ s: state });
 const SNULL: F = { s: Option.none() };
-const Q = (q: string): F => ({ q });
-const isStatic = (f: F): f is { readonly s: Static } => 's' in f;
+const secondCallback = (query: string): F => ({ q: query });
+const isStatic = (field: F): field is { readonly s: Static } => 's' in field;
 
 /** The statically known number of a field. */
-const staticNumber = (f: F): Option.Option<number> =>
-  isStatic(f) ? Option.filter(f.s, Predicate.isNumber) : Option.none();
+const staticNumber = (field: F): Option.Option<number> =>
+  isStatic(field) ? Option.filter(field.s, Predicate.isNumber) : Option.none();
 
 /** Whether a field is statically the value `v`. */
-const isStaticValue = (f: F, v: Scalar): boolean =>
-  isStatic(f) && Option.exists(f.s, (s) => s === v);
+const isStaticValue = (field: F, scalar: Scalar): boolean =>
+  isStatic(field) && Option.exists(field.s, (state) => state === scalar);
 
 const RISK_ORDER: ReadonlyArray<readonly [number, number]> = [
   [1, 3],
@@ -417,24 +421,25 @@ const conditions = (cs: ReadonlyArray<C>): Array<string> => cs.filter(Predicate.
 const and = (...cs: ReadonlyArray<C>): C => {
   if (cs.includes(false)) return false;
   const parts = conditions(cs);
-  return Arr.match(parts, {
+  return Array.match(parts, {
     onEmpty: () => true,
     onNonEmpty: ([first, ...rest]) =>
-      Arr.isReadonlyArrayEmpty(rest) ? first : `(${parts.join(' AND ')})`,
+      Array.isReadonlyArrayEmpty(rest) ? first : `(${parts.join(' AND ')})`,
   });
 };
 
 const or = (...cs: ReadonlyArray<C>): C => {
   if (cs.includes(true)) return true;
   const parts = conditions(cs);
-  return Arr.match(parts, {
+  return Array.match(parts, {
     onEmpty: () => false,
     onNonEmpty: ([first, ...rest]) =>
-      Arr.isReadonlyArrayEmpty(rest) ? first : `(${parts.join(' OR ')})`,
+      Array.isReadonlyArrayEmpty(rest) ? first : `(${parts.join(' OR ')})`,
   });
 };
 
-const condSql = (c: C): string => (c === true ? 'TRUE' : c === false ? 'FALSE' : c);
+const condSql = (current: C): string =>
+  current === true ? 'TRUE' : current === false ? 'FALSE' : current;
 
 const isLive = (branch: readonly [C, string]): branch is readonly [string, string] =>
   Predicate.isString(branch[0]);
@@ -445,12 +450,12 @@ const isLive = (branch: readonly [C, string]): branch is readonly [string, strin
  */
 const caseOf = (branches: ReadonlyArray<readonly [C, string]>, otherwise: string): string => {
   const fallback = Option.match(
-    Arr.findFirst(branches, ([c]) => c === true),
-    { onNone: () => otherwise, onSome: ([, v]) => v },
+    Array.findFirst(branches, ([current]) => current === true),
+    { onNone: () => otherwise, onSome: ([, value]) => value },
   );
-  const live = Arr.takeWhile(branches, ([c]) => c !== true).filter(isLive);
-  if (Arr.isReadonlyArrayEmpty(live)) return fallback;
-  return `(CASE ${live.map(([w, r]) => `WHEN ${w} THEN ${r}`).join(' ')} ELSE ${fallback} END)`;
+  const live = Array.takeWhile(branches, ([current]) => current !== true).filter(isLive);
+  if (Array.isReadonlyArrayEmpty(live)) return fallback;
+  return `(CASE ${live.map(([word, raw]) => `WHEN ${word} THEN ${raw}`).join(' ')} ELSE ${fallback} END)`;
 };
 
 // -----------------------------------------------------------------------------
@@ -539,36 +544,36 @@ class Compiler {
 
   col(name: string): string {
     return Option.getOrElse(MutableHashMap.get(this.colNames, name), () => {
-      const c = `c${MutableHashMap.size(this.colNames)}`;
-      MutableHashMap.set(this.colNames, name, c);
-      return c;
+      const character = `c${MutableHashMap.size(this.colNames)}`;
+      MutableHashMap.set(this.colNames, name, character);
+      return character;
     });
   }
 
   param(value: string): string {
-    const i = Option.getOrElse(MutableHashMap.get(this.paramIndex, value), () => {
+    const orElse = Option.getOrElse(MutableHashMap.get(this.paramIndex, value), () => {
       this.params.push(value);
-      const n = this.params.length;
-      MutableHashMap.set(this.paramIndex, value, n);
-      return n;
+      const count = this.params.length;
+      MutableHashMap.set(this.paramIndex, value, count);
+      return count;
     });
-    return this.dialect.castText(`\ue000${i}\ue000`);
+    return this.dialect.castText(`\ue000${orElse}\ue000`);
   }
 
-  lit(v: Scalar): string {
-    if (Predicate.isBoolean(v)) return v ? 'TRUE' : 'FALSE';
-    if (Predicate.isNumber(v)) {
-      if (!Number.isFinite(v)) return 'NULL';
-      return Number.isInteger(v) && Math.abs(v) < 1e15
-        ? String(v)
-        : this.dialect.castDouble(String(v));
+  lit(scalar: Scalar): string {
+    if (Predicate.isBoolean(scalar)) return scalar ? 'TRUE' : 'FALSE';
+    if (Predicate.isNumber(scalar)) {
+      if (!Number.isFinite(scalar)) return 'NULL';
+      return Number.isInteger(scalar) && Math.abs(scalar) < 1e15
+        ? String(scalar)
+        : this.dialect.castDouble(String(scalar));
     }
-    return this.param(v);
+    return this.param(scalar);
   }
 
   /** A statically known value as SQL (none is `NULL`). */
-  litOf(v: Static): string {
-    return Option.match(v, { onNone: () => 'NULL', onSome: (s) => this.lit(s) });
+  litOf(value: Static): string {
+    return Option.match(value, { onNone: () => 'NULL', onSome: (scalar) => this.lit(scalar) });
   }
 
   f(field: F): string {
@@ -595,7 +600,7 @@ class Compiler {
   // --- rendering --------------------------------------------------------------
 
   from(items: ReadonlyArray<Item>): string {
-    if (!Arr.isReadonlyArrayNonEmpty(items)) return '';
+    if (!Array.isReadonlyArrayNonEmpty(items)) return '';
     const [first, ...rest] = items;
     const joins = rest.map((it) =>
       Option.match(it.left, {
@@ -607,7 +612,7 @@ class Compiler {
   }
 
   whereClause(where: ReadonlyArray<string>): string {
-    return Arr.isReadonlyArrayEmpty(where) ? '' : ` WHERE ${where.join(' AND ')}`;
+    return Array.isReadonlyArrayEmpty(where) ? '' : ` WHERE ${where.join(' AND ')}`;
   }
 
   nullCol(type: 'id' | 'int'): string {
@@ -616,34 +621,34 @@ class Compiler {
 
   render(
     block: Block,
-    names: ReadonlyArray<string> = Arr.fromIterable(MutableHashMap.keys(block.cols)),
+    names: ReadonlyArray<string> = Array.fromIterable(MutableHashMap.keys(block.cols)),
     options: {
       readonly distinct?: boolean;
       readonly types?: MutableHashMap.MutableHashMap<string, 'id' | 'int'>;
     } = {},
   ): string {
     const { types } = options;
-    const select = names.map((n) => {
-      const sql = Option.match(MutableHashMap.get(block.cols, n), {
+    const select = names.map((name) => {
+      const sql = Option.match(MutableHashMap.get(block.cols, name), {
         onNone: () =>
           this.nullCol(
             types === undefined
               ? 'id'
-              : Option.getOrElse(MutableHashMap.get(types, n), () => 'id' as const),
+              : Option.getOrElse(MutableHashMap.get(types, name), () => 'id' as const),
           ),
-        onSome: (c) => c.sql,
+        onSome: (col) => col.sql,
       });
-      return `${sql} AS ${this.col(n)}`;
+      return `${sql} AS ${this.col(name)}`;
     });
-    return `SELECT ${options.distinct === true ? 'DISTINCT ' : ''}${Arr.isReadonlyArrayEmpty(select) ? '1 AS one' : select.join(', ')}${this.from(block.items)}${this.whereClause(block.where)}`;
+    return `SELECT ${options.distinct === true ? 'DISTINCT ' : ''}${Array.isReadonlyArrayEmpty(select) ? '1 AS one' : select.join(', ')}${this.from(block.items)}${this.whereClause(block.where)}`;
   }
 
   /** Wraps SQL as a subquery item. */
   wrapSql(sql: string, cols: ColTypes): Wrapped {
     const alias = this.alias('s');
     const out: Cols = MutableHashMap.empty();
-    MutableHashMap.forEach(cols, (c, n) => {
-      MutableHashMap.set(out, n, { ...c, sql: `${alias}.${this.col(n)}` });
+    MutableHashMap.forEach(cols, (col, name) => {
+      MutableHashMap.set(out, name, { ...col, sql: `${alias}.${this.col(name)}` });
     });
     return { items: [inner(`(${sql})`, alias)], where: [], cols: out };
   }
@@ -654,86 +659,99 @@ class Compiler {
 
   // --- joins ------------------------------------------------------------------
 
-  compat(a: Col, b: Col): JoinCompat {
-    if (a.type !== b.type) return unsupported('Joining integer and term columns');
-    if (!a.nullable && !b.nullable) return { cond: `${a.sql} = ${b.sql}`, merged: a };
-    if (!a.nullable) return { cond: `(${b.sql} IS NULL OR ${b.sql} = ${a.sql})`, merged: a };
-    if (!b.nullable) return { cond: `(${a.sql} IS NULL OR ${a.sql} = ${b.sql})`, merged: b };
+  compat(left: Col, right: Col): JoinCompat {
+    if (left.type !== right.type) return unsupported('Joining integer and term columns');
+    if (!left.nullable && !right.nullable)
+      return { cond: `${left.sql} = ${right.sql}`, merged: left };
+    if (!left.nullable)
+      return { cond: `(${right.sql} IS NULL OR ${right.sql} = ${left.sql})`, merged: left };
+    if (!right.nullable)
+      return { cond: `(${left.sql} IS NULL OR ${left.sql} = ${right.sql})`, merged: right };
     return {
-      cond: `(${a.sql} IS NULL OR ${b.sql} IS NULL OR ${a.sql} = ${b.sql})`,
-      merged: { sql: `COALESCE(${a.sql}, ${b.sql})`, nullable: true, type: a.type },
+      cond: `(${left.sql} IS NULL OR ${right.sql} IS NULL OR ${left.sql} = ${right.sql})`,
+      merged: { sql: `COALESCE(${left.sql}, ${right.sql})`, nullable: true, type: left.type },
     };
   }
 
-  join(a: Block, b: Block): Block {
-    if (isUnit(b)) return a;
-    if (isUnit(a)) return b;
-    const cols = MutableHashMap.fromIterable(a.cols);
-    const where = [...a.where, ...b.where];
-    MutableHashMap.forEach(b.cols, (cb, n) =>
-      Option.match(MutableHashMap.get(cols, n), {
+  join(left: Block, right: Block): Block {
+    if (isUnit(right)) return left;
+    if (isUnit(left)) return right;
+    const cols = MutableHashMap.fromIterable(left.cols);
+    const where = [...left.where, ...right.where];
+    MutableHashMap.forEach(right.cols, (cb, name) =>
+      Option.match(MutableHashMap.get(cols, name), {
         onNone: () => {
-          MutableHashMap.set(cols, n, cb);
+          MutableHashMap.set(cols, name, cb);
         },
         onSome: (ca) => {
           const { cond, merged } = this.compat(ca, cb);
           where.push(cond);
-          MutableHashMap.set(cols, n, merged);
+          MutableHashMap.set(cols, name, merged);
         },
       }),
     );
-    return { items: [...a.items, ...b.items], where, cols };
+    return { items: [...left.items, ...right.items], where, cols };
   }
 
   /** Ensures a block has a FROM item (so that a LEFT JOIN can be appended). */
   anchored(block: Block): Block {
-    if (Arr.isReadonlyArrayNonEmpty(block.items)) return block;
+    if (Array.isReadonlyArrayNonEmpty(block.items)) return block;
     return { ...block, items: [inner('(SELECT 1 AS one)', this.alias('u'))] };
   }
 
   // --- operators --------------------------------------------------------------
 
-  op(operation: Algebra.Operation, g: GraphCtx, unit: Block): Block {
+  op(operation: Algebra.Operation, graphCtx: GraphCtx, unit: Block): Block {
     return Match.value(operation).pipe(
       Match.tag('Bgp', (op) =>
-        Arr.isReadonlyArrayEmpty(op.patterns) ? unit : this.bgp(op.patterns, g),
+        Array.isReadonlyArrayEmpty(op.patterns) ? unit : this.bgp(op.patterns, graphCtx),
       ),
-      Match.tag('Join', (op) => this.join(this.op(op.left, g, unit), this.op(op.right, g, unit))),
-      Match.tag('LeftJoin', (op) => this.leftJoin(op, g, unit)),
+      Match.tag('Join', (op) =>
+        this.join(this.op(op.left, graphCtx, unit), this.op(op.right, graphCtx, unit)),
+      ),
+      Match.tag('LeftJoin', (op) => this.leftJoin(op, graphCtx, unit)),
       Match.tag('Filter', (op) => {
-        const input = this.op(op.input, g, unit);
-        const cond = this.ebv(this.operand(op.expression, { cols: input.cols, graph: g }));
+        const input = this.op(op.input, graphCtx, unit);
+        const cond = this.ebv(this.operand(op.expression, { cols: input.cols, graph: graphCtx }));
         if (cond === 'TRUE') return input;
         return { ...input, where: [...input.where, cond] };
       }),
-      Match.tag('Union', (op) => this.union(this.op(op.left, g, unit), this.op(op.right, g, unit))),
+      Match.tag('Union', (op) =>
+        this.union(this.op(op.left, graphCtx, unit), this.op(op.right, graphCtx, unit)),
+      ),
       Match.tag('Graph', (op) => this.graph(op, unit)),
       Match.tag('Extend', (op) => {
-        const input = this.op(op.input, g, unit);
+        const input = this.op(op.input, graphCtx, unit);
         if (MutableHashMap.has(input.cols, op.variable.value)) {
           return unsupported('BIND to a bound variable');
         }
-        const col = this.termValued(this.operand(op.expression, { cols: input.cols, graph: g }));
+        const col = this.termValued(
+          this.operand(op.expression, { cols: input.cols, graph: graphCtx }),
+        );
         const cols = MutableHashMap.fromIterable(input.cols);
         MutableHashMap.set(cols, op.variable.value, col);
         return { ...input, cols };
       }),
-      Match.tag('Minus', (op) => this.minus(this.op(op.left, g, unit), this.op(op.right, g, unit))),
-      Match.tag('Group', (op) => this.group(op, g, unit)),
+      Match.tag('Minus', (op) =>
+        this.minus(this.op(op.left, graphCtx, unit), this.op(op.right, graphCtx, unit)),
+      ),
+      Match.tag('Group', (op) => this.group(op, graphCtx, unit)),
       Match.tag('Project', (op) => {
-        const input = this.op(op.input, g, unit);
-        const keep = MutableHashSet.fromIterable(op.variables.map((v) => v.value));
+        const input = this.op(op.input, graphCtx, unit);
+        const keep = MutableHashSet.fromIterable(op.variables.map((variable) => variable.value));
         const cols: Cols = MutableHashMap.empty();
-        MutableHashMap.forEach(input.cols, (c, n) => {
-          if (MutableHashSet.has(keep, n) || isHidden(n)) MutableHashMap.set(cols, n, c);
+        MutableHashMap.forEach(input.cols, (col, name) => {
+          if (MutableHashSet.has(keep, name) || isHidden(name)) MutableHashMap.set(cols, name, col);
         });
         return { ...input, cols };
       }),
-      Match.tag('Distinct', (op) => this.wrap(this.op(op.input, g, unit), { distinct: true })),
-      Match.tag('Reduced', (op) => this.op(op.input, g, unit)),
+      Match.tag('Distinct', (op) =>
+        this.wrap(this.op(op.input, graphCtx, unit), { distinct: true }),
+      ),
+      Match.tag('Reduced', (op) => this.op(op.input, graphCtx, unit)),
       Match.tag('Slice', (op) => {
-        if (g.kind === 'var') return unsupported('Slice inside GRAPH ?var');
-        const input = this.op(op.input, g, unit);
+        if (graphCtx.kind === 'var') return unsupported('Slice inside GRAPH ?var');
+        const input = this.op(op.input, graphCtx, unit);
         return this.wrapSql(
           `${this.render(input)}${this.dialect.limitOffset(op.limit, op.offset)}`,
           input.cols,
@@ -761,12 +779,12 @@ class Compiler {
         onNone: () => {
           MutableHashMap.set(cols, name, { sql, nullable: false, type: 'id' });
         },
-        onSome: (c) => {
-          where.push(`${c.sql} = ${sql}`);
+        onSome: (col) => {
+          where.push(`${col.sql} = ${sql}`);
         },
       });
-    const position = (t: Ast.TermPattern, sql: string, bound: Array<string>): void => {
-      return Match.value(t).pipe(
+    const position = (termPattern: Ast.TermPattern, sql: string, bound: Array<string>): void => {
+      return Match.value(termPattern).pipe(
         Match.tag('Variable', (pattern) => {
           bind(pattern.value, sql);
           return;
@@ -793,65 +811,69 @@ class Compiler {
       );
     };
     const { defaultGraph } = this.context.dataset;
-    patterns.forEach((p) => {
-      const a = this.alias('q');
+    patterns.forEach((pattern) => {
+      const aliasText = this.alias('q');
       const merged =
         ctx.kind === 'default' &&
-        (defaultGraph === 'union' || (Array.isArray(defaultGraph) && defaultGraph.length > 1));
+        (defaultGraph === 'union' ||
+          (globalThis.Array.isArray(defaultGraph) && defaultGraph.length > 1));
       if (merged) {
         // The default graph is a merge of several graphs: match each triple once.
         const conds: Array<string> = [];
         if (!Predicate.isString(defaultGraph)) {
-          conds.push(`g IN (${defaultGraph.map((x) => this.idOf(x)).join(', ')})`);
+          conds.push(`g IN (${defaultGraph.map((item) => this.idOf(item)).join(', ')})`);
         }
         const deferred: Array<() => void> = [];
-        const positionIn = (t: Ast.TermPattern, column: string) => {
-          if (Term.isVariable(t) || (Term.isTriple(t) && !Term.isGround(t))) {
-            deferred.push(() => position(t, `${a}.${column}`, where));
-          } else position(t, column, conds);
+        const positionIn = (termPattern: Ast.TermPattern, column: string) => {
+          if (
+            Term.isVariable(termPattern) ||
+            (Term.isTriple(termPattern) && !Term.isGround(termPattern))
+          ) {
+            deferred.push(() => position(termPattern, `${aliasText}.${column}`, where));
+          } else position(termPattern, column, conds);
         };
-        positionIn(p.subject, 's');
-        positionIn(p.predicate, 'p');
-        positionIn(p.object, 'o');
+        positionIn(pattern.subject, 's');
+        positionIn(pattern.predicate, 'p');
+        positionIn(pattern.object, 'o');
         items.push(
           inner(
-            `(SELECT DISTINCT s, p, o FROM ${this.Q}${Arr.isReadonlyArrayNonEmpty(conds) ? ` WHERE ${conds.join(' AND ')}` : ''})`,
-            a,
+            `(SELECT DISTINCT s, p, o FROM ${this.Q}${Array.isReadonlyArrayNonEmpty(conds) ? ` WHERE ${conds.join(' AND ')}` : ''})`,
+            aliasText,
           ),
         );
-        deferred.forEach((f) => f());
+        deferred.forEach((transform) => transform());
         return;
       }
-      items.push(inner(this.Q, a));
+      items.push(inner(this.Q, aliasText));
       Match.value(ctx).pipe(
         Match.when({ kind: 'default' }, () => {
-          if (defaultGraph === 'default') where.push(`${a}.g = 0`);
+          if (defaultGraph === 'default') where.push(`${aliasText}.g = 0`);
           else if (!Predicate.isString(defaultGraph) && Predicate.isTupleOf(defaultGraph, 1)) {
-            where.push(`${a}.g = ${this.idOf(defaultGraph[0])}`);
+            where.push(`${aliasText}.g = ${this.idOf(defaultGraph[0])}`);
           } else where.push('1 = 0');
         }),
         Match.when({ kind: 'const' }, (graph) => {
-          where.push(`${a}.g = ${graph.id}`);
+          where.push(`${aliasText}.g = ${graph.id}`);
         }),
         Match.when({ kind: 'var' }, (graph) => {
-          bind(graph.hidden, `${a}.g`);
-          where.push(this.namedGraphCond(`${a}.g`));
+          bind(graph.hidden, `${aliasText}.g`);
+          where.push(this.namedGraphCond(`${aliasText}.g`));
         }),
         Match.exhaustive,
       );
-      position(p.subject, `${a}.s`, where);
-      position(p.predicate, `${a}.p`, where);
-      position(p.object, `${a}.o`, where);
+      position(pattern.subject, `${aliasText}.s`, where);
+      position(pattern.predicate, `${aliasText}.p`, where);
+      position(pattern.object, `${aliasText}.o`, where);
     });
     return { items, where, cols };
   }
 
-  /** The condition that the graph id column `g` of a quad is a named graph of the dataset. */
-  namedGraphCond(g: string): string {
+  /** The condition that the graph id column `text` of a quad is a named graph of the dataset. */
+  namedGraphCond(text: string): string {
     const named = this.context.dataset.namedGraphs;
-    if (named === 'all') return `${g} <> 0`;
-    if (Arr.isReadonlyArrayEmpty(named)) return '1 = 0';
-    return `${g} IN (${named.map((n) => this.idOf(n)).join(', ')})`;
+    if (named === 'all') return `${text} <> 0`;
+    if (Array.isReadonlyArrayEmpty(named)) return '1 = 0';
+    return `${text} IN (${named.map((node) => this.idOf(node)).join(', ')})`;
   }
 
   /** A subquery listing the named graphs of the dataset (column `g`). */
@@ -860,44 +882,45 @@ class Compiler {
     if (named === 'all') {
       return `(SELECT id AS g FROM ${this.G} UNION SELECT DISTINCT g FROM ${this.Q} WHERE g <> 0)`;
     }
-    if (Arr.isReadonlyArrayEmpty(named)) return `(SELECT ${this.dialect.nullId} AS g WHERE 1 = 0)`;
+    if (Array.isReadonlyArrayEmpty(named))
+      return `(SELECT ${this.dialect.nullId} AS g WHERE 1 = 0)`;
     const alias = this.alias('n');
-    return `(SELECT column1 AS g FROM (VALUES ${named.map((n) => `(${this.idOf(n)})`).join(', ')}) AS ${alias})`;
+    return `(SELECT column1 AS g FROM (VALUES ${named.map((node) => `(${this.idOf(node)})`).join(', ')}) AS ${alias})`;
   }
 
   // --- other operators ---------------------------------------------------------
 
   values(op: Algebra.Values): Block {
-    const vars = op.variables.map((v) => v.value);
-    if (Arr.isReadonlyArrayEmpty(op.bindings)) {
+    const vars = op.variables.map((variable) => variable.value);
+    if (Array.isReadonlyArrayEmpty(op.bindings)) {
       const cols = MutableHashMap.fromIterable(
-        vars.map((v): readonly [string, Col] => [
-          v,
+        vars.map((value): readonly [string, Col] => [
+          value,
           { sql: this.dialect.nullId, nullable: true, type: 'id' },
         ]),
       );
       return { items: [], where: ['1 = 0'], cols };
     }
-    const rows = op.bindings.map((b) =>
-      Arr.isReadonlyArrayEmpty(vars)
+    const rows = op.bindings.map((binding) =>
+      Array.isReadonlyArrayEmpty(vars)
         ? '(1)'
         : `(${vars
-            .map((v) => {
-              const t = b.map.get(v);
-              return t === undefined ? this.dialect.nullId : String(this.idOf(t));
+            .map((value) => {
+              const groundTerm = binding.map.get(value);
+              return groundTerm === undefined ? this.dialect.nullId : String(this.idOf(groundTerm));
             })
             .join(', ')})`,
     );
-    const a = this.alias('v');
-    const select = Arr.isReadonlyArrayEmpty(vars)
+    const aliasText = this.alias('v');
+    const select = Array.isReadonlyArrayEmpty(vars)
       ? 'column1 AS one'
-      : vars.map((v, i) => `column${i + 1} AS ${this.col(v)}`);
+      : vars.map((value, index) => `column${index + 1} AS ${this.col(value)}`);
     const cols = MutableHashMap.fromIterable(
-      vars.map((v): readonly [string, Col] => [
-        v,
+      vars.map((value): readonly [string, Col] => [
+        value,
         {
-          sql: `${a}.${this.col(v)}`,
-          nullable: !op.bindings.every((b) => b.map.has(v)),
+          sql: `${aliasText}.${this.col(value)}`,
+          nullable: !op.bindings.every((binding) => binding.map.has(value)),
           type: 'id',
         },
       ]),
@@ -905,8 +928,8 @@ class Compiler {
     return {
       items: [
         inner(
-          `(SELECT ${Predicate.isString(select) ? select : select.join(', ')} FROM (VALUES ${rows.join(', ')}) AS ${a}_rows)`,
-          a,
+          `(SELECT ${Predicate.isString(select) ? select : select.join(', ')} FROM (VALUES ${rows.join(', ')}) AS ${aliasText}_rows)`,
+          aliasText,
         ),
       ],
       where: [],
@@ -914,37 +937,37 @@ class Compiler {
     };
   }
 
-  leftJoin(op: Algebra.LeftJoin, g: GraphCtx, unit: Block): Block {
-    const left = this.op(op.left, g, unit);
-    const right = this.op(op.right, g, unit);
-    MutableHashMap.forEach(right.cols, (c, n) => {
-      const leftNullable = Option.match(MutableHashMap.get(left.cols, n), {
+  leftJoin(op: Algebra.LeftJoin, graphCtx: GraphCtx, unit: Block): Block {
+    const left = this.op(op.left, graphCtx, unit);
+    const right = this.op(op.right, graphCtx, unit);
+    MutableHashMap.forEach(right.cols, (col, name) => {
+      const leftNullable = Option.match(MutableHashMap.get(left.cols, name), {
         onNone: () => true,
-        onSome: (l) => l.nullable,
+        onSome: (value) => value.nullable,
       });
-      if (isHidden(n) && leftNullable && !c.nullable) {
+      if (isHidden(name) && leftNullable && !col.nullable) {
         unsupported('OPTIONAL graph-dependent pattern under GRAPH ?var');
       }
     });
     if (op.expression === undefined && isUnit(right)) return left;
-    const a = this.anchored(left);
-    const r = this.wrap(right);
+    const block = this.anchored(left);
+    const wrapped = this.wrap(right);
     const conds: Array<string> = [];
-    const merged = MutableHashMap.fromIterable(a.cols);
-    const out = MutableHashMap.fromIterable(a.cols);
-    MutableHashMap.forEach(r.cols, (cr, n) =>
-      Option.match(MutableHashMap.get(a.cols, n), {
+    const merged = MutableHashMap.fromIterable(block.cols);
+    const out = MutableHashMap.fromIterable(block.cols);
+    MutableHashMap.forEach(wrapped.cols, (cr, name) =>
+      Option.match(MutableHashMap.get(block.cols, name), {
         onNone: () => {
-          MutableHashMap.set(merged, n, cr);
-          MutableHashMap.set(out, n, { ...cr, nullable: true });
+          MutableHashMap.set(merged, name, cr);
+          MutableHashMap.set(out, name, { ...cr, nullable: true });
         },
         onSome: (ca) => {
-          const { cond, merged: m } = this.compat(ca, cr);
+          const { cond, merged: col } = this.compat(ca, cr);
           conds.push(cond);
-          MutableHashMap.set(merged, n, m);
+          MutableHashMap.set(merged, name, col);
           MutableHashMap.set(
             out,
-            n,
+            name,
             ca.nullable
               ? { sql: `COALESCE(${ca.sql}, ${cr.sql})`, nullable: true, type: ca.type }
               : ca,
@@ -953,54 +976,54 @@ class Compiler {
       }),
     );
     if (op.expression !== undefined) {
-      const e = this.ebv(this.operand(op.expression, { cols: merged, graph: g }));
-      if (e !== 'TRUE') conds.push(e);
+      const ebvText = this.ebv(this.operand(op.expression, { cols: merged, graph: graphCtx }));
+      if (ebvText !== 'TRUE') conds.push(ebvText);
     }
-    const on = Arr.isReadonlyArrayEmpty(conds) ? 'TRUE' : conds.join(' AND ');
-    const [item] = r.items;
+    const on = Array.isReadonlyArrayEmpty(conds) ? 'TRUE' : conds.join(' AND ');
+    const [item] = wrapped.items;
     return {
-      items: [...a.items, { source: item.source, alias: item.alias, left: Option.some(on) }],
-      where: a.where,
+      items: [...block.items, { source: item.source, alias: item.alias, left: Option.some(on) }],
+      where: block.where,
       cols: out,
     };
   }
 
-  union(a: Block, b: Block): Block {
-    const names = distinct([...MutableHashMap.keys(a.cols), ...MutableHashMap.keys(b.cols)]);
+  union(left: Block, right: Block): Block {
+    const names = distinct([...MutableHashMap.keys(left.cols), ...MutableHashMap.keys(right.cols)]);
     const cols: ColTypes = MutableHashMap.empty();
     const types = MutableHashMap.empty<string, 'id' | 'int'>();
-    names.forEach((n) => {
-      const ca = MutableHashMap.get(a.cols, n);
-      const cb = MutableHashMap.get(b.cols, n);
+    names.forEach((name) => {
+      const ca = MutableHashMap.get(left.cols, name);
+      const cb = MutableHashMap.get(right.cols, name);
       if (Option.isSome(ca) && Option.isSome(cb) && ca.value.type !== cb.value.type) {
         unsupported('UNION of integer and term columns');
       }
       const nullable =
         Option.isNone(ca) || Option.isNone(cb) || ca.value.nullable || cb.value.nullable;
-      if (isHidden(n) && nullable) {
+      if (isHidden(name) && nullable) {
         unsupported('UNION of graph-dependent and independent patterns under GRAPH ?var');
       }
       // `n` is a column of `a` or of `b`.
       const type = Option.isSome(ca) ? ca.value.type : Option.isSome(cb) ? cb.value.type : 'id';
-      MutableHashMap.set(types, n, type);
-      MutableHashMap.set(cols, n, { nullable, type });
+      MutableHashMap.set(types, name, type);
+      MutableHashMap.set(cols, name, { nullable, type });
     });
-    const sql = `${this.render(a, names, { types })} UNION ALL ${this.render(b, names, { types })}`;
+    const sql = `${this.render(left, names, { types })} UNION ALL ${this.render(right, names, { types })}`;
     return this.wrapSql(sql, cols);
   }
 
-  minus(a: Block, b: Block): Block {
-    const bNames = Arr.fromIterable(MutableHashMap.keys(b.cols));
-    const shared = bNames.filter((n) => MutableHashMap.has(a.cols, n));
-    if (bNames.some((n) => isHidden(n) && !MutableHashMap.has(a.cols, n))) {
+  minus(block: Block, second: Block): Block {
+    const bNames = Array.fromIterable(MutableHashMap.keys(second.cols));
+    const shared = bNames.filter((bName) => MutableHashMap.has(block.cols, bName));
+    if (bNames.some((bName) => isHidden(bName) && !MutableHashMap.has(block.cols, bName))) {
       return unsupported('MINUS of a graph-dependent pattern under GRAPH ?var');
     }
-    const overlap = shared.filter((n) => !isHidden(n));
-    if (Arr.isReadonlyArrayEmpty(overlap)) return a;
-    const m = this.wrap(b);
-    const pairs = Arr.filterMap(shared, (name): Result.Result<Shared, void> => {
-      const left = MutableHashMap.get(a.cols, name);
-      const right = MutableHashMap.get(m.cols, name);
+    const overlap = shared.filter((name) => !isHidden(name));
+    if (Array.isReadonlyArrayEmpty(overlap)) return block;
+    const wrapped = this.wrap(second);
+    const pairs = Array.filterMap(shared, (name): Result.Result<Shared, void> => {
+      const left = MutableHashMap.get(block.cols, name);
+      const right = MutableHashMap.get(wrapped.cols, name);
       return Option.isSome(left) && Option.isSome(right)
         ? Result.succeed({ name, left: left.value, right: right.value })
         : Result.failVoid;
@@ -1016,13 +1039,13 @@ class Compiler {
           ),
         ),
     );
-    if (overlapCond === false) return a;
+    if (overlapCond === false) return block;
     if (overlapCond !== true) conds.push(overlapCond);
-    const [item] = m.items;
+    const [item] = wrapped.items;
     return {
-      ...a,
+      ...block,
       where: [
-        ...a.where,
+        ...block.where,
         `NOT EXISTS (SELECT 1 FROM ${item.source} ${item.alias} WHERE ${conds.join(' AND ')})`,
       ],
     };
@@ -1037,7 +1060,7 @@ class Compiler {
       const cond =
         named === 'all'
           ? `(EXISTS (SELECT 1 FROM ${this.G} WHERE id = ${id}) OR EXISTS (SELECT 1 FROM ${this.Q} WHERE g = ${id}))`
-          : named.some((n) => n.key === name.key)
+          : named.some((node) => node.key === name.key)
             ? 'TRUE'
             : '1 = 0';
       return cond === 'TRUE' ? input : { ...input, where: [...input.where, cond] };
@@ -1049,7 +1072,7 @@ class Compiler {
       return unsupported('Graph-independent solutions under GRAPH ?var');
     }
     const { input, gcol } = Option.match(bound, {
-      onSome: (c): GraphInput => ({ input: body, gcol: c }),
+      onSome: (col): GraphInput => ({ input: body, gcol: col }),
       onNone: (): GraphInput => {
         const alias = this.alias('n');
         return {
@@ -1071,23 +1094,23 @@ class Compiler {
     return { items: input.items, where, cols };
   }
 
-  group(op: Algebra.Group, g: GraphCtx, unit: Block): Block {
-    if (g.kind === 'var') return unsupported('GROUP inside GRAPH ?var');
-    const input = this.op(op.input, g, unit);
+  group(op: Algebra.Group, graphCtx: GraphCtx, unit: Block): Block {
+    if (graphCtx.kind === 'var') return unsupported('GROUP inside GRAPH ?var');
+    const input = this.op(op.input, graphCtx, unit);
     const needed = MutableHashSet.empty<string>();
-    const keyVars = op.keys.map((k): GroupKey => {
-      const e = k.expression;
-      if (!Term.isVariable(e)) return unsupported('Non-variable group key');
-      const col = Option.getOrElse(MutableHashMap.get(input.cols, e.value), () =>
+    const keyVars = op.keys.map((key): GroupKey => {
+      const expression = key.expression;
+      if (!Term.isVariable(expression)) return unsupported('Non-variable group key');
+      const col = Option.getOrElse(MutableHashMap.get(input.cols, expression.value), () =>
         unsupported('Group key is never bound'),
       );
-      MutableHashSet.add(needed, e.value);
-      return { source: e.value, target: k.variable.value, col };
+      MutableHashSet.add(needed, expression.value);
+      return { source: expression.value, target: key.variable.value, col };
     });
     const aggs = op.aggregates.map(({ variable, aggregate }): Aggregate => {
-      const e = aggregate.expression;
+      const expression = aggregate.expression;
       if (aggregate.name === 'COUNT') {
-        if (e === '*') {
+        if (expression === '*') {
           if (aggregate.distinct) return unsupported('COUNT(DISTINCT *)');
           return {
             target: variable.value,
@@ -1095,57 +1118,60 @@ class Compiler {
             col: { nullable: false, type: 'int' },
           };
         }
-        if (!Term.isVariable(e)) return unsupported('COUNT of an expression');
-        const name = e.value;
+        if (!Term.isVariable(expression)) return unsupported('COUNT of an expression');
+        const name = expression.value;
         if (!MutableHashMap.has(input.cols, name)) {
           return { target: variable.value, sql: () => '0', col: { nullable: false, type: 'int' } };
         }
         MutableHashSet.add(needed, name);
         return {
           target: variable.value,
-          sql: (s) => `COUNT(${aggregate.distinct ? 'DISTINCT ' : ''}${s}.${this.col(name)})`,
+          sql: (text) => `COUNT(${aggregate.distinct ? 'DISTINCT ' : ''}${text}.${this.col(name)})`,
           col: { nullable: false, type: 'int' },
         };
       }
-      if (aggregate.name === 'SAMPLE' && Term.isVariable(e)) {
-        const name = e.value;
+      if (aggregate.name === 'SAMPLE' && Term.isVariable(expression)) {
+        const name = expression.value;
         return Option.match(MutableHashMap.get(input.cols, name), {
           onNone: (): Aggregate => ({
             target: variable.value,
             sql: () => this.dialect.nullId,
             col: { nullable: true, type: 'id' },
           }),
-          onSome: (c): Aggregate => {
+          onSome: (col): Aggregate => {
             MutableHashSet.add(needed, name);
             return {
               target: variable.value,
-              sql: (s) => `MIN(${s}.${this.col(name)})`,
-              col: { nullable: true, type: c.type },
+              sql: (text) => `MIN(${text}.${this.col(name)})`,
+              col: { nullable: true, type: col.type },
             };
           },
         });
       }
       return unsupported(`Aggregate ${aggregate.name}`);
     });
-    const s = this.alias('a');
+    const aliasText = this.alias('a');
     const cols: ColTypes = MutableHashMap.empty();
     const select = [
-      ...keyVars.map((k) => {
-        const sql = `${s}.${this.col(k.source)} AS ${this.col(k.target)}`;
-        MutableHashMap.set(cols, k.target, { nullable: k.col.nullable, type: k.col.type });
+      ...keyVars.map((keyVar) => {
+        const sql = `${aliasText}.${this.col(keyVar.source)} AS ${this.col(keyVar.target)}`;
+        MutableHashMap.set(cols, keyVar.target, {
+          nullable: keyVar.col.nullable,
+          type: keyVar.col.type,
+        });
         return sql;
       }),
       ...aggs.map((agg) => {
-        const sql = `${agg.sql(s)} AS ${this.col(agg.target)}`;
+        const sql = `${agg.sql(aliasText)} AS ${this.col(agg.target)}`;
         MutableHashMap.set(cols, agg.target, agg.col);
         return sql;
       }),
     ];
-    const innerSql = this.render(input, Arr.fromIterable(needed));
-    const groupBy = Arr.isReadonlyArrayEmpty(keyVars)
+    const innerSql = this.render(input, Array.fromIterable(needed));
+    const groupBy = Array.isReadonlyArrayEmpty(keyVars)
       ? ''
-      : ` GROUP BY ${distinct(keyVars.map((k) => `${s}.${this.col(k.source)}`)).join(', ')}`;
-    const sql = `SELECT ${Arr.isReadonlyArrayEmpty(select) ? '1 AS one' : select.join(', ')} FROM (${innerSql}) ${s}${groupBy}`;
+      : ` GROUP BY ${distinct(keyVars.map((keyVar) => `${aliasText}.${this.col(keyVar.source)}`)).join(', ')}`;
+    const sql = `SELECT ${Array.isReadonlyArrayEmpty(select) ? '1 AS one' : select.join(', ')} FROM (${innerSql}) ${aliasText}${groupBy}`;
     return this.wrapSql(sql, cols);
   }
 
@@ -1156,17 +1182,17 @@ class Compiler {
     const lookup = `(SELECT ${field} FROM ${this.T} WHERE id = ${id})`;
     if (MutableHashMap.isEmpty(this.locals)) return lookup;
     if (!this.localsKnown) return lookup;
-    const branches = Arr.fromIterable(MutableHashMap.values(this.locals)).map(
+    const branches = Array.fromIterable(MutableHashMap.values(this.locals)).map(
       ({ id: localId, term }) => {
         const row = Enc.encode(term, [0, 0, 0]);
-        const v = field === 'num' ? this.litOf(row.num) : this.lit(row[field]);
+        const litOfText = field === 'num' ? this.litOf(row.num) : this.lit(row[field]);
         // Typed values, so that the branches agree with the dictionary column.
         const typed =
           field === 'num'
-            ? this.dialect.castDouble(v)
+            ? this.dialect.castDouble(litOfText)
             : field === 'kind' || field === 'cls'
-              ? this.dialect.castInt(v)
-              : this.dialect.castText(v);
+              ? this.dialect.castInt(litOfText)
+              : this.dialect.castText(litOfText);
         return `WHEN ${localId} THEN ${typed}`;
       },
     );
@@ -1177,15 +1203,15 @@ class Compiler {
     return {
       tag: 'term',
       classes: Option.none(),
-      isNull: nullable ? Q(`${id} IS NULL`) : S(false),
-      cls: Q(this.attr(id, 'cls')),
-      kind: Q(this.attr(id, 'kind')),
-      value: Q(this.attr(id, 'value')),
-      datatype: Q(this.attr(id, 'datatype')),
-      lang: Q(this.attr(id, 'lang')),
-      dir: Q(this.attr(id, 'dir')),
-      num: Q(this.attr(id, 'num')),
-      id: Q(id),
+      isNull: nullable ? secondCallback(`${id} IS NULL`) : firstCallback(false),
+      cls: secondCallback(this.attr(id, 'cls')),
+      kind: secondCallback(this.attr(id, 'kind')),
+      value: secondCallback(this.attr(id, 'value')),
+      datatype: secondCallback(this.attr(id, 'datatype')),
+      lang: secondCallback(this.attr(id, 'lang')),
+      dir: secondCallback(this.attr(id, 'dir')),
+      num: secondCallback(this.attr(id, 'num')),
+      id: secondCallback(id),
     };
   }
 
@@ -1194,37 +1220,37 @@ class Compiler {
     const base = {
       tag: 'const' as const,
       classes: Option.some([cls]),
-      isNull: S(false),
-      cls: S(cls),
+      isNull: firstCallback(false),
+      cls: firstCallback(cls),
       num: SO(num),
-      id: S(this.idOf(constant)),
+      id: firstCallback(this.idOf(constant)),
       term: constant,
     };
     return Match.value(constant).pipe(
       Match.withReturnType<Operand>(),
       Match.tag('NamedNode', 'BlankNode', (term) => ({
         ...base,
-        kind: S(Term.isNamedNode(term) ? Enc.Kind.NamedNode : Enc.Kind.BlankNode),
-        value: S(term.value),
-        datatype: S(''),
-        lang: S(''),
-        dir: S(''),
+        kind: firstCallback(Term.isNamedNode(term) ? Enc.Kind.NamedNode : Enc.Kind.BlankNode),
+        value: firstCallback(term.value),
+        datatype: firstCallback(''),
+        lang: firstCallback(''),
+        dir: firstCallback(''),
       })),
       Match.tag('Literal', (term) => ({
         ...base,
-        kind: S(Enc.Kind.Literal),
-        value: S(term.value),
-        datatype: S(term.datatype.value),
-        lang: S(term.language),
-        dir: S(Option.getOrElse(term.direction, () => '')),
+        kind: firstCallback(Enc.Kind.Literal),
+        value: firstCallback(term.value),
+        datatype: firstCallback(term.datatype.value),
+        lang: firstCallback(term.language),
+        dir: firstCallback(Option.getOrElse(term.direction, () => '')),
       })),
       Match.tag('Triple', () => ({
         ...base,
-        kind: S(Enc.Kind.Triple),
+        kind: firstCallback(Enc.Kind.Triple),
         value: SNULL,
-        datatype: S(''),
-        lang: S(''),
-        dir: S(''),
+        datatype: firstCallback(''),
+        lang: firstCallback(''),
+        dir: firstCallback(''),
       })),
       Match.exhaustive,
     );
@@ -1234,14 +1260,14 @@ class Compiler {
     return {
       tag: 'int',
       classes: Option.some([Enc.Cls.SafeNumber]),
-      isNull: nullable ? Q(`${sql} IS NULL`) : S(false),
-      cls: S(Enc.Cls.SafeNumber),
-      kind: S(Enc.Kind.Literal),
-      value: Q(this.dialect.castText(sql)),
-      datatype: S(`${XSD}integer`),
-      lang: S(''),
-      dir: S(''),
-      num: Q(sql),
+      isNull: nullable ? secondCallback(`${sql} IS NULL`) : firstCallback(false),
+      cls: firstCallback(Enc.Cls.SafeNumber),
+      kind: firstCallback(Enc.Kind.Literal),
+      value: secondCallback(this.dialect.castText(sql)),
+      datatype: firstCallback(`${XSD}integer`),
+      lang: firstCallback(''),
+      dir: firstCallback(''),
+      num: secondCallback(sql),
     };
   }
 
@@ -1249,13 +1275,13 @@ class Compiler {
     return {
       tag: 'str',
       classes: Option.some([Enc.Cls.String]),
-      isNull: Q(`${sql} IS NULL`),
-      cls: S(Enc.Cls.String),
-      kind: S(Enc.Kind.Literal),
-      value: Q(sql),
-      datatype: S(Term.XSD_STRING),
-      lang: S(''),
-      dir: S(''),
+      isNull: secondCallback(`${sql} IS NULL`),
+      cls: firstCallback(Enc.Cls.String),
+      kind: firstCallback(Enc.Kind.Literal),
+      value: secondCallback(sql),
+      datatype: firstCallback(Term.XSD_STRING),
+      lang: firstCallback(''),
+      dir: firstCallback(''),
       num: SNULL,
     };
   }
@@ -1265,14 +1291,14 @@ class Compiler {
     return {
       tag: 'bool',
       classes: Option.some([Enc.Cls.Boolean]),
-      isNull: Q(`${sql} IS NULL`),
-      cls: S(Enc.Cls.Boolean),
-      kind: S(Enc.Kind.Literal),
-      value: Q(`(CASE WHEN ${sql} THEN 'true' WHEN NOT ${sql} THEN 'false' END)`),
-      datatype: S(`${XSD}boolean`),
-      lang: S(''),
-      dir: S(''),
-      num: Q(`(CASE WHEN ${sql} THEN 1 WHEN NOT ${sql} THEN 0 END)`),
+      isNull: secondCallback(`${sql} IS NULL`),
+      cls: firstCallback(Enc.Cls.Boolean),
+      kind: firstCallback(Enc.Kind.Literal),
+      value: secondCallback(`(CASE WHEN ${sql} THEN 'true' WHEN NOT ${sql} THEN 'false' END)`),
+      datatype: firstCallback(`${XSD}boolean`),
+      lang: firstCallback(''),
+      dir: firstCallback(''),
+      num: secondCallback(`(CASE WHEN ${sql} THEN 1 WHEN NOT ${sql} THEN 0 END)`),
       bool: sql,
     };
   }
@@ -1281,13 +1307,13 @@ class Compiler {
     return {
       tag: 'iri',
       classes: Option.some([Enc.Cls.Resource]),
-      isNull: Q(`${sql} IS NULL`),
-      cls: S(Enc.Cls.Resource),
-      kind: S(Enc.Kind.NamedNode),
-      value: Q(sql),
-      datatype: S(''),
-      lang: S(''),
-      dir: S(''),
+      isNull: secondCallback(`${sql} IS NULL`),
+      cls: firstCallback(Enc.Cls.Resource),
+      kind: firstCallback(Enc.Kind.NamedNode),
+      value: secondCallback(sql),
+      datatype: firstCallback(''),
+      lang: firstCallback(''),
+      dir: firstCallback(''),
       num: SNULL,
     };
   }
@@ -1295,7 +1321,7 @@ class Compiler {
   readonly NULL: Operand = {
     tag: 'null',
     classes: Option.some([]),
-    isNull: S(true),
+    isNull: firstCallback(true),
     cls: SNULL,
     kind: SNULL,
     value: SNULL,
@@ -1309,23 +1335,23 @@ class Compiler {
   termValued(operand: Operand): Col {
     return Match.value(operand).pipe(
       Match.withReturnType<Col>(),
-      Match.when({ tag: 'term' }, (o) => ({
-        sql: this.f(o.id),
-        nullable: !isStaticValue(o.isNull, false),
+      Match.when({ tag: 'term' }, (options) => ({
+        sql: this.f(options.id),
+        nullable: !isStaticValue(options.isNull, false),
         type: 'id',
       })),
-      Match.when({ tag: 'const' }, (o) => ({
-        sql: String(this.idOf(o.term)),
+      Match.when({ tag: 'const' }, (options) => ({
+        sql: String(this.idOf(options.term)),
         nullable: false,
         type: 'id',
       })),
-      Match.when({ tag: 'int' }, (o) => ({
-        sql: this.f(o.num),
-        nullable: !isStaticValue(o.isNull, false),
+      Match.when({ tag: 'int' }, (options) => ({
+        sql: this.f(options.num),
+        nullable: !isStaticValue(options.isNull, false),
         type: 'int',
       })),
-      Match.when({ tag: 'bool' }, (o) => ({
-        sql: `(CASE WHEN ${o.bool} THEN ${this.idOf(TRUE)} WHEN NOT ${o.bool} THEN ${this.idOf(FALSE)} END)`,
+      Match.when({ tag: 'bool' }, (options) => ({
+        sql: `(CASE WHEN ${options.bool} THEN ${this.idOf(TRUE)} WHEN NOT ${options.bool} THEN ${this.idOf(FALSE)} END)`,
         nullable: true,
         type: 'id',
       })),
@@ -1337,35 +1363,39 @@ class Compiler {
   /** Compiles an expression to an operand. */
   operand(expr: Algebra.Expression, env: Env): Operand {
     return Match.value(expr).pipe(
-      Match.tag('Variable', (e) =>
-        Option.match(MutableHashMap.get(env.cols, e.value), {
+      Match.tag('Variable', (variable) =>
+        Option.match(MutableHashMap.get(env.cols, variable.value), {
           onNone: () => this.NULL,
-          onSome: (c) =>
-            c.type === 'int'
-              ? this.intOperand(c.sql, c.nullable)
-              : this.termOperand(c.sql, c.nullable),
+          onSome: (col) =>
+            col.type === 'int'
+              ? this.intOperand(col.sql, col.nullable)
+              : this.termOperand(col.sql, col.nullable),
         }),
       ),
-      Match.tag('NamedNode', 'Literal', (e) => this.constOperand(e)),
+      Match.tag('NamedNode', 'Literal', (entry) => this.constOperand(entry)),
       Match.tag('BlankNode', () => unsupported('Blank node in an expression')),
-      Match.tag('Triple', (e) =>
-        isGroundTriple(e)
-          ? this.constOperand(e)
+      Match.tag('Triple', (triple) =>
+        isGroundTriple(triple)
+          ? this.constOperand(triple)
           : unsupported('Triple term pattern in an expression'),
       ),
-      Match.tag('FunctionCall', (e) => unsupported(`Function <${e.function.value}>`)),
-      Match.tag('Exists', (e) => this.boolOperand(this.exists(e, env))),
-      Match.tag('Operation', (e) => this.operation(e, env)),
+      Match.tag('FunctionCall', (functionCallExpression) =>
+        unsupported(`Function <${functionCallExpression.function.value}>`),
+      ),
+      Match.tag('Exists', (existsExpression) =>
+        this.boolOperand(this.exists(existsExpression, env)),
+      ),
+      Match.tag('Operation', (operationExpression) => this.operation(operationExpression, env)),
       Match.exhaustive,
     );
   }
 
   operation(expr: Algebra.OperationExpression, env: Env): Operand {
     const args = expr.args;
-    const arg = (i: number) =>
-      Option.match(Arr.get(args, i), {
-        onNone: () => unsupported(`Operator ${expr.operator} without argument ${i + 1}`),
-        onSome: (a) => this.operand(a, env),
+    const arg = (index: number) =>
+      Option.match(Array.get(args, index), {
+        onNone: () => unsupported(`Operator ${expr.operator} without argument ${index + 1}`),
+        onSome: (expression) => this.operand(expression, env),
       });
     const bool = (sql: string) => this.boolOperand(sql);
     return Match.value(expr)
@@ -1375,31 +1405,31 @@ class Compiler {
         Match.when({ operator: '!' }, () => bool(`(NOT ${this.ebv(arg(0))})`)),
         Match.when({ operator: '=' }, () => bool(this.equals(arg(0), arg(1)))),
         Match.when({ operator: '!=' }, () => bool(`(NOT ${this.equals(arg(0), arg(1))})`)),
-        Match.when({ operator: Match.is('<', '>', '<=', '>=') }, (e) =>
-          bool(this.compare(arg(0), arg(1), e.operator)),
+        Match.when({ operator: Match.is('<', '>', '<=', '>=') }, (operation) =>
+          bool(this.compare(arg(0), arg(1), operation.operator)),
         ),
-        Match.when({ operator: Match.is('IN', 'NOT IN') }, (e) => {
+        Match.when({ operator: Match.is('IN', 'NOT IN') }, (operation) => {
           const value = arg(0);
-          const tests = args.slice(1).map((_, i) => this.equals(value, arg(i + 1)));
-          const any = Arr.isReadonlyArrayEmpty(tests) ? 'FALSE' : `(${tests.join(' OR ')})`;
-          return bool(e.operator === 'IN' ? any : `(NOT ${any})`);
+          const tests = args.slice(1).map((_, index) => this.equals(value, arg(index + 1)));
+          const any = Array.isReadonlyArrayEmpty(tests) ? 'FALSE' : `(${tests.join(' OR ')})`;
+          return bool(operation.operator === 'IN' ? any : `(NOT ${any})`);
         }),
         Match.when({ operator: 'BOUND' }, () => {
-          const v = args[0];
-          if (!Term.isVariable(v)) return unsupported('BOUND of a non-variable');
+          const expression = args[0];
+          if (!Term.isVariable(expression)) return unsupported('BOUND of a non-variable');
           return bool(
-            Option.match(MutableHashMap.get(env.cols, v.value), {
+            Option.match(MutableHashMap.get(env.cols, expression.value), {
               onNone: () => 'FALSE',
-              onSome: (c) => (c.nullable ? `(${c.sql} IS NOT NULL)` : 'TRUE'),
+              onSome: (col) => (col.nullable ? `(${col.sql} IS NOT NULL)` : 'TRUE'),
             }),
           );
         }),
         Match.when({ operator: 'SAMETERM' }, () => {
-          const a = arg(0);
-          const b = arg(1);
-          if (a.tag === 'null' || b.tag === 'null') return bool('NULL');
-          const ia = operandId(a);
-          const ib = operandId(b);
+          const firstOperand = arg(0);
+          const secondOperand = arg(1);
+          if (firstOperand.tag === 'null' || secondOperand.tag === 'null') return bool('NULL');
+          const ia = operandId(firstOperand);
+          const ib = operandId(secondOperand);
           if (Option.isNone(ia) || Option.isNone(ib)) {
             return unsupported('sameTerm of computed values');
           }
@@ -1412,36 +1442,47 @@ class Compiler {
         Match.when({ operator: 'ISLITERAL' }, () => bool(this.kindTest(arg(0), Enc.Kind.Literal))),
         Match.when({ operator: 'ISTRIPLE' }, () => bool(this.kindTest(arg(0), Enc.Kind.Triple))),
         Match.when({ operator: 'ISNUMERIC' }, () => {
-          const a = arg(0);
-          return bool(this.guard(a, condSql(this.clsIn(a, [1, 2, 3, 8, 11]))));
+          const operand = arg(0);
+          return bool(this.guard(operand, condSql(this.clsIn(operand, [1, 2, 3, 8, 11]))));
         }),
         Match.when({ operator: 'HASLANG' }, () => {
-          const a = arg(0);
-          return bool(this.guard(a, condSql(this.clsIn(a, [Enc.Cls.LangString]))));
+          const operand = arg(0);
+          return bool(this.guard(operand, condSql(this.clsIn(operand, [Enc.Cls.LangString]))));
         }),
         Match.when({ operator: 'HASLANGDIR' }, () => {
-          const a = arg(0);
+          const operand = arg(0);
           return bool(
-            this.guard(a, condSql(and(this.clsIn(a, [Enc.Cls.LangString]), this.ne(a.dir, S(''))))),
+            this.guard(
+              operand,
+              condSql(
+                and(
+                  this.clsIn(operand, [Enc.Cls.LangString]),
+                  this.ne(operand.dir, firstCallback('')),
+                ),
+              ),
+            ),
           );
         }),
         Match.when({ operator: 'STR' }, () => {
-          const a = arg(0);
-          if (a.tag === 'const') {
-            const t = a.term;
-            if (Term.isNamedNode(t) || Term.isLiteral(t)) {
-              return this.constOperand(Term.literal(t.value));
+          const operand = arg(0);
+          if (operand.tag === 'const') {
+            const term = operand.term;
+            if (Term.isNamedNode(term) || Term.isLiteral(term)) {
+              return this.constOperand(Term.literal(term.value));
             }
             return this.NULL;
           }
-          if (a.tag === 'str' || a.tag === 'null') return a;
+          if (operand.tag === 'str' || operand.tag === 'null') return operand;
           return this.strOperand(
             caseOf(
               [
-                [this.isNullC(a), 'NULL'],
+                [this.isNullC(operand), 'NULL'],
                 [
-                  or(this.eqC(a.kind, Enc.Kind.NamedNode), this.eqC(a.kind, Enc.Kind.Literal)),
-                  this.f(a.value),
+                  or(
+                    this.eqC(operand.kind, Enc.Kind.NamedNode),
+                    this.eqC(operand.kind, Enc.Kind.Literal),
+                  ),
+                  this.f(operand.value),
                 ],
               ],
               'NULL',
@@ -1449,17 +1490,19 @@ class Compiler {
           );
         }),
         Match.when({ operator: 'LANG' }, () => {
-          const a = arg(0);
-          if (a.tag === 'const') {
-            const t = a.term;
-            return Term.isLiteral(t) ? this.constOperand(Term.literal(t.language)) : this.NULL;
+          const operand = arg(0);
+          if (operand.tag === 'const') {
+            const term = operand.term;
+            return Term.isLiteral(term)
+              ? this.constOperand(Term.literal(term.language))
+              : this.NULL;
           }
-          if (a.tag === 'null') return a;
+          if (operand.tag === 'null') return operand;
           return this.strOperand(
             caseOf(
               [
-                [this.isNullC(a), 'NULL'],
-                [this.eqC(a.kind, Enc.Kind.Literal), this.f(a.lang)],
+                [this.isNullC(operand), 'NULL'],
+                [this.eqC(operand.kind, Enc.Kind.Literal), this.f(operand.lang)],
               ],
               'NULL',
             ),
@@ -1468,31 +1511,31 @@ class Compiler {
       )
       .pipe(
         Match.when({ operator: 'DATATYPE' }, () => {
-          const a = arg(0);
-          if (a.tag === 'const') {
-            const t = a.term;
-            return Term.isLiteral(t) ? this.constOperand(t.datatype) : this.NULL;
+          const operand = arg(0);
+          if (operand.tag === 'const') {
+            const term = operand.term;
+            return Term.isLiteral(term) ? this.constOperand(term.datatype) : this.NULL;
           }
-          if (a.tag === 'null') return a;
+          if (operand.tag === 'null') return operand;
           return this.iriOperand(
             caseOf(
               [
-                [this.isNullC(a), 'NULL'],
-                [this.eqC(a.kind, Enc.Kind.Literal), this.f(a.datatype)],
+                [this.isNullC(operand), 'NULL'],
+                [this.eqC(operand.kind, Enc.Kind.Literal), this.f(operand.datatype)],
               ],
               'NULL',
             ),
           );
         }),
         Match.when({ operator: 'STRLEN' }, () => {
-          const a = arg(0);
-          if (a.tag === 'null') return a;
+          const operand = arg(0);
+          if (operand.tag === 'null') return operand;
           return this.intOperand(
             caseOf(
               [
                 [
-                  this.clsIn(a, [Enc.Cls.String, Enc.Cls.LangString]),
-                  this.dialect.length(this.f(a.value)),
+                  this.clsIn(operand, [Enc.Cls.String, Enc.Cls.LangString]),
+                  this.dialect.length(this.f(operand.value)),
                 ],
               ],
               'NULL',
@@ -1500,135 +1543,162 @@ class Compiler {
             true,
           );
         }),
-        Match.when({ operator: Match.is('STRSTARTS', 'STRENDS', 'CONTAINS') }, (e) => {
-          const a = arg(0);
-          const b = arg(1);
+        Match.when({ operator: Match.is('STRSTARTS', 'STRENDS', 'CONTAINS') }, (operation) => {
+          const firstOperand = arg(0);
+          const secondOperand = arg(1);
           const fn =
-            e.operator === 'STRSTARTS'
+            operation.operator === 'STRSTARTS'
               ? this.dialect.startsWith
-              : e.operator === 'STRENDS'
+              : operation.operator === 'STRENDS'
                 ? this.dialect.endsWith
                 : this.dialect.contains;
           const strings = [Enc.Cls.String, Enc.Cls.LangString];
           const ok = and(
-            this.clsIn(a, strings),
-            this.clsIn(b, strings),
+            this.clsIn(firstOperand, strings),
+            this.clsIn(secondOperand, strings),
             or(
-              this.clsIn(b, [Enc.Cls.String]),
-              and(this.eqFF(a.lang, b.lang), this.eqFF(a.dir, b.dir)),
+              this.clsIn(secondOperand, [Enc.Cls.String]),
+              and(
+                this.eqFF(firstOperand.lang, secondOperand.lang),
+                this.eqFF(firstOperand.dir, secondOperand.dir),
+              ),
             ),
           );
-          return bool(caseOf([[ok, fn(this.f(a.value), this.f(b.value))]], 'NULL'));
+          return bool(
+            caseOf([[ok, fn(this.f(firstOperand.value), this.f(secondOperand.value))]], 'NULL'),
+          );
         }),
         Match.when({ operator: 'LANGMATCHES' }, () => {
-          const a = arg(0);
-          const b = arg(1);
-          if (b.tag !== 'const') return unsupported('LANGMATCHES with a non-constant range');
-          const range = b.term;
+          const firstOperand = arg(0);
+          const secondOperand = arg(1);
+          if (secondOperand.tag !== 'const')
+            return unsupported('LANGMATCHES with a non-constant range');
+          const range = secondOperand.term;
           if (!Term.isLiteral(range) || Enc.classify(range).cls !== Enc.Cls.String) {
             return bool('NULL');
           }
           if (!/^[\x00-\x7f]*$/.test(range.value)) return unsupported('Non-ASCII language range');
-          const r = range.value.toLowerCase();
-          const tag = `lower(${this.f(a.value)})`;
+          const lowerCase = range.value.toLowerCase();
+          const tag = `lower(${this.f(firstOperand.value)})`;
           const test =
-            r === '*'
-              ? `(${this.f(a.value)} <> '')`
-              : `(${tag} = ${this.lit(r)} OR ${this.dialect.startsWith(tag, this.lit(`${r}-`))})`;
-          return bool(caseOf([[this.clsIn(a, [Enc.Cls.String]), test]], 'NULL'));
+            lowerCase === '*'
+              ? `(${this.f(firstOperand.value)} <> '')`
+              : `(${tag} = ${this.lit(lowerCase)} OR ${this.dialect.startsWith(tag, this.lit(`${lowerCase}-`))})`;
+          return bool(caseOf([[this.clsIn(firstOperand, [Enc.Cls.String]), test]], 'NULL'));
         }),
         Match.when({ operator: 'IF' }, () => {
-          const c = this.ebv(arg(0));
-          const a = arg(1);
-          const b = arg(2);
-          const ca = this.termValued(a);
-          const cb = this.termValued(b);
+          const ebvText = this.ebv(arg(0));
+          const firstOperand = arg(1);
+          const secondOperand = arg(2);
+          const ca = this.termValued(firstOperand);
+          const cb = this.termValued(secondOperand);
           if (ca.type !== cb.type) return unsupported('IF of integer and term values');
-          const sql = `(CASE WHEN ${c} THEN ${ca.sql} WHEN NOT ${c} THEN ${cb.sql} END)`;
+          const sql = `(CASE WHEN ${ebvText} THEN ${ca.sql} WHEN NOT ${ebvText} THEN ${cb.sql} END)`;
           return ca.type === 'int' ? this.intOperand(sql, true) : this.termOperand(sql, true);
         }),
         Match.when({ operator: 'COALESCE' }, () => {
-          const parts = args.map((_, i) => arg(i)).filter((o) => o.tag !== 'null');
-          if (!Arr.isReadonlyArrayNonEmpty(parts)) return this.NULL;
-          const cols = Arr.map(parts, (o) => this.termValued(o));
+          const parts = args
+            .map((_, index) => arg(index))
+            .filter((operand) => operand.tag !== 'null');
+          if (!Array.isReadonlyArrayNonEmpty(parts)) return this.NULL;
+          const cols = Array.map(parts, (part) => this.termValued(part));
           const [first, ...rest] = cols;
           const type = first.type;
-          if (rest.some((c) => c.type !== type)) {
+          if (rest.some((col) => col.type !== type)) {
             return unsupported('COALESCE of integer and term values');
           }
-          const sql = Arr.isReadonlyArrayEmpty(rest)
+          const sql = Array.isReadonlyArrayEmpty(rest)
             ? first.sql
-            : `COALESCE(${cols.map((c) => c.sql).join(', ')})`;
-          const nullable = cols.every((c) => c.nullable);
+            : `COALESCE(${cols.map((col) => col.sql).join(', ')})`;
+          const nullable = cols.every((col) => col.nullable);
           return type === 'int' ? this.intOperand(sql, nullable) : this.termOperand(sql, nullable);
         }),
-        Match.orElse((e) => unsupported(`Operator ${e.operator}`)),
+        Match.orElse((operationExpression) =>
+          unsupported(`Operator ${operationExpression.operator}`),
+        ),
       );
   }
 
   // --- conditions -------------------------------------------------------------
 
-  isNullC(o: Operand): C {
-    return isStatic(o.isNull) ? Option.exists(o.isNull.s, (s) => s === true) : o.isNull.q;
+  isNullC(operand: Operand): C {
+    return isStatic(operand.isNull)
+      ? Option.exists(operand.isNull.s, (scalar) => scalar === true)
+      : operand.isNull.q;
   }
 
-  eqC(f: F, v: Scalar): C {
-    if (isStatic(f)) return Option.exists(f.s, (s) => s === v);
-    return `${f.q} = ${this.lit(v)}`;
+  eqC(field: F, scalar: Scalar): C {
+    if (isStatic(field)) return Option.exists(field.s, (state) => state === scalar);
+    return `${field.q} = ${this.lit(scalar)}`;
   }
 
-  clsIn(o: Operand, classes: ReadonlyArray<number>): C {
-    const f = o.cls;
-    if (isStatic(f)) return Option.exists(f.s, (s) => Predicate.isNumber(s) && classes.includes(s));
-    return classes.length === 1 ? `${f.q} = ${classes[0]}` : `${f.q} IN (${classes.join(', ')})`;
+  clsIn(operand: Operand, classes: ReadonlyArray<number>): C {
+    const cls = operand.cls;
+    if (isStatic(cls))
+      return Option.exists(
+        cls.s,
+        (scalar) => Predicate.isNumber(scalar) && classes.includes(scalar),
+      );
+    return classes.length === 1
+      ? `${cls.q} = ${classes[0]}`
+      : `${cls.q} IN (${classes.join(', ')})`;
   }
 
-  eqFF(a: F, b: F): C {
-    if (isStatic(a) && isStatic(b)) return Equal.equals(a.s, b.s);
-    return `${this.f(a)} = ${this.f(b)}`;
+  eqFF(left: F, right: F): C {
+    if (isStatic(left) && isStatic(right)) return Equal.equals(left.s, right.s);
+    return `${this.f(left)} = ${this.f(right)}`;
   }
 
-  ne(a: F, b: F): C {
-    if (isStatic(a) && isStatic(b)) return !Equal.equals(a.s, b.s);
-    return `${this.f(a)} <> ${this.f(b)}`;
+  ne(left: F, right: F): C {
+    if (isStatic(left) && isStatic(right)) return !Equal.equals(left.s, right.s);
+    return `${this.f(left)} <> ${this.f(right)}`;
   }
 
   /** `NULL` if the operand is unbound, otherwise the test. */
-  guard(o: Operand, test: string): string {
-    return caseOf([[this.isNullC(o), 'NULL']], test);
+  guard(operand: Operand, test: string): string {
+    return caseOf([[this.isNullC(operand), 'NULL']], test);
   }
 
-  kindTest(o: Operand, kind: number): string {
-    return this.guard(o, condSql(this.eqC(o.kind, kind)));
+  kindTest(operand: Operand, kind: number): string {
+    return this.guard(operand, condSql(this.eqC(operand.kind, kind)));
   }
 
   /** Records the class combinations of a comparison that SQL cannot evaluate exactly. */
   risk(
     pairs: ReadonlyArray<readonly [number, number]>,
-    a: Operand,
-    b: Operand,
+    firstOperand: Operand,
+    secondOperand: Operand,
     handled: MutableHashSet.MutableHashSet<string> = MutableHashSet.empty(),
   ): void {
-    const possible = (o: Operand, c: number) =>
-      Option.match(o.classes, { onNone: () => true, onSome: (classes) => classes.includes(c) });
-    pairs.forEach(([x, y]) => {
+    const possible = (operand: Operand, code: number) =>
+      Option.match(operand.classes, {
+        onNone: () => true,
+        onSome: (classes) => classes.includes(code),
+      });
+    pairs.forEach(([xValue, yValue]) => {
       const orders: ReadonlyArray<readonly [number, number]> =
-        x === y
-          ? [[x, y]]
+        xValue === yValue
+          ? [[xValue, yValue]]
           : [
-              [x, y],
-              [y, x],
+              [xValue, yValue],
+              [yValue, xValue],
             ];
-      orders.forEach(([p, q]) => {
-        if (!possible(a, p) || !possible(b, q) || MutableHashSet.has(handled, `${p},${q}`)) return;
-        const r: Risk = {
-          a: p,
-          aStatic: Option.isSome(a.classes),
-          b: q,
-          bStatic: Option.isSome(b.classes),
+      orders.forEach(([position, quotient]) => {
+        if (
+          !possible(firstOperand, position) ||
+          !possible(secondOperand, quotient) ||
+          MutableHashSet.has(handled, `${position},${quotient}`)
+        )
+          return;
+        const risk: Risk = {
+          a: position,
+          aStatic: Option.isSome(firstOperand.classes),
+          b: quotient,
+          bStatic: Option.isSome(secondOperand.classes),
         };
-        if (r.aStatic && r.bStatic) unsupported('Comparison that SQL cannot evaluate exactly');
-        this.risks.push(r);
+        if (risk.aStatic && risk.bStatic)
+          unsupported('Comparison that SQL cannot evaluate exactly');
+        this.risks.push(risk);
       });
     });
   }
@@ -1639,30 +1709,30 @@ class Compiler {
    * float, floats to double). Returns the branches and the class pairs they
    * handle.
    */
-  promoted(a: Operand, b: Operand, op: string): Promotions {
+  promoted(firstOperand: Operand, secondOperand: Operand, op: string): Promotions {
     const branches: Array<readonly [C, string]> = [];
     const handled = MutableHashSet.empty<string>();
-    const one = (t: Operand, c: Operand, flip: boolean) => {
-      if (c.tag !== 'const' || t.tag === 'const') return;
-      const value = staticNumber(c.num);
-      const constClass = staticNumber(c.cls);
+    const one = (operand: Operand, current: Operand, flip: boolean) => {
+      if (current.tag !== 'const' || operand.tag === 'const') return;
+      const value = staticNumber(current.num);
+      const constClass = staticNumber(current.cls);
       if (Option.isNone(value) || Option.isNone(constClass)) return;
-      const v = value.value;
+      const valueValue = value.value;
       const cc = constClass.value;
-      const add = (cls: number, n: number) => {
-        if (!Number.isFinite(n)) return;
+      const add = (cls: number, count: number) => {
+        if (!Number.isFinite(count)) return;
         const cmp = flip
-          ? `${this.lit(n)} ${op} ${this.f(t.num)}`
-          : `${this.f(t.num)} ${op} ${this.lit(n)}`;
-        branches.push([this.clsIn(t, [cls]), cmp]);
+          ? `${this.lit(count)} ${op} ${this.f(operand.num)}`
+          : `${this.f(operand.num)} ${op} ${this.lit(count)}`;
+        branches.push([this.clsIn(operand, [cls]), cmp]);
         MutableHashSet.add(handled, flip ? `${cc},${cls}` : `${cls},${cc}`);
       };
-      if (cc === Enc.Cls.SafeNumber) add(Enc.Cls.Float, Math.fround(v));
-      else if (cc === Enc.Cls.Double) add(Enc.Cls.Float, v);
-      else if (cc === Enc.Cls.Float) add(Enc.Cls.Double, v);
+      if (cc === Enc.Cls.SafeNumber) add(Enc.Cls.Float, Math.fround(valueValue));
+      else if (cc === Enc.Cls.Double) add(Enc.Cls.Float, valueValue);
+      else if (cc === Enc.Cls.Float) add(Enc.Cls.Double, valueValue);
     };
-    one(a, b, false);
-    one(b, a, true);
+    one(firstOperand, secondOperand, false);
+    one(secondOperand, firstOperand, true);
     return { branches, handled };
   }
 
@@ -1670,47 +1740,56 @@ class Compiler {
    * The branches comparing two numbers of the same SQL-comparable kind
    * (integers, decimals and doubles together; floats with floats) by `num`.
    */
-  numericBranches(a: Operand, b: Operand, num: string): Array<readonly [C, string]> {
+  numericBranches(
+    firstOperand: Operand,
+    secondOperand: Operand,
+    num: string,
+  ): Array<readonly [C, string]> {
     return [
-      [and(this.clsIn(a, [1, 2]), this.clsIn(b, [1, 2])), num],
-      [and(this.clsIn(a, [3]), this.clsIn(b, [3])), num],
+      [and(this.clsIn(firstOperand, [1, 2]), this.clsIn(secondOperand, [1, 2])), num],
+      [and(this.clsIn(firstOperand, [3]), this.clsIn(secondOperand, [3])), num],
     ];
   }
 
   /** SPARQL `=` (value equality, with errors as `NULL`). */
-  equals(a: Operand, b: Operand): string {
-    if (a.tag === 'null' || b.tag === 'null') return 'NULL';
-    if (a.tag === 'const' && b.tag === 'const') {
-      const r = Expression.equals(a.term, b.term);
-      return Result.isSuccess(r) ? (r.success ? 'TRUE' : 'FALSE') : 'NULL';
+  equals(left: Operand, right: Operand): string {
+    if (left.tag === 'null' || right.tag === 'null') return 'NULL';
+    if (left.tag === 'const' && right.tag === 'const') {
+      const result = Expression.equals(left.term, right.term);
+      return Result.isSuccess(result) ? (result.success ? 'TRUE' : 'FALSE') : 'NULL';
     }
-    const promoted = this.promoted(a, b, '=');
-    this.risk(RISK_EQUAL, a, b, promoted.handled);
-    const ia = operandId(a);
-    const ib = operandId(b);
+    const promoted = this.promoted(left, right, '=');
+    this.risk(RISK_EQUAL, left, right, promoted.handled);
+    const ia = operandId(left);
+    const ib = operandId(right);
     const bothIds = Option.isSome(ia) && Option.isSome(ib);
     const sameId: C =
       Option.isSome(ia) && Option.isSome(ib) ? this.eqFF(ia.value, ib.value) : false;
-    const num = `${this.f(a.num)} = ${this.f(b.num)}`;
+    const num = `${this.f(left.num)} = ${this.f(right.num)}`;
     return caseOf(
       [
-        [or(this.isNullC(a), this.isNullC(b)), 'NULL'],
+        [or(this.isNullC(left), this.isNullC(right)), 'NULL'],
         [sameId, 'TRUE'],
         ...promoted.branches,
-        ...this.numericBranches(a, b, num),
-        [and(this.clsIn(a, [6]), this.clsIn(b, [6])), num],
-        [and(this.clsIn(a, [4]), this.clsIn(b, [4])), `${this.f(a.value)} = ${this.f(b.value)}`],
+        ...this.numericBranches(left, right, num),
+        [and(this.clsIn(left, [6]), this.clsIn(right, [6])), num],
         [
-          and(this.clsIn(a, [0]), this.clsIn(b, [0])),
-          bothIds ? 'FALSE' : condSql(and(this.eqFF(a.kind, b.kind), this.eqFF(a.value, b.value))),
+          and(this.clsIn(left, [4]), this.clsIn(right, [4])),
+          `${this.f(left.value)} = ${this.f(right.value)}`,
         ],
-        [or(this.clsIn(a, [0, 10]), this.clsIn(b, [0, 10])), 'FALSE'],
-        [or(this.clsIn(a, [5]), this.clsIn(b, [5])), 'FALSE'],
+        [
+          and(this.clsIn(left, [0]), this.clsIn(right, [0])),
+          bothIds
+            ? 'FALSE'
+            : condSql(and(this.eqFF(left.kind, right.kind), this.eqFF(left.value, right.value))),
+        ],
+        [or(this.clsIn(left, [0, 10]), this.clsIn(right, [0, 10])), 'FALSE'],
+        [or(this.clsIn(left, [5]), this.clsIn(right, [5])), 'FALSE'],
         [
           and(
-            this.clsIn(a, Enc.WELL_FORMED_KNOWN),
-            this.clsIn(b, Enc.WELL_FORMED_KNOWN),
-            this.ne(a.datatype, b.datatype),
+            this.clsIn(left, Enc.WELL_FORMED_KNOWN),
+            this.clsIn(right, Enc.WELL_FORMED_KNOWN),
+            this.ne(left.datatype, right.datatype),
           ),
           'FALSE',
         ],
@@ -1720,28 +1799,28 @@ class Compiler {
   }
 
   /** SPARQL `<`, `>`, `<=`, `>=`. */
-  compare(a: Operand, b: Operand, op: '<' | '>' | '<=' | '>='): string {
-    if (a.tag === 'null' || b.tag === 'null') return 'NULL';
-    const promoted = this.promoted(a, b, op);
-    this.risk(RISK_ORDER, a, b, promoted.handled);
-    const num = `${this.f(a.num)} ${op} ${this.f(b.num)}`;
-    const str = `${this.dialect.binary(this.f(a.value))} ${op} ${this.dialect.binary(this.f(b.value))}`;
+  compare(firstOperand: Operand, secondOperand: Operand, op: '<' | '>' | '<=' | '>='): string {
+    if (firstOperand.tag === 'null' || secondOperand.tag === 'null') return 'NULL';
+    const promoted = this.promoted(firstOperand, secondOperand, op);
+    this.risk(RISK_ORDER, firstOperand, secondOperand, promoted.handled);
+    const num = `${this.f(firstOperand.num)} ${op} ${this.f(secondOperand.num)}`;
+    const str = `${this.dialect.binary(this.f(firstOperand.value))} ${op} ${this.dialect.binary(this.f(secondOperand.value))}`;
     return caseOf(
       [
-        [or(this.isNullC(a), this.isNullC(b)), 'NULL'],
+        [or(this.isNullC(firstOperand), this.isNullC(secondOperand)), 'NULL'],
         ...promoted.branches,
-        ...this.numericBranches(a, b, num),
-        [and(this.clsIn(a, [4]), this.clsIn(b, [4])), str],
+        ...this.numericBranches(firstOperand, secondOperand, num),
+        [and(this.clsIn(firstOperand, [4]), this.clsIn(secondOperand, [4])), str],
         [
           and(
-            this.clsIn(a, [5]),
-            this.clsIn(b, [5]),
-            this.eqFF(a.lang, b.lang),
-            this.eqFF(a.dir, b.dir),
+            this.clsIn(firstOperand, [5]),
+            this.clsIn(secondOperand, [5]),
+            this.eqFF(firstOperand.lang, secondOperand.lang),
+            this.eqFF(firstOperand.dir, secondOperand.dir),
           ),
           str,
         ],
-        [and(this.clsIn(a, [6]), this.clsIn(b, [6])), num],
+        [and(this.clsIn(firstOperand, [6]), this.clsIn(secondOperand, [6])), num],
       ],
       'NULL',
     );
@@ -1750,24 +1829,24 @@ class Compiler {
   /** The effective boolean value (SQL boolean, `NULL` = error). */
   ebv(operand: Operand): string {
     return Match.value(operand).pipe(
-      Match.when({ tag: 'bool' }, (o) => o.bool),
+      Match.when({ tag: 'bool' }, (options) => options.bool),
       Match.when({ tag: Match.is('null', 'iri') }, () => 'NULL'),
-      Match.when({ tag: 'const' }, (o) => {
-        const r = Expression.effectiveBooleanValue(o.term);
-        return Result.isSuccess(r) ? (r.success ? 'TRUE' : 'FALSE') : 'NULL';
+      Match.when({ tag: 'const' }, (options) => {
+        const result = Expression.effectiveBooleanValue(options.term);
+        return Result.isSuccess(result) ? (result.success ? 'TRUE' : 'FALSE') : 'NULL';
       }),
-      Match.when({ tag: 'int' }, (o) => `(${this.f(o.num)} <> 0)`),
-      Match.when({ tag: 'str' }, (o) => `(${this.f(o.value)} <> '')`),
-      Match.when({ tag: 'term' }, (o) => {
-        const num = `${this.f(o.num)} <> 0`;
-        const value = this.f(o.value);
+      Match.when({ tag: 'int' }, (options) => `(${this.f(options.num)} <> 0)`),
+      Match.when({ tag: 'str' }, (options) => `(${this.f(options.value)} <> '')`),
+      Match.when({ tag: 'term' }, (options) => {
+        const num = `${this.f(options.num)} <> 0`;
+        const value = this.f(options.value);
         return caseOf(
           [
-            [this.clsIn(o, [6, 1, 2, 3]), num],
-            [this.clsIn(o, [4]), `${value} <> ''`],
-            [this.clsIn(o, [8]), this.dialect.hasNonZeroDigit(value)],
-            [this.clsIn(o, [11]), `${value} <> 'NaN'`],
-            [this.clsIn(o, [12]), 'FALSE'],
+            [this.clsIn(options, [6, 1, 2, 3]), num],
+            [this.clsIn(options, [4]), `${value} <> ''`],
+            [this.clsIn(options, [8]), this.dialect.hasNonZeroDigit(value)],
+            [this.clsIn(options, [11]), `${value} <> 'NaN'`],
+            [this.clsIn(options, [12]), 'FALSE'],
           ],
           'NULL',
         );
@@ -1777,9 +1856,9 @@ class Compiler {
   }
 
   /** `EXISTS` / `NOT EXISTS` as a correlated subquery. */
-  exists(e: Algebra.ExistsExpression, env: Env): string {
+  exists(existsExpression: Algebra.ExistsExpression, env: Env): string {
     const context: Block = { items: [], where: [], cols: env.cols };
-    const body = this.op(e.input, env.graph, context);
+    const body = this.op(existsExpression.input, env.graph, context);
     const where = [...body.where];
     if (env.graph.kind === 'var') {
       const hidden = env.graph.hidden;
@@ -1793,7 +1872,7 @@ class Compiler {
       }
     }
     const sql = `EXISTS (SELECT 1${this.from(body.items)}${this.whereClause(where)})`;
-    return e.negated ? `(NOT ${sql})` : sql;
+    return existsExpression.negated ? `(NOT ${sql})` : sql;
   }
 }
 
@@ -1808,55 +1887,62 @@ const compileOnce = (
   locals: Locals,
   localsKnown: boolean,
 ): CompiledQuery => {
-  const c = new Compiler(context, resolve, locals, localsKnown);
-  const g: GraphCtx = Predicate.isTagged(context.activeGraph, 'NamedGraph')
-    ? { kind: 'const', id: c.idOf(context.activeGraph.graph) }
+  const compiler = new Compiler(context, resolve, locals, localsKnown);
+  const graphCtx: GraphCtx = Predicate.isTagged(context.activeGraph, 'NamedGraph')
+    ? { kind: 'const', id: compiler.idOf(context.activeGraph.graph) }
     : { kind: 'default' };
-  const block = c.op(op, g, EMPTY);
-  const visible = Arr.fromIterable(block.cols).filter(([n]) => !isHidden(n));
-  const names = visible.map(([n]) => n);
-  const innerSql = c.render(block, names);
+  const block = compiler.op(op, graphCtx, EMPTY);
+  const visible = Array.fromIterable(block.cols).filter(([name]) => !isHidden(name));
+  const names = visible.map(([name]) => name);
+  const innerSql = compiler.render(block, names);
   const select: Array<string> = [];
   const joins: Array<string> = [];
   const columns: Array<OutputColumn> = [];
-  visible.forEach(([n, col], i) => {
-    const name = `r.${c.col(n)}`;
-    columns.push({ variable: n, type: col.type });
+  visible.forEach(([text, col], index) => {
+    const name = `r.${compiler.col(text)}`;
+    columns.push({ variable: text, type: col.type });
     if (col.type === 'int') {
       select.push(name);
       return;
     }
-    const t = `d${i}`;
-    select.push(name, `${t}.kind`, `${t}.value`, `${t}.datatype`, `${t}.lang`, `${t}.dir`);
-    joins.push(` LEFT JOIN ${c.T} ${t} ON ${t}.id = ${name}`);
+    const target = `d${index}`;
+    select.push(
+      name,
+      `${target}.kind`,
+      `${target}.value`,
+      `${target}.datatype`,
+      `${target}.lang`,
+      `${target}.dir`,
+    );
+    joins.push(` LEFT JOIN ${compiler.T} ${target} ON ${target}.id = ${name}`);
   });
-  const marked = `SELECT ${Arr.isReadonlyArrayEmpty(select) ? '1 AS one' : select.join(', ')} FROM (${innerSql}) r${joins.join('')}`;
+  const marked = `SELECT ${Array.isReadonlyArrayEmpty(select) ? '1 AS one' : select.join(', ')} FROM (${innerSql}) r${joins.join('')}`;
   // Number the parameters in order of use (fragments of discarded branches
   // may have allocated parameters that are not used).
   const params: Array<unknown> = [];
   const numbering = MutableHashMap.empty<string, number>();
-  const sql = marked.replace(/\ue000(\d+)\ue000/g, (_, i: string) => {
+  const sql = marked.replace(/\ue000(\d+)\ue000/g, (_, id: string) => {
     if (context.dialect.anonymousParameters) {
-      params.push(c.params[Number(i) - 1]);
+      params.push(compiler.params[Number(id) - 1]);
       return context.dialect.placeholder(params.length);
     }
-    const n = Option.getOrElse(MutableHashMap.get(numbering, i), () => {
-      params.push(c.params[Number(i) - 1]);
-      MutableHashMap.set(numbering, i, params.length);
+    const orElse = Option.getOrElse(MutableHashMap.get(numbering, id), () => {
+      params.push(compiler.params[Number(id) - 1]);
+      MutableHashMap.set(numbering, id, params.length);
       return params.length;
     });
-    return context.dialect.placeholder(n);
+    return context.dialect.placeholder(orElse);
   });
   const byId = HashMap.fromIterable(
-    Arr.fromIterable(MutableHashMap.values(locals)).map(({ id, term }) => [id, term] as const),
+    Array.fromIterable(MutableHashMap.values(locals)).map(({ id, term }) => [id, term] as const),
   );
   return {
     sql,
     params,
     columns,
     locals: byId,
-    localClasses: HashSet.fromIterable(c.localClasses),
-    risks: c.risks,
+    localClasses: HashSet.fromIterable(compiler.localClasses),
+    risks: compiler.risks,
   };
 };
 

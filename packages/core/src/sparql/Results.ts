@@ -7,7 +7,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
@@ -118,7 +118,7 @@ export type ParsedResult = ResultSet | BooleanResult;
 export const collect = <E>(result: SelectResult<E>): Effect.Effect<ResultSet, E> =>
   Effect.map(Stream.runCollect(result.bindings), (bindings) => ({
     _tag: 'ResultSet' as const,
-    variables: result.variables.map((v) => v.value),
+    variables: result.variables.map((variable) => variable.value),
     bindings,
   }));
 
@@ -130,7 +130,7 @@ export const collect = <E>(result: SelectResult<E>): Effect.Effect<ResultSet, E>
  */
 export const fromResultSet = (set: ResultSet): SelectResult => ({
   _tag: 'Select',
-  variables: set.variables.map((v) => Term.variable(v)),
+  variables: set.variables.map((variable) => Term.variable(variable)),
   bindings: Stream.fromIterable(set.bindings),
 });
 
@@ -204,7 +204,8 @@ const stringify = <E>(chunks: Stream.Stream<string, E>): string =>
 const ordered = <E>(
   result: SelectResult<E>,
   row: (b: Bindings, index: number) => string,
-): Stream.Stream<string, E> => Stream.map(result.bindings, (b, i) => row(b, i));
+): Stream.Stream<string, E> =>
+  Stream.map(result.bindings, (bindings, index) => row(bindings, index));
 
 // -----------------------------------------------------------------------------
 // JSON
@@ -275,7 +276,7 @@ export type JsonResultsSchema = typeof JsonResultsSchema.Type;
  * @since 0.1.0
  * @category json
  */
-export const termToJson = (t: Term.GroundTerm): JsonTerm => Term.toJson(t);
+export const termToJson = (groundTerm: Term.GroundTerm): JsonTerm => Term.toJson(groundTerm);
 
 /**
  * Decodes a SPARQL JSON term (core's `Term.fromJson`); the positions of a
@@ -284,7 +285,7 @@ export const termToJson = (t: Term.GroundTerm): JsonTerm => Term.toJson(t);
  * @since 0.1.0
  * @category json
  */
-export const termFromJson = (j: JsonTerm): Term.GroundTerm => Term.fromJson(j);
+export const termFromJson = (groundTerm: JsonTerm): Term.GroundTerm => Term.fromJson(groundTerm);
 
 const decodeJsonResults = Schema.decodeUnknownResult(JsonResultsSchema);
 
@@ -300,19 +301,19 @@ const serializeJson = <E>(result: SelectResult<E> | AskResult): Stream.Stream<st
   if (Predicate.isTagged(result, 'Ask')) {
     return Stream.succeed(`{"head":{},"boolean":${result.value}}\n`);
   }
-  const vars = result.variables.map((v) => v.value);
+  const vars = result.variables.map((variable) => variable.value);
   const head = `{"head":{"vars":${JsonText.stringify(vars)}},"results":{"bindings":[`;
   return Stream.concat(
     Stream.concat(
       Stream.succeed(head),
-      ordered(result, (b, i) => {
+      ordered(result, (bindings, index) => {
         const row: Record<string, JsonTerm> = {};
-        vars.forEach((v) => {
-          const t = b.map.get(v);
-          if (t !== undefined) row[v] = termToJson(t);
+        vars.forEach((value) => {
+          const groundTerm = bindings.map.get(value);
+          if (groundTerm !== undefined) row[value] = termToJson(groundTerm);
         });
         // Variables bound but not projected are not serialised.
-        return `${i > 0 ? ',' : ''}\n${JsonText.stringify(row)}`;
+        return `${index > 0 ? ',' : ''}\n${JsonText.stringify(row)}`;
       }),
     ),
     Stream.succeed('\n]}}\n'),
@@ -335,7 +336,9 @@ const parseJson = (input: string): Effect.Effect<ParsedResult, ResultsParseError
       _tag: 'ResultSet',
       variables: doc.head.vars ?? [],
       bindings: doc.results.bindings.map((row) =>
-        B.fromEntries(Record.toEntries(row).map(([k, v]) => [k, termFromJson(v)] as const)),
+        B.fromEntries(
+          Record.toEntries(row).map(([key, value]) => [key, termFromJson(value)] as const),
+        ),
       ),
     } as const);
   });
@@ -349,7 +352,7 @@ const parseJson = (input: string): Effect.Effect<ParsedResult, ResultsParseError
 export const Json: ResultsCodec = {
   format: jsonFormat,
   serialize: serializeJson,
-  serializeString: (r) => stringify(serializeJson(toSelect(r))),
+  serializeString: (result) => stringify(serializeJson(toSelect(result))),
   parse: parseJson,
 };
 
@@ -360,22 +363,23 @@ export const Json: ResultsCodec = {
 const SRX = 'http://www.w3.org/2005/sparql-results#';
 const ITS = 'http://www.w3.org/2005/11/its';
 
-const xmlLiteral = (l: Term.Literal): string => {
+const xmlLiteral = (literal: Term.Literal): string => {
   const attrs =
-    l.language !== ''
-      ? ` xml:lang="${XmlParser.escapeAttribute(l.language)}"${Option.isSome(l.direction) ? ` its:dir="${l.direction.value}"` : ''}`
-      : l.datatype.value !== Term.XSD_STRING
-        ? ` datatype="${XmlParser.escapeAttribute(l.datatype.value)}"`
+    literal.language !== ''
+      ? ` xml:lang="${XmlParser.escapeAttribute(literal.language)}"${Option.isSome(literal.direction) ? ` its:dir="${literal.direction.value}"` : ''}`
+      : literal.datatype.value !== Term.XSD_STRING
+        ? ` datatype="${XmlParser.escapeAttribute(literal.datatype.value)}"`
         : '';
-  return `<literal${attrs}>${XmlParser.escapeText(l.value)}</literal>`;
+  return `<literal${attrs}>${XmlParser.escapeText(literal.value)}</literal>`;
 };
 
 /** A term as an XML results element. Plain branches: it runs for every term of every row. */
-const xmlTerm = (t: Term.GroundTerm): string => {
-  if (Term.isLiteral(t)) return xmlLiteral(t);
-  if (Term.isNamedNode(t)) return `<uri>${XmlParser.escapeText(t.value)}</uri>`;
-  if (Term.isBlankNode(t)) return `<bnode>${XmlParser.escapeText(t.value)}</bnode>`;
-  return `<triple><subject>${xmlTerm(t.subject)}</subject><predicate>${xmlTerm(t.predicate)}</predicate><object>${xmlTerm(t.object)}</object></triple>`;
+const xmlTerm = (groundTerm: Term.GroundTerm): string => {
+  if (Term.isLiteral(groundTerm)) return xmlLiteral(groundTerm);
+  if (Term.isNamedNode(groundTerm)) return `<uri>${XmlParser.escapeText(groundTerm.value)}</uri>`;
+  if (Term.isBlankNode(groundTerm))
+    return `<bnode>${XmlParser.escapeText(groundTerm.value)}</bnode>`;
+  return `<triple><subject>${xmlTerm(groundTerm.subject)}</subject><predicate>${xmlTerm(groundTerm.predicate)}</predicate><object>${xmlTerm(groundTerm.object)}</object></triple>`;
 };
 
 const serializeXml = <E>(result: SelectResult<E> | AskResult): Stream.Stream<string, E> => {
@@ -383,17 +387,17 @@ const serializeXml = <E>(result: SelectResult<E> | AskResult): Stream.Stream<str
   if (Predicate.isTagged(result, 'Ask')) {
     return Stream.succeed(`${open}<head/>\n<boolean>${result.value}</boolean>\n</sparql>\n`);
   }
-  const vars = result.variables.map((v) => v.value);
-  const head = `${open}<head>${vars.map((v) => `<variable name="${XmlParser.escapeAttribute(v)}"/>`).join('')}</head>\n<results>\n`;
+  const vars = result.variables.map((variable) => variable.value);
+  const head = `${open}<head>${vars.map((value) => `<variable name="${XmlParser.escapeAttribute(value)}"/>`).join('')}</head>\n<results>\n`;
   return Stream.concat(
     Stream.concat(
       Stream.succeed(head),
-      ordered(result, (b) => {
-        const cells = vars.map((v) => {
-          const t = b.map.get(v);
-          return t === undefined
+      ordered(result, (bindings) => {
+        const cells = vars.map((value) => {
+          const groundTerm = bindings.map.get(value);
+          return groundTerm === undefined
             ? ''
-            : `<binding name="${XmlParser.escapeAttribute(v)}">${xmlTerm(t)}</binding>`;
+            : `<binding name="${XmlParser.escapeAttribute(value)}">${xmlTerm(groundTerm)}</binding>`;
         });
         return `<result>${cells.join('')}</result>\n`;
       }),
@@ -402,60 +406,63 @@ const serializeXml = <E>(result: SelectResult<E> | AskResult): Stream.Stream<str
   );
 };
 
-const elements = (e: XmlParser.Element): Array<XmlParser.Element> =>
-  e.children.filter((c): c is XmlParser.Element => Predicate.isTagged(c, 'Element'));
+const elements = (element: XmlParser.Element): Array<XmlParser.Element> =>
+  element.children.filter((child): child is XmlParser.Element =>
+    Predicate.isTagged(child, 'Element'),
+  );
 
-const textOf = (e: XmlParser.Element): string =>
-  e.children.map((c) => (Predicate.isTagged(c, 'Text') ? c.value : '')).join('');
+const textOf = (element: XmlParser.Element): string =>
+  element.children.map((child) => (Predicate.isTagged(child, 'Text') ? child.value : '')).join('');
 
 /** An attribute's value, by local name (and namespace, when given). */
-const attribute = (e: XmlParser.Element, local: string, ns?: string): Option.Option<string> =>
+const attribute = (element: XmlParser.Element, local: string, ns?: string): Option.Option<string> =>
   Option.map(
-    Arr.findFirst(
-      e.attributes,
-      (a) => a.localName === local && (ns === undefined || Option.contains(a.namespace, ns)),
+    Array.findFirst(
+      element.attributes,
+      (value) =>
+        value.localName === local && (ns === undefined || Option.contains(value.namespace, ns)),
     ),
-    (a) => a.value,
+    (value) => value.value,
   );
 
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 
-const xmlTriplePart = (e: XmlParser.Element, name: string): Term.GroundTerm => {
-  const p = elements(e).find((c) => c.localName === name);
-  const inner = p === undefined ? undefined : elements(p)[0];
+const xmlTriplePart = (element: XmlParser.Element, name: string): Term.GroundTerm => {
+  const findResult = elements(element).find((current) => current.localName === name);
+  const inner = findResult === undefined ? undefined : elements(findResult)[0];
   if (inner === undefined) {
     throw new ResultsParseError({ format: 'xml', message: `Missing ${name} in triple term` });
   }
   return xmlToTerm(inner);
 };
 
-const xmlToTerm = (e: XmlParser.Element): Term.GroundTerm => {
-  return Match.value(e.localName).pipe(
-    Match.when('uri', (): Term.GroundTerm => Term.namedNode(textOf(e))),
-    Match.when('bnode', () => Term.blankNode(textOf(e))),
+const xmlToTerm = (element: XmlParser.Element): Term.GroundTerm => {
+  return Match.value(element.localName).pipe(
+    Match.when('uri', (): Term.GroundTerm => Term.namedNode(textOf(element))),
+    Match.when('bnode', () => Term.blankNode(textOf(element))),
     Match.when('literal', () => {
-      const lang = Option.getOrElse(attribute(e, 'lang', XML_NS), () => '');
-      const dir = Option.orElse(attribute(e, 'dir', ITS), () => attribute(e, 'dir'));
-      const datatype = attribute(e, 'datatype');
+      const lang = Option.getOrElse(attribute(element, 'lang', XML_NS), () => '');
+      const dir = Option.orElse(attribute(element, 'dir', ITS), () => attribute(element, 'dir'));
+      const datatype = attribute(element, 'datatype');
       if (lang !== '' && !isLangTag(lang)) {
         throw new ResultsParseError({ format: 'xml', message: `Invalid xml:lang "${lang}"` });
       }
       if (lang !== '') {
         return Option.isSome(dir) && (dir.value === 'ltr' || dir.value === 'rtl')
-          ? Term.literal(textOf(e), { language: lang, direction: dir.value })
-          : Term.literal(textOf(e), lang);
+          ? Term.literal(textOf(element), { language: lang, direction: dir.value })
+          : Term.literal(textOf(element), lang);
       }
       return Option.isSome(datatype)
-        ? Term.literal(textOf(e), Term.namedNode(datatype.value))
-        : Term.literal(textOf(e));
+        ? Term.literal(textOf(element), Term.namedNode(datatype.value))
+        : Term.literal(textOf(element));
     }),
     // The XML results grammar puts a subject, an IRI predicate and an object in a triple
     // term's three parts; like the other formats, the parts are not checked again.
     Match.when('triple', () =>
       Term.triple<any, any, any>(
-        xmlTriplePart(e, 'subject'),
-        xmlTriplePart(e, 'predicate'),
-        xmlTriplePart(e, 'object'),
+        xmlTriplePart(element, 'subject'),
+        xmlTriplePart(element, 'predicate'),
+        xmlTriplePart(element, 'object'),
       ),
     ),
     Match.orElse((name) => {
@@ -476,29 +483,29 @@ const parseXml = (input: string): Effect.Effect<ParsedResult, ResultsParseError>
     return Effect.try({
       try: (): ParsedResult => {
         const root = doc.success.root;
-        const head = elements(root).find((c) => c.localName === 'head');
+        const head = elements(root).find((element) => element.localName === 'head');
         const vars =
           head === undefined
             ? []
             : elements(head)
-                .filter((c) => c.localName === 'variable')
-                .map((c) => Option.getOrElse(attribute(c, 'name'), () => ''));
-        const boolean = elements(root).find((c) => c.localName === 'boolean');
+                .filter((element) => element.localName === 'variable')
+                .map((element) => Option.getOrElse(attribute(element, 'name'), () => ''));
+        const boolean = elements(root).find((element) => element.localName === 'boolean');
         if (boolean !== undefined) {
           return { _tag: 'Boolean', value: textOf(boolean).trim() === 'true' } as const;
         }
-        const results = elements(root).find((c) => c.localName === 'results');
-        const bindings = (results === undefined ? [] : elements(results)).map((r) =>
+        const results = elements(root).find((element) => element.localName === 'results');
+        const bindings = (results === undefined ? [] : elements(results)).map((element) =>
           B.fromEntries(
-            elements(r)
-              .filter((c) => c.localName === 'binding')
+            elements(element)
+              .filter((current) => current.localName === 'binding')
               .map(
-                (c) =>
+                (current) =>
                   [
-                    Option.getOrElse(attribute(c, 'name'), () => ''),
+                    Option.getOrElse(attribute(current, 'name'), () => ''),
                     xmlToTerm(
                       Option.getOrThrowWith(
-                        Arr.head(elements(c)),
+                        Array.head(elements(current)),
                         () =>
                           new ResultsParseError({
                             format: 'xml',
@@ -535,7 +542,7 @@ export const Xml: ResultsCodec = {
     booleans: true,
   },
   serialize: serializeXml,
-  serializeString: (r) => stringify(serializeXml(toSelect(r))),
+  serializeString: (result) => stringify(serializeXml(toSelect(result))),
   parse: parseXml,
 };
 
@@ -551,21 +558,22 @@ const XSD = 'http://www.w3.org/2001/XMLSchema#';
  * @since 0.1.0
  * @category tsv
  */
-export const termToTsv = (t: Term.GroundTerm): string => {
-  if (Term.isLiteral(t) && t.language === '') {
-    const dt = t.datatype.value;
-    if (dt === `${XSD}integer` && /^[+-]?\d+$/.test(t.value)) return t.value;
-    if (dt === `${XSD}decimal` && /^[+-]?\d*\.\d+$/.test(t.value)) return t.value;
-    if (dt === `${XSD}double` && /^[+-]?(\d+\.?\d*|\.\d+)[eE][+-]?\d+$/.test(t.value))
-      return t.value;
-    if (dt === `${XSD}boolean` && (t.value === 'true' || t.value === 'false')) return t.value;
+export const termToTsv = (groundTerm: Term.GroundTerm): string => {
+  if (Term.isLiteral(groundTerm) && groundTerm.language === '') {
+    const dt = groundTerm.datatype.value;
+    if (dt === `${XSD}integer` && /^[+-]?\d+$/.test(groundTerm.value)) return groundTerm.value;
+    if (dt === `${XSD}decimal` && /^[+-]?\d*\.\d+$/.test(groundTerm.value)) return groundTerm.value;
+    if (dt === `${XSD}double` && /^[+-]?(\d+\.?\d*|\.\d+)[eE][+-]?\d+$/.test(groundTerm.value))
+      return groundTerm.value;
+    if (dt === `${XSD}boolean` && (groundTerm.value === 'true' || groundTerm.value === 'false'))
+      return groundTerm.value;
   }
-  if (Term.isTriple(t)) {
-    return `<<( ${termToTsv(t.subject)} ${termToTsv(t.predicate)} ${termToTsv(t.object)} )>>`;
+  if (Term.isTriple(groundTerm)) {
+    return `<<( ${termToTsv(groundTerm.subject)} ${termToTsv(groundTerm.predicate)} ${termToTsv(groundTerm.object)} )>>`;
   }
   // A label that is not a valid BLANK_NODE_LABEL is encoded, one to one.
-  if (Term.isBlankNode(t)) return `_:${blankNodeLabel(t.value)}`;
-  return t.key.replace(/\t/g, '\\t');
+  if (Term.isBlankNode(groundTerm)) return `_:${blankNodeLabel(groundTerm.value)}`;
+  return groundTerm.key.replace(/\t/g, '\\t');
 };
 
 /**
@@ -592,13 +600,13 @@ const serializeDelimited =
   <E>(result: SelectResult<E> | AskResult): Stream.Stream<string, E> => {
     if (Predicate.isTagged(result, 'Ask'))
       return Stream.succeed(`${result.value}${layout.newline}`);
-    const vars = result.variables.map((v) => v.value);
+    const vars = result.variables.map((variable) => variable.value);
     return Stream.concat(
       Stream.succeed(`${vars.map(layout.header).join(layout.separator)}${layout.newline}`),
-      ordered(result, (b) => {
-        const cells = vars.map((v) => {
-          const t = b.map.get(v);
-          return t === undefined ? '' : layout.cell(t);
+      ordered(result, (bindings) => {
+        const cells = vars.map((value) => {
+          const groundTerm = bindings.map.get(value);
+          return groundTerm === undefined ? '' : layout.cell(groundTerm);
         });
         return `${cells.join(layout.separator)}${layout.newline}`;
       }),
@@ -608,7 +616,7 @@ const serializeDelimited =
 const serializeTsv = serializeDelimited({
   separator: '\t',
   newline: '\n',
-  header: (v) => `?${v}`,
+  header: (value) => `?${value}`,
   cell: termToTsv,
 });
 
@@ -628,14 +636,14 @@ const parseTsv = (input: string): Effect.Effect<ParsedResult, ResultsParseError>
     if (first === 'true' || first === 'false') {
       return Effect.succeed({ _tag: 'Boolean', value: first === 'true' } as const);
     }
-    const vars = header.split('\t').map((v) => v.trim().replace(/^[?$]/, ''));
+    const vars = header.split('\t').map((part) => part.trim().replace(/^[?$]/, ''));
     const bindings: Array<Bindings> = [];
     // The first invalid cell, if any (the rows before it are parsed on the way).
-    const failure = Arr.findFirst(rows, (line, index) =>
+    const failure = Array.findFirst(rows, (line, index) =>
       Result.match(tsvRow(vars, line, index + 2), {
         onFailure: Option.some,
-        onSuccess: (b) => {
-          bindings.push(b);
+        onSuccess: (other) => {
+          bindings.push(other);
           return Option.none();
         },
       }),
@@ -654,23 +662,23 @@ const tsvRow = (
   const cells = line.split('\t');
   const entries: Array<readonly [string, Term.GroundTerm]> = [];
   let offset = 0;
-  const failure = Arr.findFirst(vars, (v, i) => {
-    const cell = cells[i] ?? '';
+  const failure = Array.findFirst(vars, (value, index) => {
+    const cell = cells[index] ?? '';
     const start = offset;
     offset += cell.length + 1;
     if (cell.trim() === '') return Option.none();
-    const t = Parser.parse(TextResults.groundTerm, cell);
-    if (Result.isFailure(t)) {
+    const result = Parser.parse(TextResults.groundTerm, cell);
+    if (Result.isFailure(result)) {
       return Option.some(
         new ResultsParseError({
           format: 'tsv',
-          message: `Invalid term: ${cell.trim()}: ${parseErrorSummary(t.failure)}`,
+          message: `Invalid term: ${cell.trim()}: ${parseErrorSummary(result.failure)}`,
           line: lineNumber,
-          column: start + t.failure.position.column,
+          column: start + result.failure.position.column,
         }),
       );
     }
-    entries.push([v, t.success]);
+    entries.push([value, result.success]);
     return Option.none();
   });
   return Option.isSome(failure)
@@ -693,7 +701,7 @@ export const Tsv: ResultsCodec = {
     booleans: true,
   },
   serialize: serializeTsv,
-  serializeString: (r) => stringify(serializeTsv(toSelect(r))),
+  serializeString: (result) => stringify(serializeTsv(toSelect(result))),
   parse: parseTsv,
 };
 
@@ -701,20 +709,21 @@ export const Tsv: ResultsCodec = {
 // CSV
 // -----------------------------------------------------------------------------
 
-const csvField = (s: string): string => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+const csvField = (text: string): string =>
+  /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 
 /** A term as a CSV cell. Plain branches: it runs for every term of every row. */
-const csvTerm = (t: Term.GroundTerm): string => {
-  if (Term.isNamedNode(t) || Term.isLiteral(t)) return t.value;
-  if (Term.isBlankNode(t)) return `_:${t.value}`;
-  return `<<( ${termToTsv(t.subject)} ${termToTsv(t.predicate)} ${termToTsv(t.object)} )>>`;
+const csvTerm = (groundTerm: Term.GroundTerm): string => {
+  if (Term.isNamedNode(groundTerm) || Term.isLiteral(groundTerm)) return groundTerm.value;
+  if (Term.isBlankNode(groundTerm)) return `_:${groundTerm.value}`;
+  return `<<( ${termToTsv(groundTerm.subject)} ${termToTsv(groundTerm.predicate)} ${termToTsv(groundTerm.object)} )>>`;
 };
 
 const serializeCsv = serializeDelimited({
   separator: ',',
   newline: '\r\n',
   header: csvField,
-  cell: (t) => csvField(csvTerm(t)),
+  cell: (groundTerm) => csvField(csvTerm(groundTerm)),
 });
 
 /**
@@ -756,18 +765,18 @@ const parseCsv = (input: string): Effect.Effect<ParsedResult, ResultsParseError>
     const [only, ...others] = first;
     if (
       only !== undefined &&
-      Arr.isReadonlyArrayEmpty(others) &&
+      Array.isReadonlyArrayEmpty(others) &&
       (only.value === 'true' || only.value === 'false')
     ) {
       return Effect.succeed({ _tag: 'Boolean', value: only.value === 'true' } as const);
     }
-    const vars = first.map((c) => c.value);
-    const bindings = rows.map((r) =>
+    const vars = first.map((current) => current.value);
+    const bindings = rows.map((row) =>
       B.fromEntries(
-        vars.map((v, i) => {
-          const cell = r[i];
+        vars.map((value, index) => {
+          const cell = row[index];
           return [
-            v,
+            value,
             cell === undefined || (cell.value === '' && !cell.quoted)
               ? undefined
               : csvCell(cell.value),
@@ -794,7 +803,7 @@ export const Csv: ResultsCodec = {
     booleans: true,
   },
   serialize: serializeCsv,
-  serializeString: (r) => stringify(serializeCsv(toSelect(r))),
+  serializeString: (result) => stringify(serializeCsv(toSelect(result))),
   parse: parseCsv,
 };
 
@@ -818,7 +827,7 @@ export const codecs: ReadonlyArray<ResultsCodec> = [Json, Xml, Csv, Tsv];
  */
 export const codecFor = (mediaType: string): Option.Option<ResultsCodec> => {
   const mt = (mediaType.split(';')[0] ?? '').trim().toLowerCase();
-  return Option.fromNullishOr(codecs.find((c) => c.format.mediaTypes.includes(mt)));
+  return Option.fromNullishOr(codecs.find((codec) => codec.format.mediaTypes.includes(mt)));
 };
 
 /**
@@ -829,7 +838,7 @@ export const codecFor = (mediaType: string): Option.Option<ResultsCodec> => {
  */
 export const codecForExtension = (extension: string): Option.Option<ResultsCodec> => {
   const ext = extension.replace(/^\./, '').toLowerCase();
-  return Option.fromNullishOr(codecs.find((c) => c.format.extensions.includes(ext)));
+  return Option.fromNullishOr(codecs.find((codec) => codec.format.extensions.includes(ext)));
 };
 
 /**
@@ -842,7 +851,7 @@ export const negotiate = (accept?: string): Option.Option<ResultsCodec> =>
   Option.flatMap(
     Serialization.negotiate(
       Option.fromUndefinedOr(accept),
-      codecs.flatMap((c) => c.format.mediaTypes),
+      codecs.flatMap((codec) => codec.format.mediaTypes),
     ),
     codecFor,
   );

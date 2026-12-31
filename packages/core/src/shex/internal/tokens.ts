@@ -41,6 +41,6 @@ export const lexeme = <A, E, R>(self: Parser.Parser<A, E, R>): Parser.Parser<A, 
 /** A case-insensitive keyword: a whole word of ASCII letters. */
 export const keyword = (word: string): Parser.Parser<string> =>
   Token.takeWhile(TurtleGrammar.alpha, { min: 1 }).pipe(
-    Parser.filter((w) => w.toUpperCase() === word),
+    Parser.filter((text) => text.toUpperCase() === word),
     Parser.expected(word),
   );

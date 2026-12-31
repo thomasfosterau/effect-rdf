@@ -27,7 +27,7 @@ import * as Namespace from '../Namespace.ts';
 import type * as Serialization from '../Serialization.ts';
 import * as Term from '../Term.ts';
 import { rdf, rdfs } from '../Vocab.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
@@ -99,10 +99,14 @@ export interface Manifest {
 const localName = (iri: string): string => iri.replace(/^.*[#/]/, '');
 
 const iriOf = (term: Option.Option<Term.Object>): Option.Option<string> =>
-  Option.flatMap(term, (t) => (Term.isNamedNode(t) ? Option.some(t.value) : Option.none()));
+  Option.flatMap(term, (target) =>
+    Term.isNamedNode(target) ? Option.some(target.value) : Option.none(),
+  );
 
 const stringOf = (term: Option.Option<Term.Object>): Option.Option<string> =>
-  Option.flatMap(term, (t) => (Term.isLiteral(t) ? Option.some(t.value) : Option.none()));
+  Option.flatMap(term, (target) =>
+    Term.isLiteral(target) ? Option.some(target.value) : Option.none(),
+  );
 
 /**
  * Parses a manifest document. `iri` is the manifest's own IRI, used as the
@@ -118,11 +122,11 @@ export const parse = (
   Effect.map(Turtle.parse(text, { baseIri: iri }), ({ dataset }) => {
     const subjects = Dataset.subjectsOf(dataset, rdf.type, mf.Manifest);
     const manifest: Term.Subject =
-      subjects.find((s) => Term.isNamedNode(s) && s.value === iri) ??
+      subjects.find((subject) => Term.isNamedNode(subject) && subject.value === iri) ??
       subjects[0] ??
       Term.namedNode(iri);
-    const listAt = (p: Term.NamedNode): ReadonlyArray<Term.Object> =>
-      Dataset.objectsOf(dataset, manifest, p).flatMap((head) =>
+    const listAt = (namedNode: Term.NamedNode): ReadonlyArray<Term.Object> =>
+      Dataset.objectsOf(dataset, manifest, namedNode).flatMap((head) =>
         Option.getOrElse(Dataset.list(dataset, head), () => []),
       );
     const entries = listAt(mf.entries).flatMap((node): ReadonlyArray<Entry> => {
@@ -151,7 +155,9 @@ export const parse = (
       label: stringOf(Dataset.objectOf(dataset, manifest, rdfs.label)),
       assumedTestBase: iriOf(Dataset.objectOf(dataset, manifest, mf.assumedTestBase)),
       entries,
-      includes: listAt(mf.include).flatMap((t) => (Term.isNamedNode(t) ? [t.value] : [])),
+      includes: listAt(mf.include).flatMap((target) =>
+        Term.isNamedNode(target) ? [target.value] : [],
+      ),
       dataset,
     };
   });
@@ -174,7 +180,7 @@ export const load = <E, R>(
     const visit = (
       queue: ReadonlyArray<string>,
     ): Effect.Effect<ReadonlyArray<Entry>, E | Serialization.RdfParseError, R> => {
-      if (!Arr.isReadonlyArrayNonEmpty(queue)) return Effect.succeed(entries);
+      if (!Array.isReadonlyArrayNonEmpty(queue)) return Effect.succeed(entries);
       const [next, ...rest] = queue;
       if (MutableHashSet.has(seen, next)) return visit(rest);
       MutableHashSet.add(seen, next);
