@@ -111,6 +111,7 @@ effect-rdf ── Term · Dataset · Serialization · Formats · PrefixMap · Rd
  │   ├─ /xmp (on /rdfxml)
  │   ├─ /rdfa (HTML, XHTML, SVG and XML, through effect-xml)
  │   └─ /structured (a page's RDFa, microdata and JSON-LD, on /rdfa and /jsonld)
+ ├─ /canonicalization (RDFC-1.0)
  ├─ /csvw (CSV on the Web)
  ├─ /shacl ── SparqlConstraintEvaluator ←─ /sparql/shacl
  ├─ /sparql ── engine · protocol handler and client · QuadStore / QueryCapability ←─ /sparql/sql

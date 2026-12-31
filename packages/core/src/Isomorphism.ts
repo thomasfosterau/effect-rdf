@@ -308,7 +308,8 @@ export const isomorphic: {
  * … in a deterministic order derived from their structural signatures.
  *
  * Isomorphic datasets without automorphic blank nodes yield identical
- * results; this is not a full canonicalisation algorithm.
+ * results; this is not a full canonicalisation algorithm. For one, use
+ * `Canonicalization` from `@thomasfosterau/effect-rdf/canonicalization`.
  *
  * @since 0.1.0
  * @category isomorphism

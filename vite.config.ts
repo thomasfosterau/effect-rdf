@@ -354,7 +354,8 @@ export default defineConfig({
       // Measured hot paths that step a cursor or a fixpoint until a
       // condition holds: the lexers and parsers, the writers' scans, the
       // regex compiler and matcher, the isomorphism and entailment searches, the
-      // dataset index, IRI resolution and the inference rounds. A plain
+      // dataset index, IRI resolution, the inference rounds, the hash functions
+      // and the canonicalisation that runs them in its inner loop. A plain
       // `for` / `while` is the fastest form and keeps the stop condition in
       // the loop header (see `bench`, `bench:turtle`, `bench:sparql`,
       // `bench:n3`, `bench:rdfxml`).
@@ -366,6 +367,9 @@ export default defineConfig({
           'packages/core/src/Isomorphism.ts',
           'packages/core/src/Rdfs.ts',
           'packages/core/src/internal/datatypes.ts',
+          'packages/core/src/canonicalization/internal/codePoints.ts',
+          'packages/core/src/canonicalization/internal/rdfc10.ts',
+          'packages/core/src/internal/hash.ts',
           'packages/core/src/internal/regex.ts',
           'packages/core/src/n3/Isomorphism.ts',
           'packages/core/src/n3/Mapping.ts',
@@ -390,13 +394,22 @@ export default defineConfig({
         ],
         rules: { 'effect/imperative-loops': 'off' },
       },
+      // Hash N-Degree Quads threads an identifier issuer from each step to the
+      // next and abandons an ordering part-way: a sequential fold with an early
+      // exit, which `Effect.forEach` cannot express.
+      {
+        files: ['packages/core/src/canonicalization/internal/rdfc10.ts'],
+        rules: { 'effect/yield-in-for-loop': 'off' },
+      },
       // String- and number-keyed maps on hot paths (SPARQL solution mappings,
       // hash joins and indexes; the N3 parser, writer, reasoner and
-      // isomorphism; the JSON-LD active context; the RDFa list and label maps) are native `Map`s: these keys
+      // isomorphism; the JSON-LD active context; the RDFa list and label maps; the
+      // canonicalisation state) are native `Map`s: these keys
       // need no hashing, and a `MutableHashMap` lookup costs a `dual` call and
       // an `Option` each.
       {
         files: [
+          'packages/core/src/canonicalization/internal/rdfc10.ts',
           'packages/core/src/jsonld/JsonLd.ts',
           'packages/core/src/jsonld/internal/compact.ts',
           'packages/core/src/jsonld/internal/context.ts',

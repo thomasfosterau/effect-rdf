@@ -14,3 +14,4 @@ veraPDF-corpus    veraPDF/veraPDF-corpus  bb75f4f0073d9350dfd058c0162a367e6fadf2
 rdfa              rdfa/rdfa.github.io     b388107da8900b6f2a0c42d95ab468e6cf554a4a
 microdata-rdf     w3c/microdata-rdf       f4162846153dea1351194e338caff086830a7d00
 qt4tests          qt4cg/qt4tests          194c9e5b7a49f72a63a0aedb4d686bcd2744ee55
+rdf-canon         w3c/rdf-canon           5ffaaa13c0e19a2a2f9e60d0ecd9efaf3edab633
