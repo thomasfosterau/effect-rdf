@@ -16,6 +16,7 @@ const QT = 'http://www.w3.org/2001/sw/DataAccess/tests/test-query#';
 const UT = 'http://www.w3.org/2009/sparql/tests/test-update#';
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
+const SD = 'http://www.w3.org/ns/sparql-service-description#';
 const DAWGT = 'http://www.w3.org/2001/sw/DataAccess/tests/test-dawg#';
 
 export const suitesDir =
@@ -44,6 +45,8 @@ export interface TestCase {
   readonly updateSuccess: boolean;
   readonly requires: ReadonlyArray<string>;
   readonly laxCardinality: boolean;
+  /** Entailment regimes the test holds under (`RDFS`, `OWL-Direct`, …); empty for simple entailment. */
+  readonly entailmentRegimes: ReadonlyArray<string>;
 }
 
 /** The test's query or update file; fails the test when its manifest entry names none. */
@@ -182,6 +185,15 @@ const readOutcome = (graph: Graph, result: Node): Outcome =>
         ),
       };
 
+/** The action's `sd:entailmentRegime`: one regime, or a list of them. */
+const readRegimes = (graph: Graph, action: Option.Option<Node>): Array<string> => {
+  const regime = Option.flatMap(action, (node) => graph.object(node, `${SD}entailmentRegime`));
+  const listed = graph.list(regime);
+  return (Array.isReadonlyArrayEmpty(listed) ? Option.toArray(regime) : listed).map((node) =>
+    node.value.replace(/.*\//, ''),
+  );
+};
+
 const valueOf = (option: Option.Option<Node>): Option.Option<string> =>
   Option.map(option, (node) => node.value);
 
@@ -228,6 +240,7 @@ export const readManifest = (file: string): Array<TestCase> => {
         resultData: outcome.resultData,
         resultGraphData: outcome.resultGraphData,
         updateSuccess: outcome.updateSuccess,
+        entailmentRegimes: readRegimes(graph, graph.object(entry, `${MF}action`)),
         requires: graph
           .objects(entry, `${MF}requires`)
           .map((node) => node.value.replace(/.*#/, '')),

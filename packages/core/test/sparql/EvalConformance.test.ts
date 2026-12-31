@@ -12,7 +12,7 @@ import * as Order from 'effect/Order';
 import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
 import * as Stream from 'effect/Stream';
-import { Dataset, Isomorphism, Term } from '@thomasfosterau/effect-rdf';
+import { Dataset, Isomorphism, Rdfs, Term } from '@thomasfosterau/effect-rdf';
 import * as Ast from '../../src/sparql/Ast.ts';
 import type { Bindings } from '../../src/sparql/Bindings.ts';
 import * as Engine from '../../src/sparql/Engine.ts';
@@ -37,12 +37,15 @@ export const skipped: Readonly<Record<string, string>> = {};
 
 const SKIPPED_DIRECTORIES = {
   'sparql11/service': 'SERVICE federation requires remote endpoints',
-  'sparql11/entailment': 'Entailment regimes are not supported',
   'sparql11/protocol': 'Protocol tests belong to the HTTP server package',
   'sparql11/graph-store-protocol': 'Graph Store Protocol tests belong to the HTTP server package',
   'sparql11/http-rdf-update': 'Graph Store Protocol tests belong to the HTTP server package',
   'sparql11/service-description': 'Service descriptions belong to the HTTP server package',
 } satisfies Readonly<Record<string, string>>;
+
+/** Whether the test holds under a regime `Rdfs.closure` computes. */
+const isRdfsTest = (testCase: TestCase): boolean =>
+  testCase.entailmentRegimes.some((regime) => regime === 'RDF' || regime === 'RDFS');
 
 const EVAL_TYPES = MutableHashSet.make(
   'QueryEvaluationTest',
@@ -72,7 +75,10 @@ const skipReason = (testCase: TestCase): Option.Option<string> => {
       Array.findFirst(Record.toEntries(SKIPPED_DIRECTORIES), ([dir]) => rel.startsWith(`${dir}/`)),
       ([, reason]) => reason,
     ),
-    () => Record.get(skipped, testCase.id),
+    () =>
+      Array.isReadonlyArrayNonEmpty(testCase.entailmentRegimes) && !isRdfsTest(testCase)
+        ? Option.some(`Entailment under ${testCase.entailmentRegimes.join(', ')} is not supported`)
+        : Record.get(skipped, testCase.id),
   );
 };
 
@@ -167,7 +173,9 @@ const runQueryTest = (testCase: TestCase, optimize = true) =>
     const text = fs.readFileSync(queryFile(testCase), 'utf8');
     const baseIri = pathToFileURL(queryFile(testCase)).href;
     const query = yield* Parser.parseQuery(text, { baseIri });
-    const loaded = loadDataset(testCase);
+    const asserted = loadDataset(testCase);
+    // The engine has no entailment regimes: these query the graph's RDFS closure.
+    const loaded = isRdfsTest(testCase) ? Rdfs.closure(asserted, { full: true }) : asserted;
     const initial = Dataset.addAll(loaded, datasetClauseQuads(query, loaded));
     const store = yield* Store.makeMemory(initial);
     const engine = Engine.make(store, { baseIri, optimize });
