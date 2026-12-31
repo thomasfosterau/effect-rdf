@@ -2261,8 +2261,10 @@ const run = <A>(
   const result: Result.Result<A, ParseError.ParseError<Failure>> = parsed.success;
   if (Result.isSuccess(result)) return Result.succeed(result.success);
   const error: ParseError.ParseError<Failure> = result.failure;
-  if (error.cause !== undefined) return Result.fail(error.cause);
+  if (Option.isSome(error.cause)) return Result.fail(error.cause.value);
   const tokenAtResult = tokenAt(tokens, error.offset);
+  if (error.kind === 'TooDeep')
+    return Result.fail(new Failure('Nested too deeply', offsetOf(tokenAtResult)));
   if (tokenAtResult.type === 'ERROR')
     return Result.fail(new Failure(tokenAtResult.value, tokenAtResult.start));
   return Result.fail(new Failure(`Unexpected ${describe(tokenAtResult)}`, offsetOf(tokenAtResult)));

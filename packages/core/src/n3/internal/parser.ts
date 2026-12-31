@@ -990,7 +990,10 @@ export const parse = (input: string, options: ParserOptions): Model.Document => 
   const result = Parser.parse(document, input);
   if (Result.isFailure(result)) {
     const error = result.failure;
-    if (error.cause !== undefined) return failAt(input, error.cause.message, error.cause.at);
+    if (Option.isSome(error.cause)) {
+      return failAt(input, error.cause.value.message, error.cause.value.at);
+    }
+    if (error.kind === 'TooDeep') return failAt(input, 'Nested too deeply', error.offset);
     const found = describe(input, error.offset);
     const expected = error.expected.filter((entry) => entry !== WHITESPACE);
     const message =

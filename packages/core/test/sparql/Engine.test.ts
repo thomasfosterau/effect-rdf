@@ -112,6 +112,16 @@ layer(TestLayer)('Engine', (test) => {
     }),
   );
 
+  test.effect('says when a query is nested too deeply', () =>
+    Effect.gen(function* () {
+      const depth = 20_000;
+      const error = yield* Effect.flip(
+        Parser.parseQuery(`SELECT * WHERE ${'{'.repeat(depth)}${'}'.repeat(depth)}`),
+      );
+      expect(error.message).toMatch(/^Nested too deeply/);
+    }),
+  );
+
   test.effect('streams lazily: LIMIT stops evaluation early', () =>
     Effect.gen(function* () {
       const big = Dataset.fromIterable(

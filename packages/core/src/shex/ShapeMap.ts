@@ -287,7 +287,9 @@ export const parse = (
     if (Result.isSuccess(result)) return Effect.succeed(result.success);
     const error = result.failure;
     const { line, column } = error.position;
-    const message = error.cause ?? error.message.slice(error.message.lastIndexOf('\n') + 1);
+    const message = Option.getOrElse(error.cause, () =>
+      error.message.slice(error.message.lastIndexOf('\n') + 1),
+    );
     return Effect.fail(new RdfParseError({ format: 'ShapeMap', message, line, column }));
   });
 

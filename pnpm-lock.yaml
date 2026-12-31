@@ -222,11 +222,11 @@ catalogs:
       specifier: ^0.13.0
       version: 0.13.0
     '@thomasfosterau/effect-parse':
-      specifier: 0.6.2
-      version: 0.6.2
+      specifier: 0.11.0
+      version: 0.11.0
     '@thomasfosterau/effect-xml':
-      specifier: 0.6.0
-      version: 0.6.0
+      specifier: 0.9.0
+      version: 0.9.0
     '@types/n3':
       specifier: 1.26.6
       version: 1.26.6
@@ -349,13 +349,13 @@ importers:
         version: 0.6.0
       '@thomasfosterau/effect-ext':
         specifier: 'catalog:'
-        version: 0.13.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(@thomasfosterau/effect-xml@0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)
+        version: 0.13.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(@thomasfosterau/effect-xml@0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)
       '@thomasfosterau/effect-parse':
         specifier: 'catalog:'
-        version: 0.6.2(effect@4.2.1)
+        version: 0.11.0(effect@4.2.1)
       '@thomasfosterau/effect-xml':
         specifier: 'catalog:'
-        version: 0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1)
+        version: 0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1)
       '@types/n3':
         specifier: 'catalog:'
         version: 1.26.6
@@ -386,13 +386,13 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@thomasfosterau/effect-domain':
         specifier: 'catalog:'
-        version: 0.2.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(@thomasfosterau/effect-xml@0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)
+        version: 0.2.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(@thomasfosterau/effect-xml@0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)
       '@thomasfosterau/effect-parse':
         specifier: 'catalog:'
-        version: 0.6.2(effect@4.2.1)
+        version: 0.11.0(effect@4.2.1)
       '@thomasfosterau/effect-xml':
         specifier: 'catalog:'
-        version: 0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1)
+        version: 0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1)
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -417,10 +417,10 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@thomasfosterau/effect-parse':
         specifier: 'catalog:'
-        version: 0.6.2(effect@4.2.1)
+        version: 0.11.0(effect@4.2.1)
       '@thomasfosterau/effect-xml':
         specifier: 'catalog:'
-        version: 0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1)
+        version: 0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1)
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -1798,17 +1798,17 @@ packages:
       '@thomasfosterau/effect-xml':
         optional: true
 
-  '@thomasfosterau/effect-parse@0.6.2':
-    resolution: {integrity: sha512-v/fMXkcN96G/2waTEOSlY4+CBhw/ndBKbjtSWKn3U6Q4vZJePTKFZFIgSIxKOmvgdmFDBokNqQIv84NigzYvqg==}
+  '@thomasfosterau/effect-parse@0.11.0':
+    resolution: {integrity: sha512-AbsPpXnzJ+42RWxkxzqzuZL2prDacyk29VcAfY4M7YbRadQ6kQJz8IT9obGdm2l2hQDJhI+0v4DKrS8nTDHz/A==}
     engines: {node: '>=22'}
     peerDependencies:
       effect: 4.2.1
 
-  '@thomasfosterau/effect-xml@0.6.0':
-    resolution: {integrity: sha512-+TVGatwOcJneAUHJE0Kj0GN+i/7So8EVYKJeNuX/teKkuqzrYElbty8x+Bq8aFujeBdhdvSiMwLRLMl6n+5CGw==}
+  '@thomasfosterau/effect-xml@0.9.0':
+    resolution: {integrity: sha512-Bv+2jq0WjsqZXGqnw928SEnHyk6ROB+qSeDSSk902rheWJJKH6WFSrMW1uiMUCGY+nerCcvykgnjPJiOAVb6dg==}
     engines: {node: '>=22'}
     peerDependencies:
-      '@thomasfosterau/effect-parse': ^0.4.1 || ^0.5.0 || ^0.6.2
+      '@thomasfosterau/effect-parse': ^0.7.0 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0
       effect: 4.2.1
 
   '@ts-morph/common@0.29.1':
@@ -4118,30 +4118,30 @@ snapshots:
       alchemy: 2.0.0-beta.87(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.11)(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(effect@4.2.1)(ws@8.23.4)
       effect: 4.2.1
 
-  '@thomasfosterau/effect-domain@0.2.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(@thomasfosterau/effect-xml@0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)':
+  '@thomasfosterau/effect-domain@0.2.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(@thomasfosterau/effect-xml@0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)':
     dependencies:
-      '@thomasfosterau/effect-ext': 0.13.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(@thomasfosterau/effect-xml@0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)
+      '@thomasfosterau/effect-ext': 0.13.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(@thomasfosterau/effect-xml@0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)
       effect: 4.2.1
     transitivePeerDependencies:
       - '@effect/platform-node'
       - '@thomasfosterau/effect-parse'
       - '@thomasfosterau/effect-xml'
 
-  '@thomasfosterau/effect-ext@0.13.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(@thomasfosterau/effect-xml@0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)':
+  '@thomasfosterau/effect-ext@0.13.0(@effect/platform-node@4.1.5(effect@4.2.1)(redis@6.3.0))(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(@thomasfosterau/effect-xml@0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1))(effect@4.2.1)':
     dependencies:
       effect: 4.2.1
     optionalDependencies:
       '@effect/platform-node': 4.1.5(effect@4.2.1)(redis@6.3.0)
-      '@thomasfosterau/effect-parse': 0.6.2(effect@4.2.1)
-      '@thomasfosterau/effect-xml': 0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1)
+      '@thomasfosterau/effect-parse': 0.11.0(effect@4.2.1)
+      '@thomasfosterau/effect-xml': 0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1)
 
-  '@thomasfosterau/effect-parse@0.6.2(effect@4.2.1)':
+  '@thomasfosterau/effect-parse@0.11.0(effect@4.2.1)':
     dependencies:
       effect: 4.2.1
 
-  '@thomasfosterau/effect-xml@0.6.0(@thomasfosterau/effect-parse@0.6.2(effect@4.2.1))(effect@4.2.1)':
+  '@thomasfosterau/effect-xml@0.9.0(@thomasfosterau/effect-parse@0.11.0(effect@4.2.1))(effect@4.2.1)':
     dependencies:
-      '@thomasfosterau/effect-parse': 0.6.2(effect@4.2.1)
+      '@thomasfosterau/effect-parse': 0.11.0(effect@4.2.1)
       effect: 4.2.1
 
   '@ts-morph/common@0.29.1':
