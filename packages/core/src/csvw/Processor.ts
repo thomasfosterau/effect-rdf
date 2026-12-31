@@ -20,7 +20,7 @@
  */
 import { LinkHeader, WellKnown } from '@thomasfosterau/effect-ext/UriTemplate';
 import { Iri } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -91,10 +91,10 @@ export const makeLoader = (
   Loader.of({
     table: (url) =>
       Option.match(
-        Arr.findFirst(sources, (s) => Url.normalize(s.url) === Url.normalize(url)),
+        Array.findFirst(sources, (source) => Url.normalize(source.url) === Url.normalize(url)),
         {
           onNone: () => Effect.fail(new LoadError({ message: `no table at ${url}`, url })),
-          onSome: (s) => Effect.succeed(s.rows),
+          onSome: (source) => Effect.succeed(source.rows),
         },
       ),
     document: (url) => Effect.succeed(Record.get(documents, url)),
@@ -147,7 +147,7 @@ const defaultTemplates: ReadonlyArray<string> = ['{+url}-metadata.json', 'csv-me
 /** Each template expanded with the file's `url` and resolved against it. */
 const expandLocations = (url: string, templates: ReadonlyArray<string>): ReadonlyArray<string> => {
   const base = Iri.withoutFragment(url);
-  return Arr.map(templates, (template) =>
+  return Array.map(templates, (template) =>
     Url.resolve(UriTemplate.expand(template, { url: base }), base),
   );
 };
@@ -169,7 +169,7 @@ const describedbyTypes: ReadonlyArray<string> = [
 ];
 
 const isMetadataType = (type: string): boolean =>
-  Arr.contains(describedbyTypes, type.replace(/;.*$/su, '').trim().toLowerCase());
+  Array.contains(describedbyTypes, type.replace(/;.*$/su, '').trim().toLowerCase());
 
 /**
  * The metadata documents a `Link` header names for the file at `url`:
@@ -180,8 +180,8 @@ const isMetadataType = (type: string): boolean =>
  * @category locating
  */
 export const linkedLocations = (url: string, header: string): ReadonlyArray<string> =>
-  Arr.map(
-    Arr.filter(
+  Array.map(
+    Array.filter(
       LinkHeader.filterRel(LinkHeader.parse(header, Iri.withoutFragment(url)), 'describedby'),
       (link) => Option.match(link.type, { onNone: () => true, onSome: isMetadataType }),
     ),
@@ -190,8 +190,8 @@ export const linkedLocations = (url: string, header: string): ReadonlyArray<stri
 
 /** The templates a `/.well-known/csvm` file holds: one per non-blank line. */
 const configuredTemplates = (text: string): ReadonlyArray<string> =>
-  Arr.filter(
-    Arr.map(text.split(/\r?\n/u), (line) => line.trim()),
+  Array.filter(
+    Array.map(text.split(/\r?\n/u), (line) => line.trim()),
     (line) => line !== '',
   );
 
@@ -220,7 +220,7 @@ const siteTemplates = (
         Option.match(Option.map(text, configuredTemplates), {
           onNone: () => defaultTemplates,
           onSome: (templates) =>
-            Arr.isReadonlyArrayNonEmpty(templates) ? templates : defaultTemplates,
+            Array.isReadonlyArrayNonEmpty(templates) ? templates : defaultTemplates,
         }),
       ),
   });
@@ -231,7 +231,7 @@ const discover = (
   url: string,
 ): Effect.Effect<ReadonlyArray<string>, LoadError> =>
   Effect.zipWith(loader.linkHeader(url), siteTemplates(loader, url), (header, templates) =>
-    Arr.dedupe([
+    Array.dedupe([
       ...Option.match(header, { onNone: () => [], onSome: (h) => linkedLocations(url, h) }),
       ...expandLocations(url, templates),
     ]),
@@ -241,7 +241,7 @@ const fetchWith =
   (loader: Loader['Service']): Metadata.Fetch =>
   (url) =>
     loader.document(url).pipe(
-      Effect.mapError((e) => new Metadata.MetadataError({ message: e.message, url })),
+      Effect.mapError((error) => new Metadata.MetadataError({ message: error.message, url })),
       Effect.flatMap(
         Option.match({
           onNone: () =>
@@ -273,10 +273,11 @@ export const processGroup = Effect.fnUntraced(function* (
     // Tables are independent; results keep the group's order.
     { concurrency: 4 },
   );
-  const tables = Arr.map(annotated, (a) => a.table);
+  const tables = Array.map(annotated, (value) => value.table);
   const targetErrors = Table.checkForeignKeyTargets(tables);
-  if (Arr.isReadonlyArrayNonEmpty(targetErrors))
+  if (Array.isReadonlyArrayNonEmpty(targetErrors))
     return yield* new Metadata.MetadataError({ message: targetErrors[0] });
+
   const keys = options.validate === true ? Table.validateKeys(tables) : [];
   return {
     group: {
@@ -286,7 +287,11 @@ export const processGroup = Effect.fnUntraced(function* (
       tables,
     },
     metadata,
-    report: Report.make([...warnings, ...Arr.flatMap(annotated, (a) => a.issues), ...keys]),
+    report: Report.make([
+      ...warnings,
+      ...Array.flatMap(annotated, (value) => value.issues),
+      ...keys,
+    ]),
   };
 });
 
@@ -351,7 +356,7 @@ const locateFirst = (
                     ? { found: Option.some(decoded), warnings: acc.warnings }
                     : {
                         found: Option.none(),
-                        warnings: Arr.append(
+                        warnings: Array.append(
                           acc.warnings,
                           Report.warning(`${candidate} does not describe ${url}`, {
                             table: candidate,

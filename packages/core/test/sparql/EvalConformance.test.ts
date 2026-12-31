@@ -2,8 +2,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assert, describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
-import * as Str from 'effect/String';
+import * as Array from 'effect/Array';
+import * as String from 'effect/String';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as MutableHashSet from 'effect/MutableHashSet';
@@ -56,30 +56,36 @@ const loadTests = (): Array<TestCase> => {
   if (!exists) return [];
   const seen = MutableHashSet.empty<string>();
   return manifests
-    .flatMap((m) => readManifest(path.join(sparqlDir, m)))
-    .filter((t) => {
-      if (!MutableHashSet.has(EVAL_TYPES, t.type) || MutableHashSet.has(seen, t.id)) return false;
-      MutableHashSet.add(seen, t.id);
+    .flatMap((manifest) => readManifest(path.join(sparqlDir, manifest)))
+    .filter((testCase) => {
+      if (!MutableHashSet.has(EVAL_TYPES, testCase.type) || MutableHashSet.has(seen, testCase.id))
+        return false;
+      MutableHashSet.add(seen, testCase.id);
       return true;
     });
 };
 
-const skipReason = (t: TestCase): Option.Option<string> => {
-  const rel = path.relative(sparqlDir, t.manifest);
+const skipReason = (testCase: TestCase): Option.Option<string> => {
+  const rel = path.relative(sparqlDir, testCase.manifest);
   return Option.orElse(
     Option.map(
-      Arr.findFirst(Record.toEntries(SKIPPED_DIRECTORIES), ([dir]) => rel.startsWith(`${dir}/`)),
+      Array.findFirst(Record.toEntries(SKIPPED_DIRECTORIES), ([dir]) => rel.startsWith(`${dir}/`)),
       ([, reason]) => reason,
     ),
-    () => Record.get(skipped, t.id),
+    () => Record.get(skipped, testCase.id),
   );
 };
 
-const loadDataset = (t: TestCase): Dataset.Dataset => {
+const loadDataset = (testCase: TestCase): Dataset.Dataset => {
   return Dataset.fromIterable([
-    ...t.data.flatMap((file) => parseFile(file)),
-    ...t.graphData.flatMap((g) =>
-      parseFile(g.file, Term.namedNode(g.name !== '' ? g.name : pathToFileURL(g.file).href)),
+    ...testCase.data.flatMap((file) => parseFile(file)),
+    ...testCase.graphData.flatMap((graphDatum) =>
+      parseFile(
+        graphDatum.file,
+        Term.namedNode(
+          graphDatum.name !== '' ? graphDatum.name : pathToFileURL(graphDatum.file).href,
+        ),
+      ),
     ),
   ]);
 };
@@ -88,12 +94,12 @@ const loadDataset = (t: TestCase): Dataset.Dataset => {
 const datasetClauseQuads = (query: Ast.Query, loaded: Dataset.Dataset): Array<Term.Quad> =>
   [...(query.dataset?.default ?? []), ...(query.dataset?.named ?? [])]
     .filter(
-      (g) =>
-        g.value.startsWith('file:') &&
-        Arr.isReadonlyArrayEmpty(Dataset.match(loaded, { graph: g })) &&
-        fs.existsSync(fileURLToPath(g.value)),
+      (namedNode) =>
+        namedNode.value.startsWith('file:') &&
+        Array.isReadonlyArrayEmpty(Dataset.match(loaded, { graph: namedNode })) &&
+        fs.existsSync(fileURLToPath(namedNode.value)),
     )
-    .flatMap((g) => parseFile(fileURLToPath(g.value), g));
+    .flatMap((namedNode) => parseFile(fileURLToPath(namedNode.value), namedNode));
 
 const readExpected = (file: string): Results.ParsedResult | Dataset.Dataset => {
   const ext = file.slice(file.lastIndexOf('.') + 1);
@@ -106,15 +112,21 @@ const readExpected = (file: string): Results.ParsedResult | Dataset.Dataset => {
 
 /** The `ORDER BY` variables, when every order key is a variable. */
 const orderVariables = (query: Ast.Query): ReadonlyArray<string> =>
-  query.orderBy.every((o) => Term.isVariable(o.expression))
-    ? query.orderBy.flatMap((o) => (Term.isVariable(o.expression) ? [o.expression.value] : []))
+  query.orderBy.every((orderCondition) => Term.isVariable(orderCondition.expression))
+    ? query.orderBy.flatMap((orderCondition) =>
+        Term.isVariable(orderCondition.expression) ? [orderCondition.expression.value] : [],
+      )
     : [];
 
-const orderKey = (b: Bindings, vars: ReadonlyArray<string>): string =>
+const orderKey = (bindings: Bindings, vars: ReadonlyArray<string>): string =>
   vars
-    .map((v) => {
-      const t = b.map.get(v);
-      return t === undefined ? '' : Term.isBlankNode(t) ? '_' : normalize(t).key;
+    .map((value) => {
+      const groundTerm = bindings.map.get(value);
+      return groundTerm === undefined
+        ? ''
+        : Term.isBlankNode(groundTerm)
+          ? '_'
+          : normalize(groundTerm).key;
     })
     .join('|');
 
@@ -125,8 +137,8 @@ const expectIsomorphic = (actual: Dataset.Dataset, expected: Dataset.Dataset): v
 };
 
 const rowStrings = (rows: ReadonlyArray<Bindings>): ReadonlyArray<string> =>
-  Arr.sort(
-    rows.map((b) => b.toString()),
+  Array.sort(
+    rows.map((row) => row.toString()),
     Order.String,
   );
 
@@ -144,21 +156,23 @@ const expectSameSolutions = (
   // On a mismatch, show the rows; equal rows differ only in blank nodes.
   expect(ok ? [] : rowStrings(actual)).toEqual(ok ? [] : rowStrings(exp));
   assert.isTrue(ok, 'Results differ only in blank node structure');
-  if (Arr.isReadonlyArrayEmpty(vars) || lax) return;
-  expect(actual.map((b) => orderKey(b, vars))).toEqual(exp.map((b) => orderKey(b, vars)));
+  if (Array.isReadonlyArrayEmpty(vars) || lax) return;
+  expect(actual.map((bindings) => orderKey(bindings, vars))).toEqual(
+    exp.map((bindings) => orderKey(bindings, vars)),
+  );
 };
 
-const runQueryTest = (t: TestCase, optimize = true) =>
+const runQueryTest = (testCase: TestCase, optimize = true) =>
   Effect.gen(function* () {
-    const text = fs.readFileSync(queryFile(t), 'utf8');
-    const baseIri = pathToFileURL(queryFile(t)).href;
+    const text = fs.readFileSync(queryFile(testCase), 'utf8');
+    const baseIri = pathToFileURL(queryFile(testCase)).href;
     const query = yield* Parser.parseQuery(text, { baseIri });
-    const loaded = loadDataset(t);
+    const loaded = loadDataset(testCase);
     const initial = Dataset.addAll(loaded, datasetClauseQuads(query, loaded));
     const store = yield* Store.makeMemory(initial);
     const engine = Engine.make(store, { baseIri, optimize });
     const result = yield* engine.query(query);
-    const expected = readExpected(expectedResultFile(t));
+    const expected = readExpected(expectedResultFile(testCase));
     yield* Match.value(result).pipe(
       Match.tag('Ask', (ask) =>
         Effect.sync(() => {
@@ -183,72 +197,97 @@ const runQueryTest = (t: TestCase, optimize = true) =>
           // A SELECT test's expected result is loaded as a result set.
           assert(Predicate.isTagged(expected, 'ResultSet'), 'expected a result set');
           let exp = expected.bindings;
-          if (t.type === 'CSVResultFormatTest' || expectedResultFile(t).endsWith('.csv')) {
+          if (
+            testCase.type === 'CSVResultFormatTest' ||
+            expectedResultFile(testCase).endsWith('.csv')
+          ) {
             // Round-trip our results through CSV, as CSV is lossy.
             const csv = Results.Csv.serializeString(set);
             const back = yield* Results.Csv.parse(csv);
             assert(Predicate.isTagged(back, 'ResultSet'), 'CSV results parse to a result set');
             actual = back.bindings;
           }
-          if (expectedResultFile(t).endsWith('.tsv') || expectedResultFile(t).endsWith('.csv')) {
-            exp = exp.map((b) => b);
+          if (
+            expectedResultFile(testCase).endsWith('.tsv') ||
+            expectedResultFile(testCase).endsWith('.csv')
+          ) {
+            exp = exp.map((bindings) => bindings);
           }
-          expectSameSolutions(actual, exp, orderVariables(query), t.laxCardinality);
+          expectSameSolutions(actual, exp, orderVariables(query), testCase.laxCardinality);
         }),
       ),
       Match.exhaustive,
     );
   });
 
-const updateEngine = (t: TestCase) =>
+const updateEngine = (testCase: TestCase) =>
   Effect.gen(function* () {
-    const baseIri = pathToFileURL(queryFile(t)).href;
-    const store = yield* Store.makeMemory(loadDataset(t));
+    const baseIri = pathToFileURL(queryFile(testCase)).href;
+    const store = yield* Store.makeMemory(loadDataset(testCase));
+
     return { store, engine: Engine.make(store, { baseIri }) };
   });
 
-const runFailingUpdateTest = (t: TestCase) =>
+const runFailingUpdateTest = (testCase: TestCase) =>
   Effect.gen(function* () {
-    const { engine } = yield* updateEngine(t);
-    const outcome = yield* Effect.result(engine.update(fs.readFileSync(queryFile(t), 'utf8')));
+    const { engine } = yield* updateEngine(testCase);
+    const outcome = yield* Effect.result(
+      engine.update(fs.readFileSync(queryFile(testCase), 'utf8')),
+    );
     expect(outcome._tag).toBe('Failure');
   });
 
-const runUpdateTest = (t: TestCase) =>
+const runUpdateTest = (testCase: TestCase) =>
   Effect.gen(function* () {
-    const { store, engine } = yield* updateEngine(t);
-    yield* engine.update(fs.readFileSync(queryFile(t), 'utf8'));
+    const { store, engine } = yield* updateEngine(testCase);
+    yield* engine.update(fs.readFileSync(queryFile(testCase), 'utf8'));
     const expected = Dataset.fromIterable([
-      ...t.resultData.flatMap((file) => parseFile(file)),
-      ...t.resultGraphData.flatMap((g) => parseFile(g.file, Term.namedNode(g.name))),
+      ...testCase.resultData.flatMap((file) => parseFile(file)),
+      ...testCase.resultGraphData.flatMap((resultGraphDatum) =>
+        parseFile(resultGraphDatum.file, Term.namedNode(resultGraphDatum.name)),
+      ),
     ]);
     expectIsomorphic(yield* store.snapshot, expected);
   });
 
 const tests = loadTests();
 
-const label = (t: TestCase) => `${path.relative(sparqlDir, path.dirname(t.manifest))}: ${t.name}`;
+const label = (testCase: TestCase) =>
+  `${path.relative(sparqlDir, path.dirname(testCase.manifest))}: ${testCase.name}`;
 
 describe.skipIf(!exists)('SPARQL evaluation conformance', () => {
-  const runnable = tests.filter((t) => Option.isNone(skipReason(t)));
+  const runnable = tests.filter((test) => Option.isNone(skipReason(test)));
   it('documents every skipped test', () => {
-    const skippedTests = tests.filter((t) => Option.isSome(skipReason(t)));
+    const skippedTests = tests.filter((test) => Option.isSome(skipReason(test)));
     // Skipped: SERVICE federation, entailment regimes and protocol tests.
-    expect(skippedTests.every((t) => Option.exists(skipReason(t), Str.isNonEmpty))).toBe(true);
+    expect(
+      skippedTests.every((skippedTest) =>
+        Option.exists(skipReason(skippedTest), String.isNonEmpty),
+      ),
+    ).toBe(true);
   });
   it.live.each(
-    runnable.filter((t) => t.type !== 'UpdateEvaluationTest').map((t) => [label(t), t] as const),
+    runnable
+      .filter((testCase) => testCase.type !== 'UpdateEvaluationTest')
+      .map((testCase) => [label(testCase), testCase] as const),
   )(
     '%s',
-    ([, t]) =>
+    ([, testCase]) =>
       Effect.gen(function* () {
-        yield* runQueryTest(t);
+        yield* runQueryTest(testCase);
         // The optimizer must not change results.
-        yield* runQueryTest(t, false);
+        yield* runQueryTest(testCase, false);
       }),
     20_000,
   );
   it.live.each(
-    runnable.filter((t) => t.type === 'UpdateEvaluationTest').map((t) => [label(t), t] as const),
-  )('%s', ([, t]) => (t.updateSuccess ? runUpdateTest(t) : runFailingUpdateTest(t)), 20_000);
+    runnable
+      .filter((testCase) => testCase.type === 'UpdateEvaluationTest')
+      .map((testCase) => [label(testCase), testCase] as const),
+  )(
+    '%s',
+    ([, testCase]) =>
+      testCase.updateSuccess ? runUpdateTest(testCase) : runFailingUpdateTest(testCase),
+    20_000,
+  );
 });

@@ -18,7 +18,7 @@ import * as ParseError from '@thomasfosterau/effect-parse/ParseError';
 import * as Parser from '@thomasfosterau/effect-parse/Parser';
 import * as Token from '@thomasfosterau/effect-parse/Token';
 import * as Term from '../../Term.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Match from 'effect/Match';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
@@ -82,8 +82,9 @@ const tokenAt = (tokens: ReadonlyArray<Tok>, pos: number): Tok => tokens[pos] ??
 const kindSet = (kinds: Iterable<string>): ReadonlyMap<string, true> => StringMap.setOf(kinds);
 
 /** Whether a triple-shaped item is a triple pattern (not a path pattern). */
-const isTriplePattern = (t: Ast.TriplePattern | Ast.PathPattern): t is Ast.TriplePattern =>
-  Predicate.isTagged(t, 'TriplePattern');
+const isTriplePattern = (
+  pattern: Ast.TriplePattern | Ast.PathPattern,
+): pattern is Ast.TriplePattern => Predicate.isTagged(pattern, 'TriplePattern');
 
 // -----------------------------------------------------------------------------
 // Per-parse context
@@ -132,7 +133,7 @@ class Context {
   constructor(input: string) {
     this.input = input;
     this.usedLabels = StringMap.setOf(
-      Array.from(input.matchAll(/_:([^\s.;,(){}[\]]+)/g), (m) => m[1] ?? ''),
+      globalThis.Array.from(input.matchAll(/_:([^\s.;,(){}[\]]+)/g), (match) => match[1] ?? ''),
     );
   }
 
@@ -168,15 +169,15 @@ const start: P<void> = Parser.make<void, Failure, never, ReadonlyArray<Tok>>(() 
   return undefined;
 });
 
-const offsetOf = (t: Tok): number => (t === END ? ctx.input.length : t.start);
+const offsetOf = (target: Tok): number => (target === END ? ctx.input.length : target.start);
 
 /**
- * Runs `f`, returning a thrown `Failure` (a syntax error found while
+ * Runs `transform`, returning a thrown `Failure` (a syntax error found while
  * building) as the failure; any other exception is a defect and propagates.
  */
-const catchFailure = <A>(f: () => A): Result.Result<A, Failure> =>
+const catchFailure = <A>(transform: () => A): Result.Result<A, Failure> =>
   Result.try({
-    try: f,
+    try: transform,
     catch: (cause) => {
       if (cause instanceof Failure) return cause;
       throw cause;
@@ -187,13 +188,13 @@ const catchFailure = <A>(f: () => A): Result.Result<A, Failure> =>
  * A hook: runs `f` on the current token (without consuming it). A `Failure`
  * thrown by `f` is an unrecoverable error.
  */
-const hook = <A>(f: (t: Tok) => A): P<A> =>
+const hook = <A>(transform: (t: Tok) => A): P<A> =>
   Parser.make<A, Failure, never, ReadonlyArray<Tok>>((state) => {
     try {
-      return f(tokenAt(state.input, state.pos));
-    } catch (e) {
-      if (e instanceof Failure) return state.failCause('Cut', 'Verify', e);
-      throw e;
+      return transform(tokenAt(state.input, state.pos));
+    } catch (error) {
+      if (error instanceof Failure) return state.failCause('Cut', 'Verify', error);
+      throw error;
     }
   });
 
@@ -201,19 +202,20 @@ const hook = <A>(f: (t: Tok) => A): P<A> =>
  * A token parser written as a hook: `f` returns the value for the current
  * token (consumed), or `None` to fail without consuming it.
  */
-const take = <A>(label: string, f: (t: Tok, next: Tok) => Option.Option<A>): P<A> => {
+const take = <A>(label: string, transform: (t: Tok, next: Tok) => Option.Option<A>): P<A> => {
   const expected = [label];
   return Parser.make<A, Failure, never, ReadonlyArray<Tok>>((state) => {
-    const t = state.input[state.pos];
-    if (t === undefined || t.type === 'ERROR') return state.backtrack('Token', expected);
+    const inputEntry = state.input[state.pos];
+    if (inputEntry === undefined || inputEntry.type === 'ERROR')
+      return state.backtrack('Token', expected);
     try {
-      const a = f(t, tokenAt(state.input, state.pos + 1));
-      if (Option.isNone(a)) return state.backtrack('Token', expected);
+      const option = transform(inputEntry, tokenAt(state.input, state.pos + 1));
+      if (Option.isNone(option)) return state.backtrack('Token', expected);
       state.pos++;
-      return a.value;
-    } catch (e) {
-      if (e instanceof Failure) return state.failCause('Cut', 'Verify', e);
-      throw e;
+      return option.value;
+    } catch (error) {
+      if (error instanceof Failure) return state.failCause('Cut', 'Verify', error);
+      throw error;
     }
   });
 };
@@ -229,7 +231,7 @@ const notTaken = Option.none();
 const withFlags = <A>(
   aggregatesAllowed: boolean,
   inAggregate: Option.Option<boolean>,
-  p: P<A>,
+  parser: P<A>,
 ): P<A> =>
   Parser.delimited(
     hook(() => {
@@ -237,7 +239,7 @@ const withFlags = <A>(
       ctx.aggregatesAllowed = aggregatesAllowed;
       if (Option.isSome(inAggregate)) ctx.inAggregate = inAggregate.value;
     }),
-    p,
+    parser,
     hook(() => {
       // The flags were pushed in pairs just above.
       ctx.inAggregate = ctx.flags.pop() ?? false;
@@ -246,12 +248,12 @@ const withFlags = <A>(
   );
 
 /** Runs `p` in a triple context, restoring the enclosing one afterwards. */
-const inContext = <A>(make: () => TripleContext, p: P<A>): P<A> =>
+const inContext = <A>(make: () => TripleContext, parser: P<A>): P<A> =>
   Parser.delimited(
     hook(() => {
       ctx.triples.push(make());
     }),
-    p,
+    parser,
     hook(() => {
       ctx.triples.pop();
     }),
@@ -261,26 +263,26 @@ const inContext = <A>(make: () => TripleContext, p: P<A>): P<A> =>
 // Token parsers
 // -----------------------------------------------------------------------------
 
-const describe = (t: Tok): string =>
-  t === END
+const describe = (target: Tok): string =>
+  target === END
     ? 'end of input'
-    : t.type === 'STRING'
+    : target.type === 'STRING'
       ? 'string literal'
-      : `'${ctx.input.slice(t.start, t.end)}'`;
+      : `'${ctx.input.slice(target.start, target.end)}'`;
 
-const unexpected = (t: Tok, expected?: string): never =>
+const unexpected = (target: Tok, expected?: string): never =>
   fail(
-    `Unexpected ${describe(t)}${expected !== undefined ? `, expected ${expected}` : ''}`,
-    offsetOf(t),
+    `Unexpected ${describe(target)}${expected !== undefined ? `, expected ${expected}` : ''}`,
+    offsetOf(target),
   );
 
 /** The reference parser's "Unexpected …" error at `t` (or the lexer's, at an error token). */
-const unexpectedAt = (t: Tok, expected?: string): never =>
-  t.type === 'ERROR' ? fail(t.value, t.start) : unexpected(t, expected);
+const unexpectedAt = (target: Tok, expected?: string): never =>
+  target.type === 'ERROR' ? fail(target.value, target.start) : unexpected(target, expected);
 
 /** Fails with the reference parser's "Unexpected …" message at the current token. */
 const unexpectedHere = <A = never>(expected?: string): P<A> =>
-  hook((t): A => unexpectedAt(t, expected));
+  hook((target): A => unexpectedAt(target, expected));
 
 /**
  * A token of the given kind (see `Tok.kind`). A token set rather than a
@@ -288,7 +290,9 @@ const unexpectedHere = <A = never>(expected?: string): P<A> =>
  * back into an interpreted step.
  */
 const tok = (kind: string): P<Tok> =>
-  Token.oneOf<ReadonlyArray<Tok>>((t) => t.kind === kind).pipe(Parser.expected(`'${kind}'`));
+  Token.oneOf<ReadonlyArray<Tok>>((target) => target.kind === kind).pipe(
+    Parser.expected(`'${kind}'`),
+  );
 
 /** `kind`, or the "Unexpected …, expected …" error. */
 const expect = (
@@ -305,14 +309,14 @@ const eat = (kind: string): P<boolean> => Parser.opt(tok(kind)).pipe(Parser.map(
  */
 const peekKind = (kinds: ReadonlyArray<string>): P<void> => {
   const set = kindSet(kinds);
-  return Parser.peek(Token.oneOf<ReadonlyArray<Tok>>((t) => set.has(t.kind))).pipe(
+  return Parser.peek(Token.oneOf<ReadonlyArray<Tok>>((target) => set.has(target.kind))).pipe(
     Parser.asVoid,
-    Parser.expected(kinds.map((k) => `'${k}'`).join(' or ')),
+    Parser.expected(kinds.map((kind) => `'${kind}'`).join(' or ')),
   );
 };
 
 /** Any token but a lexer error token (consumed). A token set, like `tok`. */
-const anyToken: P<Tok> = Token.oneOf<ReadonlyArray<Tok>>((t) => t.type !== 'ERROR').pipe(
+const anyToken: P<Tok> = Token.oneOf<ReadonlyArray<Tok>>((target) => target.type !== 'ERROR').pipe(
   Parser.expected('a token'),
 );
 
@@ -327,36 +331,37 @@ const select = <A, B = A>(
   // Guarded alternatives rather than `Parser.dispatch`, whose cases the JIT
   // leaves to the (slower) closure backend.
   const seen = MutableHashSet.empty<string>();
-  const branches: Array<P<A | B>> = Arr.filterMap(cases, ([kinds, p]) => {
-    const own = Arr.dedupe(kinds.filter((k) => !MutableHashSet.has(seen, k)));
-    own.forEach((k) => MutableHashSet.add(seen, k));
-    return Arr.isArrayNonEmpty(own)
-      ? Result.succeed(Parser.preceded(peekKind(own), p))
+  const branches: Array<P<A | B>> = Array.filterMap(cases, ([kinds, parser]) => {
+    const own = Array.dedupe(kinds.filter((kind) => !MutableHashSet.has(seen, kind)));
+    own.forEach((key) => MutableHashSet.add(seen, key));
+    return Array.isArrayNonEmpty(own)
+      ? Result.succeed(Parser.preceded(peekKind(own), parser))
       : Result.failVoid;
   });
   if (otherwise !== undefined) branches.push(otherwise);
   return Parser.alt(...branches);
 };
 
-/** Whether the next tokens are `a` then `b` (not consumed). */
-const peek2 = (a: string, b: string): P<unknown> => Parser.peek(Parser.seq(tok(a), tok(b)));
+/** Whether the next tokens are `left` then `right` (not consumed). */
+const peek2 = (left: string, right: string): P<unknown> =>
+  Parser.peek(Parser.seq(tok(left), tok(right)));
 
 const nil: P<unknown> = peek2('(', ')');
 const anon: P<unknown> = peek2('[', ']');
 
-const iri: P<Term.NamedNode> = take('an IRI', (t) => {
-  if (t.type === 'IRI') return Option.some(Term.namedNode(t.value));
-  if (t.type === 'PNAME')
-    return Option.isSome(t.error)
-      ? fail(t.error.value, t.start)
-      : Option.some(Term.namedNode(t.value));
+const iri: P<Term.NamedNode> = take('an IRI', (target) => {
+  if (target.type === 'IRI') return Option.some(Term.namedNode(target.value));
+  if (target.type === 'PNAME')
+    return Option.isSome(target.error)
+      ? fail(target.error.value, target.start)
+      : Option.some(Term.namedNode(target.value));
   return notTaken;
 });
 
 const iriOrError: P<Term.NamedNode> = Parser.alt(iri, unexpectedHere<Term.NamedNode>('an IRI'));
 
-const variable: P<Term.Variable> = take('a variable', (t) =>
-  t.type === 'VAR' ? Option.some(Term.variable(t.value)) : notTaken,
+const variable: P<Term.Variable> = take('a variable', (target) =>
+  target.type === 'VAR' ? Option.some(Term.variable(target.value)) : notTaken,
 );
 
 const variableOrError: P<Term.Variable> = Parser.alt(
@@ -365,35 +370,37 @@ const variableOrError: P<Term.Variable> = Parser.alt(
 );
 
 /** A variable in a pattern (checked against the triple context). */
-const patternVariable: P<Term.Variable> = take('a variable', (t) => {
-  if (t.type !== 'VAR') return notTaken;
-  if (!ctx.tc.variables) fail('Variables are not allowed here', t.start);
-  return Option.some(Term.variable(t.value));
+const patternVariable: P<Term.Variable> = take('a variable', (target) => {
+  if (target.type !== 'VAR') return notTaken;
+  if (!ctx.tc.variables) fail('Variables are not allowed here', target.start);
+  return Option.some(Term.variable(target.value));
 });
 
-const isIri = (t: Tok): boolean => t.type === 'IRI' || t.type === 'PNAME';
-const isNumber = (t: Tok): boolean =>
-  t.type === 'INTEGER' || t.type === 'DECIMAL' || t.type === 'DOUBLE';
+const isIri = (target: Tok): boolean => target.type === 'IRI' || target.type === 'PNAME';
+const isNumber = (target: Tok): boolean =>
+  target.type === 'INTEGER' || target.type === 'DECIMAL' || target.type === 'DOUBLE';
 
-const blankNodeLabel: P<Term.BlankNode> = take('a blank node', (t) => {
-  if (t.type !== 'BNODE') return notTaken;
+const blankNodeLabel: P<Term.BlankNode> = take('a blank node', (target) => {
+  if (target.type !== 'BNODE') return notTaken;
   const tc = ctx.tc;
-  if (!tc.blankNodes) fail('Blank nodes are not allowed here', t.start);
-  const existing = tc.labels.get(t.value);
+  if (!tc.blankNodes) fail('Blank nodes are not allowed here', target.start);
+  const existing = tc.labels.get(target.value);
   if (existing !== undefined && existing !== tc.scope) {
-    fail(`Blank node label _:${t.value} is used in more than one scope`, t.start);
+    fail(`Blank node label _:${target.value} is used in more than one scope`, target.start);
   }
-  tc.labels.set(t.value, tc.scope);
-  return Option.some(Term.blankNode(t.value));
+  tc.labels.set(target.value, tc.scope);
+  return Option.some(Term.blankNode(target.value));
 });
 
 /** A generated blank node in a pattern (checked against the triple context). */
-const freshPatternBlankNode: P<Term.BlankNode> = hook((t) => {
-  if (!ctx.tc.blankNodes) fail('Blank nodes are not allowed here', offsetOf(t));
+const freshPatternBlankNode: P<Term.BlankNode> = hook((target) => {
+  if (!ctx.tc.blankNodes) fail('Blank nodes are not allowed here', offsetOf(target));
   return ctx.freshBlankNode();
 });
 
-const string: P<Tok> = take('a string', (t) => (t.type === 'STRING' ? Option.some(t) : notTaken));
+const string: P<Tok> = take('a string', (target) =>
+  target.type === 'STRING' ? Option.some(target) : notTaken,
+);
 
 const isDirection = (direction: string): direction is Term.Direction =>
   direction === 'ltr' || direction === 'rtl';
@@ -407,61 +414,61 @@ interface LanguageSuffix {
 const rdfLiteral: P<Term.Literal> = Parser.seq(
   string,
   Parser.alt(
-    take('a language tag', (t, next): Option.Option<LanguageSuffix> => {
-      if (t.type !== 'LANGTAG') return notTaken;
-      const tag = t.value;
-      const i = tag.indexOf('--');
-      if (i === -1) return Option.some({ tag, direction: Option.none() });
-      const direction = tag.slice(i + 2).toLowerCase();
+    take('a language tag', (target, next): Option.Option<LanguageSuffix> => {
+      if (target.type !== 'LANGTAG') return notTaken;
+      const tag = target.value;
+      const found = tag.indexOf('--');
+      if (found === -1) return Option.some({ tag, direction: Option.none() });
+      const direction = tag.slice(found + 2).toLowerCase();
       return isDirection(direction)
-        ? Option.some({ tag: tag.slice(0, i), direction: Option.some(direction) })
+        ? Option.some({ tag: tag.slice(0, found), direction: Option.some(direction) })
         : fail(`Invalid base direction '${direction}'`, offsetOf(next));
     }),
     Parser.preceded(tok('^^'), iriOrError),
     Parser.succeed(undefined),
   ),
 ).pipe(
-  Parser.map(([s, suffix]): Term.Literal => {
-    if (suffix === undefined) return Term.literal(s.value);
-    if (suffix instanceof Term.NamedNode) return Term.literal(s.value, suffix);
+  Parser.map(([state, suffix]): Term.Literal => {
+    if (suffix === undefined) return Term.literal(state.value);
+    if (suffix instanceof Term.NamedNode) return Term.literal(state.value, suffix);
     return Option.isSome(suffix.direction)
-      ? Term.literal(s.value, { language: suffix.tag, direction: suffix.direction.value })
-      : Term.literal(s.value, suffix.tag);
+      ? Term.literal(state.value, { language: suffix.tag, direction: suffix.direction.value })
+      : Term.literal(state.value, suffix.tag);
   }),
 );
 
-const numberLiteral = (t: Tok, sign: string): Term.Literal =>
+const numberLiteral = (target: Tok, sign: string): Term.Literal =>
   Term.literal(
-    sign + t.value,
-    t.type === 'INTEGER' ? xsdInteger : t.type === 'DECIMAL' ? xsdDecimal : xsdDouble,
+    sign + target.value,
+    target.type === 'INTEGER' ? xsdInteger : target.type === 'DECIMAL' ? xsdDecimal : xsdDouble,
   );
 
-const numericLiteral: P<Term.Literal> = take('a number', (t) =>
-  isNumber(t) ? Option.some(numberLiteral(t, '')) : notTaken,
+const numericLiteral: P<Term.Literal> = take('a number', (target) =>
+  isNumber(target) ? Option.some(numberLiteral(target, '')) : notTaken,
 );
 
 /** `+` or `-` immediately followed by a number. */
 const signedNumber: P<Term.Literal> = Parser.make<Term.Literal, Failure, never, ReadonlyArray<Tok>>(
   (state) => {
-    const t = state.input[state.pos];
-    const n = state.input[state.pos + 1];
+    const firstInputEntry = state.input[state.pos];
+    const secondInputEntry = state.input[state.pos + 1];
     if (
-      t !== undefined &&
-      (t.kind === '+' || t.kind === '-') &&
-      n !== undefined &&
-      n.start === t.end &&
-      isNumber(n)
+      firstInputEntry !== undefined &&
+      (firstInputEntry.kind === '+' || firstInputEntry.kind === '-') &&
+      secondInputEntry !== undefined &&
+      secondInputEntry.start === firstInputEntry.end &&
+      isNumber(secondInputEntry)
     ) {
       state.pos += 2;
-      return numberLiteral(n, t.value);
+      return numberLiteral(secondInputEntry, firstInputEntry.value);
     }
     return state.backtrack('Token', ['a number']);
   },
 );
 
-const booleanLiteral: P<Term.Literal> = take('a boolean', (t) =>
-  t.kind === 'TRUE' || t.kind === 'FALSE'
-    ? Option.some(Term.literal(t.value.toLowerCase(), xsdBoolean))
+const booleanLiteral: P<Term.Literal> = take('a boolean', (target) =>
+  target.kind === 'TRUE' || target.kind === 'FALSE'
+    ? Option.some(Term.literal(target.value.toLowerCase(), xsdBoolean))
     : notTaken,
 );
 
@@ -493,7 +500,11 @@ const tripleTermData: P<Term.Triple> = Parser.preceded(
     ),
     expect(')>>'),
   ),
-).pipe(Parser.map(([s, p, o]) => Term.triple(s, p, o)));
+).pipe(
+  Parser.map(([firstNamedNode, secondNamedNode, options]) =>
+    Term.triple(firstNamedNode, secondNamedNode, options),
+  ),
+);
 
 /** A data block value; `None` for `UNDEF`. */
 const dataBlockValue: P<Option.Option<Term.GroundTerm>> = Parser.alt(
@@ -512,10 +523,10 @@ const dataBlock: P<Ast.ValuesPattern> = Parser.alt(
       ),
     ),
   ).pipe(
-    Parser.map(([v, values]) =>
+    Parser.map(([value, values]) =>
       Ast.values(
-        [v],
-        values.map((x) => [Option.getOrUndefined(x)]),
+        [value],
+        values.map((option) => [Option.getOrUndefined(option)]),
       ),
     ),
   ),
@@ -525,18 +536,21 @@ const dataBlock: P<Ast.ValuesPattern> = Parser.alt(
       Parser.repeat(
         Parser.seq(
           variable,
-          hook((t) => t),
+          hook((target) => target),
         ),
       ).pipe(
         Parser.tryMap((vars) =>
           Option.match(
             // The first variable that an earlier one repeats.
-            Arr.findFirst(vars, ([v], i) => vars.findIndex(([x]) => x.value === v.value) < i),
+            Array.findFirst(
+              vars,
+              ([value], index) => vars.findIndex(([item]) => item.value === value.value) < index,
+            ),
             {
-              onNone: () => Result.succeed(vars.map(([v]) => v)),
-              onSome: ([v, next]) =>
+              onNone: () => Result.succeed(vars.map(([value]) => value)),
+              onSome: ([value, next]) =>
                 Result.fail(
-                  new Failure(`Duplicate variable ?${v.value} in VALUES`, offsetOf(next)),
+                  new Failure(`Duplicate variable ?${value.value} in VALUES`, offsetOf(next)),
                 ),
             },
           ),
@@ -551,7 +565,7 @@ const dataBlock: P<Ast.ValuesPattern> = Parser.alt(
           Parser.preceded(
             Parser.not(tok('}')),
             Parser.seq(
-              hook((t) => offsetOf(t)),
+              hook((target) => offsetOf(target)),
               Parser.preceded(
                 expect('('),
                 Parser.terminated(
@@ -568,7 +582,7 @@ const dataBlock: P<Ast.ValuesPattern> = Parser.alt(
   ).pipe(
     Parser.tryMap(([variables, rows]) =>
       Option.match(
-        Arr.findFirst(rows, ([, row]) => row.length !== variables.length),
+        Array.findFirst(rows, ([, row]) => row.length !== variables.length),
         {
           onNone: () =>
             Result.succeed(
@@ -624,20 +638,20 @@ type PropertyList = ReadonlyArray<readonly [Verb, ReadonlyArray<Obj>]>;
 
 /** The triples of a property list, in the order the reference parser emits them. */
 const build = (subject: Ast.TermPattern, pl: PropertyList, out: Triples = []): Triples => {
-  pl.forEach(([v, objects]) => {
-    const predicate = v.predicate;
-    objects.forEach(({ node: o, annotation }) => {
-      o.triples.forEach((t) => out.push(t));
+  pl.forEach(([verb, objects]) => {
+    const predicate = verb.predicate;
+    objects.forEach(({ node: options, annotation }) => {
+      options.triples.forEach((pattern) => out.push(pattern));
       if (Ast.isPath(predicate)) {
-        out.push(Ast.pathPattern(subject, predicate, o.term));
+        out.push(Ast.pathPattern(subject, predicate, options.term));
         return;
       }
-      out.push(Ast.triplePattern(subject, predicate, o.term));
-      if (Arr.isReadonlyArrayEmpty(annotation)) return;
-      const triple = Term.triple<any, any, any>(subject, predicate, o.term);
-      annotation.forEach((a) => {
-        out.push(Ast.triplePattern(a.reifier, rdfReifies, triple));
-        if (Option.isSome(a.block)) build(a.reifier, a.block.value, out);
+      out.push(Ast.triplePattern(subject, predicate, options.term));
+      if (Array.isReadonlyArrayEmpty(annotation)) return;
+      const triple = Term.triple<any, any, any>(subject, predicate, options.term);
+      annotation.forEach((value) => {
+        out.push(Ast.triplePattern(value.reifier, rdfReifies, triple));
+        if (Option.isSome(value.block)) build(value.reifier, value.block.value, out);
       });
     });
   });
@@ -657,22 +671,22 @@ const TRIPLES_START = kindSet([
 ]);
 
 /** Whether a token can start a triples block. A plain branch per type: it runs once per peek. */
-const startsTriplesToken = (t: Tok, next: Tok): boolean => {
-  if (TRIPLES_START.has(t.type)) return true;
-  if (t.type === 'WORD') return t.kind === 'TRUE' || t.kind === 'FALSE';
-  if (t.type !== 'PUNCT') return false;
-  const v = t.value;
+const startsTriplesToken = (target: Tok, next: Tok): boolean => {
+  if (TRIPLES_START.has(target.type)) return true;
+  if (target.type === 'WORD') return target.kind === 'TRUE' || target.kind === 'FALSE';
+  if (target.type !== 'PUNCT') return false;
+  const value = target.value;
   return (
-    v === '(' ||
-    v === '[' ||
-    v === '<<' ||
-    v === '<<(' ||
-    ((v === '+' || v === '-') && isNumber(next))
+    value === '(' ||
+    value === '[' ||
+    value === '<<' ||
+    value === '<<(' ||
+    ((value === '+' || value === '-') && isNumber(next))
   );
 };
 
 const startsTriples: P<unknown> = Parser.peek(
-  take('triples', (t, next) => (startsTriplesToken(t, next) ? taken : notTaken)),
+  take('triples', (target, next) => (startsTriplesToken(target, next) ? taken : notTaken)),
 );
 
 /** The triples productions, with or without property paths. */
@@ -719,7 +733,11 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
   const tripleTerm: P<Ast.TermPattern> = Parser.preceded(
     tok('<<('),
     Parser.seq(tripleTermComponent, patternPredicate, tripleTermComponent, expect(')>>')),
-  ).pipe(Parser.map(([s, p, o]) => Term.triple<any, any, any>(s, p, o)));
+  ).pipe(
+    Parser.map(([firstTermPattern, part, secondTermPattern]) =>
+      Term.triple<any, any, any>(firstTermPattern, part, secondTermPattern),
+    ),
+  );
 
   const reifier: P<Ast.TermPattern> = Parser.preceded(
     tok('~'),
@@ -736,12 +754,12 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
 
   const reifiedTripleComponent: P<Node> = Parser.alt(
     reifiedTriple,
-    Parser.suspend(() => tripleTerm).pipe(Parser.map((t) => node(t))),
+    Parser.suspend(() => tripleTerm).pipe(Parser.map((termPattern) => node(termPattern))),
     Parser.preceded(
       Parser.peek(Parser.alt(tok('('), Parser.preceded(Parser.not(anon), tok('[')))),
       unexpectedHere<Node>(),
     ),
-    varOrTerm(false).pipe(Parser.map((t) => node(t))),
+    varOrTerm(false).pipe(Parser.map((termPattern) => node(termPattern))),
   );
 
   const reifiedTripleDef: P<Node> = Parser.preceded(
@@ -754,11 +772,15 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
       expect('>>'),
     ),
   ).pipe(
-    Parser.map(([s, p, o, r]) =>
-      node(r, [
-        ...s.triples,
-        ...o.triples,
-        Ast.triplePattern(r, rdfReifies, Term.triple<any, any, any>(s.term, p, o.term)),
+    Parser.map(([firstNode, part, secondNode, termPattern]) =>
+      node(termPattern, [
+        ...firstNode.triples,
+        ...secondNode.triples,
+        Ast.triplePattern(
+          termPattern,
+          rdfReifies,
+          Term.triple<any, any, any>(firstNode.term, part, secondNode.term),
+        ),
       ]),
     ),
   );
@@ -767,7 +789,7 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
     Parser.preceded(
       tok('['),
       Parser.seq(freshPatternBlankNode, Parser.terminated(propertyList, expect(']'))),
-    ).pipe(Parser.map(([b, pl]) => node(b, build(b, pl)))),
+    ).pipe(Parser.map(([blankNode, pl]) => node(blankNode, build(blankNode, pl)))),
     Parser.preceded(
       tok('('),
       Parser.seq(
@@ -775,19 +797,19 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
           Parser.repeat(Parser.preceded(Parser.not(tok(')')), graphNode)),
           anyToken,
         ),
-        hook((t) => t),
+        hook((target) => target),
       ),
     ).pipe(
-      Parser.map(([items, t]) => {
-        if (!Arr.isArrayNonEmpty(items)) return node(rdfNil);
-        if (!ctx.tc.blankNodes) fail('Blank nodes are not allowed here', offsetOf(t));
+      Parser.map(([items, target]) => {
+        if (!Array.isArrayNonEmpty(items)) return node(rdfNil);
+        if (!ctx.tc.blankNodes) fail('Blank nodes are not allowed here', offsetOf(target));
         // Each item with the blank node of its list cell.
-        const cells = Arr.map(items, (item) => [ctx.freshBlankNode(), item] as const);
+        const cells = Array.map(items, (item) => [ctx.freshBlankNode(), item] as const);
         const triples: Triples = [];
-        items.forEach((item) => item.triples.forEach((x) => triples.push(x)));
-        cells.forEach(([cell, item], i) => {
+        items.forEach((item) => item.triples.forEach((triple) => triples.push(triple)));
+        cells.forEach(([cell, item], index) => {
           triples.push(Ast.triplePattern(cell, rdfFirst, item.term));
-          triples.push(Ast.triplePattern(cell, rdfRest, cells[i + 1]?.[0] ?? rdfNil));
+          triples.push(Ast.triplePattern(cell, rdfRest, cells[index + 1]?.[0] ?? rdfNil));
         });
         return node(cells[0][0], triples);
       }),
@@ -804,15 +826,15 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
       ),
       triplesNode,
     ),
-    varOrTerm(true).pipe(Parser.map((t) => node(t))),
+    varOrTerm(true).pipe(Parser.map((termPattern) => node(termPattern))),
   );
 
   const startsVerb: P<unknown> = Parser.peek(
-    take('a verb', (t) =>
-      t.type === 'VAR' ||
-      isIri(t) ||
-      t.kind === 'a' ||
-      (paths && (t.kind === '^' || t.kind === '!' || t.kind === '('))
+    take('a verb', (target) =>
+      target.type === 'VAR' ||
+      isIri(target) ||
+      target.kind === 'a' ||
+      (paths && (target.kind === '^' || target.kind === '!' || target.kind === '('))
         ? taken
         : notTaken,
     ),
@@ -827,20 +849,20 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
             Parser.opt,
           )
         : Parser.succeed(undefined),
-    ).pipe(Parser.map(([v]): Verb => ({ predicate: v, simple: true }))),
+    ).pipe(Parser.map(([value]): Verb => ({ predicate: value, simple: true }))),
     paths
       ? path.pipe(
-          Parser.map((p): Verb =>
-            Predicate.isTagged(p, 'PathLink')
-              ? { predicate: p.iri, simple: true }
-              : { predicate: p, simple: false },
+          Parser.map((part): Verb =>
+            Predicate.isTagged(part, 'PathLink')
+              ? { predicate: part.iri, simple: true }
+              : { predicate: part, simple: false },
           ),
         )
       : aOrIri.pipe(Parser.map((predicate): Verb => ({ predicate, simple: true }))),
   ).pipe(
-    Parser.map((v) => {
-      ctx.verbs.push(v.simple);
-      return v;
+    Parser.map((value) => {
+      ctx.verbs.push(value.simple);
+      return value;
     }),
   );
 
@@ -849,10 +871,13 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
   // `~ r` names a reifier and `{| … |}` annotates it (a fresh one if none was named).
   const annotationItem: P<Annotation> = Parser.alt(
     Parser.seq(reifier, Parser.opt(Parser.preceded(tok('{|'), annotationBlock))).pipe(
-      Parser.map(([r, block]): Annotation => ({ reifier: r, block })),
+      Parser.map(([termPattern, block]): Annotation => ({ reifier: termPattern, block })),
     ),
     Parser.preceded(tok('{|'), Parser.seq(freshPatternBlankNode, annotationBlock)).pipe(
-      Parser.map(([r, block]): Annotation => ({ reifier: r, block: Option.some(block) })),
+      Parser.map(([blankNode, block]): Annotation => ({
+        reifier: blankNode,
+        block: Option.some(block),
+      })),
     ),
   );
 
@@ -860,9 +885,9 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
     Parser.preceded(
       Parser.seq(
         Parser.peek(Parser.alt(tok('~'), tok('{|'))),
-        hook((t) => {
+        hook((target) => {
           if (!ctx.verbs[ctx.verbs.length - 1]) {
-            fail('Reifiers and annotations require a simple predicate', offsetOf(t));
+            fail('Reifiers and annotations require a simple predicate', offsetOf(target));
           }
         }),
       ),
@@ -873,7 +898,7 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
 
   const objectList: P<ReadonlyArray<Obj>> = Parser.separated(
     Parser.seq(graphNode, annotation).pipe(
-      Parser.map(([n, a]): Obj => ({ node: n, annotation: a })),
+      Parser.map(([value, annotations]): Obj => ({ node: value, annotation: annotations })),
     ),
     tok(','),
     { min: 1 },
@@ -902,8 +927,8 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
 
   const withProperties = (subject: P<Node>): P<Triples> =>
     Parser.seq(subject, Parser.opt(Parser.preceded(startsVerb, propertyList))).pipe(
-      Parser.map(([s, pl]) =>
-        Option.isSome(pl) ? build(s.term, pl.value, [...s.triples]) : s.triples,
+      Parser.map(([state, pl]) =>
+        Option.isSome(pl) ? build(state.term, pl.value, [...state.triples]) : state.triples,
       ),
     );
 
@@ -917,14 +942,14 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
       withProperties(triplesNode),
     ),
     Parser.seq(
-      hook((t) => {
-        ctx.subjectStart = t;
+      hook((target) => {
+        ctx.subjectStart = target;
       }),
       varOrTerm(true),
       Parser.alt(
         Parser.preceded(startsVerb, propertyList),
-        hook((t): PropertyList =>
-          unexpectedAt(t, `a predicate after ${describe(ctx.subjectStart)}`),
+        hook((target): PropertyList =>
+          unexpectedAt(target, `a predicate after ${describe(ctx.subjectStart)}`),
         ),
       ),
     ).pipe(Parser.map(([, subject, pl]) => build(subject, pl))),
@@ -952,7 +977,11 @@ const triplesGrammar = (paths: boolean): TriplesGrammar => {
         eat('.'),
       ),
     ),
-  ).pipe(Parser.map((o) => (Option.isNone(o) ? [] : [...o.value[0], ...o.value[1].flat()])));
+  ).pipe(
+    Parser.map((option) =>
+      Option.isNone(option) ? [] : [...option.value[0], ...option.value[1].flat()],
+    ),
+  );
 
   return { triplesSameSubject, triplesBlock, triplesTemplate };
 };
@@ -967,20 +996,20 @@ const negated: P<Ast.Path> = Parser.alt(
   Parser.preceded(
     tok('('),
     Parser.terminated(Parser.opt(Parser.separated(negatedOne, tok('|'), { min: 1 })), expect(')')),
-  ).pipe(Parser.map((o) => Option.getOrElse(o, () => []))),
+  ).pipe(Parser.map((option) => Option.getOrElse(option, () => []))),
   negatedOne.pipe(Parser.map((one) => [one])),
 ).pipe(
   Parser.map((ones) =>
     Ast.negated(
-      ones.filter(([inv]) => !inv).map(([, i]) => i),
-      ones.filter(([inv]) => inv).map(([, i]) => i),
+      ones.filter(([inv]) => !inv).map(([, namedNode]) => namedNode),
+      ones.filter(([inv]) => inv).map(([, namedNode]) => namedNode),
     ),
   ),
 );
 
 const pathPrimary: P<Ast.Path> = Parser.alt(
   tok('a').pipe(Parser.as(Ast.link(rdfType))),
-  iri.pipe(Parser.map((i) => Ast.link(i))),
+  iri.pipe(Parser.map((namedNode) => Ast.link(namedNode))),
   Parser.preceded(tok('!'), negated),
   Parser.delimited(tok('('), path, expect(')')),
   unexpectedHere<Ast.Path>('a property path'),
@@ -1002,7 +1031,7 @@ const pathElt: P<Ast.Path> = Parser.seq(
 );
 
 const pathEltOrInverse: P<Ast.Path> = Parser.alt(
-  Parser.preceded(tok('^'), pathElt).pipe(Parser.map((p) => Ast.inverse(p))),
+  Parser.preceded(tok('^'), pathElt).pipe(Parser.map((part) => Ast.inverse(part))),
   pathElt,
 );
 
@@ -1032,15 +1061,15 @@ const AGGREGATES: ReadonlyArray<Ast.AggregateName> = [
 ];
 const AGGREGATE_KINDS = kindSet(AGGREGATES);
 
-const isBuiltInStart = (t: Tok): boolean =>
-  t.type === 'WORD' &&
-  (Ast.isBuiltInName(t.kind) ||
-    AGGREGATE_KINDS.has(t.kind) ||
-    t.kind === 'EXISTS' ||
-    t.kind === 'NOT');
+const isBuiltInStart = (target: Tok): boolean =>
+  target.type === 'WORD' &&
+  (Ast.isBuiltInName(target.kind) ||
+    AGGREGATE_KINDS.has(target.kind) ||
+    target.kind === 'EXISTS' ||
+    target.kind === 'NOT');
 
 const startsBuiltIn: P<unknown> = Parser.peek(
-  take('a function', (t) => (isBuiltInStart(t) ? taken : notTaken)),
+  take('a function', (target) => (isBuiltInStart(target) ? taken : notTaken)),
 );
 
 const brackettedExpression: P<Ast.Expression> = Parser.delimited(
@@ -1064,10 +1093,10 @@ const functionArgs: P<readonly [ReadonlyArray<Ast.Expression>, boolean]> = Parse
     expect('('),
     Parser.seq(
       Parser.opt(
-        take('DISTINCT', (t) => {
-          if (t.kind !== 'DISTINCT') return notTaken;
+        take('DISTINCT', (target) => {
+          if (target.kind !== 'DISTINCT') return notTaken;
           if (!ctx.aggregatesAllowed || ctx.inAggregate) {
-            fail('DISTINCT is only allowed in aggregate function calls', t.start);
+            fail('DISTINCT is only allowed in aggregate function calls', target.start);
           }
           return taken;
         }),
@@ -1087,9 +1116,9 @@ const groupGraphPatternInExpression: P<Ast.GroupPattern> = withFlags(
 /** An aggregate, from its name. */
 const aggregate = (name: Ast.AggregateName): P<Ast.Expression> =>
   Parser.preceded(
-    hook((t) => {
-      if (!ctx.aggregatesAllowed) fail(`Aggregate ${name} is not allowed here`, offsetOf(t));
-      if (ctx.inAggregate) fail('Aggregates cannot be nested', offsetOf(t));
+    hook((target) => {
+      if (!ctx.aggregatesAllowed) fail(`Aggregate ${name} is not allowed here`, offsetOf(target));
+      if (ctx.inAggregate) fail('Aggregates cannot be nested', offsetOf(target));
     }),
     Parser.seq(
       Parser.preceded(Parser.seq(anyToken, expect('(')), eat('DISTINCT')),
@@ -1122,49 +1151,49 @@ const aggregate = (name: Ast.AggregateName): P<Ast.Expression> =>
   ).pipe(
     Parser.map(([distinct, body]) => {
       if (body === '*') return Ast.aggregate('COUNT', '*', { distinct });
-      const [e, sep] = body;
+      const [entry, sep] = body;
       return Option.isSome(sep)
-        ? Ast.aggregate(name, e, { distinct, separator: sep.value.value })
-        : Ast.aggregate(name, e, { distinct });
+        ? Ast.aggregate(name, entry, { distinct, separator: sep.value.value })
+        : Ast.aggregate(name, entry, { distinct });
     }),
   );
 
 const BUILT_INS = Record.keys(Ast.builtInArity);
 
 /** The built-in a token names (`peekKind(BUILT_INS)` lets only those through). */
-const builtInName = (t: Tok): Ast.BuiltInName =>
-  Ast.isBuiltInName(t.kind) ? t.kind : unexpected(t, 'a function');
+const builtInName = (target: Tok): Ast.BuiltInName =>
+  Ast.isBuiltInName(target.kind) ? target.kind : unexpected(target, 'a function');
 
 const builtInCall: P<Ast.Expression> = Parser.alt(
   // Built-ins with arguments: the arity is checked against the name.
   Parser.preceded(
-    peekKind(BUILT_INS.filter((n) => n !== 'BOUND' && Ast.builtInArity[n][1] > 0)),
+    peekKind(BUILT_INS.filter((name) => name !== 'BOUND' && Ast.builtInArity[name][1] > 0)),
     Parser.seq(anyToken, expressionList),
   ).pipe(
-    Parser.map(([t, args]) => {
-      const name = builtInName(t);
+    Parser.map(([target, args]) => {
+      const name = builtInName(target);
       const [min, max] = Ast.builtInArity[name];
       return args.length < min || args.length > max
-        ? fail(`${name} expects ${min === max ? min : `${min} to ${max}`} arguments`, t.start)
+        ? fail(`${name} expects ${min === max ? min : `${min} to ${max}`} arguments`, target.start)
         : Ast.operation(name, ...args);
     }),
   ),
   Parser.preceded(
-    peekKind(BUILT_INS.filter((n) => Ast.builtInArity[n][1] === 0)),
+    peekKind(BUILT_INS.filter((name) => Ast.builtInArity[name][1] === 0)),
     Parser.seq(
       anyToken,
       Parser.alt(Parser.seq(nil, anyToken, anyToken), unexpectedHere<void>("'()'")),
     ),
-  ).pipe(Parser.map(([t]) => Ast.operation(builtInName(t)))),
+  ).pipe(Parser.map(([target]) => Ast.operation(builtInName(target)))),
   Parser.preceded(
     Parser.seq(tok('BOUND'), expect('(')),
     Parser.terminated(variableOrError, expect(')')),
-  ).pipe(Parser.map((v) => Ast.operation('BOUND', v))),
+  ).pipe(Parser.map((value) => Ast.operation('BOUND', value))),
   Parser.preceded(tok('EXISTS'), groupGraphPatternInExpression).pipe(
-    Parser.map((g) => Ast.exists(g, false)),
+    Parser.map((groupPattern) => Ast.exists(groupPattern, false)),
   ),
   Parser.preceded(Parser.seq(tok('NOT'), expect('EXISTS')), groupGraphPatternInExpression).pipe(
-    Parser.map((g) => Ast.exists(g, true)),
+    Parser.map((groupPattern) => Ast.exists(groupPattern, true)),
   ),
   ...AGGREGATES.map((name) => Parser.preceded(peekKind([name]), aggregate(name))),
 );
@@ -1181,13 +1210,13 @@ const exprTripleTerm: P<Ast.Expression> = Parser.preceded(
     ),
     expect(')>>'),
   ),
-).pipe(Parser.map(([s, p, o]) => Term.triple<any, any, any>(s, p, o)));
+).pipe(Parser.map(([state, part, options]) => Term.triple<any, any, any>(state, part, options)));
 
 const primary: P<Ast.Expression> = Parser.alt(
   variable,
   Parser.seq(iri, Parser.opt(Parser.preceded(Parser.peek(tok('(')), functionArgs))).pipe(
-    Parser.map(([i, args]): Ast.Expression =>
-      Option.isSome(args) ? Ast.functionCall(i, args.value[0], args.value[1]) : i,
+    Parser.map(([namedNode, args]): Ast.Expression =>
+      Option.isSome(args) ? Ast.functionCall(namedNode, args.value[0], args.value[1]) : namedNode,
     ),
   ),
   rdfLiteral,
@@ -1203,16 +1232,17 @@ const unary: P<Ast.Expression> = Parser.alt(
   Parser.preceded(
     tok('!'),
     Parser.suspend(() => unary),
-  ).pipe(Parser.map((e) => Ast.operation('!', e))),
+  ).pipe(Parser.map((entry) => Ast.operation('!', entry))),
   signedNumber,
   Parser.seq(Parser.alt(tok('+'), tok('-')), primary).pipe(
-    Parser.map(([op, e]) => Ast.operation(op.kind === '+' ? 'UPLUS' : 'UMINUS', e)),
+    Parser.map(([op, entry]) => Ast.operation(op.kind === '+' ? 'UPLUS' : 'UMINUS', entry)),
   ),
   primary,
 );
 
 /** Matches the token of an operator, typed as that operator. */
-const operator = <O extends Ast.Operator>(o: O): P<O> => tok(o).pipe(Parser.map(() => o));
+const operator = <O extends Ast.Operator>(value: O): P<O> =>
+  tok(value).pipe(Parser.map(() => value));
 
 const leftAssoc = (
   operand: P<Ast.Expression>,
@@ -1263,13 +1293,17 @@ const constraint: P<Ast.Expression> = Parser.alt(
       Parser.preceded(Parser.peek(tok('(')), functionArgs),
       unexpectedHere<readonly [ReadonlyArray<Ast.Expression>, boolean]>("'('"),
     ),
-  ).pipe(Parser.map(([i, [args, distinct]]) => Ast.functionCall(i, args, distinct))),
+  ).pipe(
+    Parser.map(([namedNode, [args, distinct]]) => Ast.functionCall(namedNode, args, distinct)),
+  ),
   unexpectedHere<Ast.Expression>('a constraint'),
 );
 
 /** Whether a constraint (`(`, a built-in, an IRI) starts here. */
 const startsConstraint: P<unknown> = Parser.peek(
-  take('a constraint', (t) => (t.kind === '(' || isBuiltInStart(t) || isIri(t) ? taken : notTaken)),
+  take('a constraint', (target) =>
+    target.kind === '(' || isBuiltInStart(target) || isIri(target) ? taken : notTaken,
+  ),
 );
 
 // -----------------------------------------------------------------------------
@@ -1291,41 +1325,51 @@ const graphPatternNotTriples: P<Ast.Pattern> = select<Ast.Pattern>([
       Parser.repeat(Parser.preceded(tok('UNION'), groupGraphPattern)),
     ).pipe(
       Parser.map(([first, rest]) =>
-        Arr.isReadonlyArrayEmpty(rest) ? first : Ast.union([first, ...rest]),
+        Array.isReadonlyArrayEmpty(rest) ? first : Ast.union([first, ...rest]),
       ),
     ),
   ],
   [
     ['OPTIONAL'],
-    Parser.preceded(anyToken, groupGraphPattern).pipe(Parser.map((g) => Ast.optional(g))),
+    Parser.preceded(anyToken, groupGraphPattern).pipe(
+      Parser.map((groupPattern) => Ast.optional(groupPattern)),
+    ),
   ],
-  [['MINUS'], Parser.preceded(anyToken, groupGraphPattern).pipe(Parser.map((g) => Ast.minus(g)))],
+  [
+    ['MINUS'],
+    Parser.preceded(anyToken, groupGraphPattern).pipe(
+      Parser.map((groupPattern) => Ast.minus(groupPattern)),
+    ),
+  ],
   [
     ['GRAPH'],
     Parser.preceded(anyToken, Parser.seq(varOrIri, groupGraphPattern)).pipe(
-      Parser.map(([name, g]) => Ast.graph(name, g)),
+      Parser.map(([name, groupPattern]) => Ast.graph(name, groupPattern)),
     ),
   ],
   [
     ['SERVICE'],
     Parser.preceded(anyToken, Parser.seq(eat('SILENT'), varOrIri, groupGraphPattern)).pipe(
-      Parser.map(([silent, name, g]) => Ast.service(name, g, silent)),
+      Parser.map(([silent, name, groupPattern]) => Ast.service(name, groupPattern, silent)),
     ),
   ],
-  [['FILTER'], Parser.preceded(anyToken, constraint).pipe(Parser.map((e) => Ast.filter(e)))],
+  [
+    ['FILTER'],
+    Parser.preceded(anyToken, constraint).pipe(Parser.map((entry) => Ast.filter(entry))),
+  ],
   [
     ['BIND'],
     Parser.preceded(
       Parser.seq(anyToken, expect('(')),
       Parser.seq(expression, Parser.preceded(expect('AS'), variableOrError), expect(')')),
-    ).pipe(Parser.map(([e, v]) => Ast.bind(e, v))),
+    ).pipe(Parser.map(([entry, value]) => Ast.bind(entry, value))),
   ],
   [['VALUES'], Parser.preceded(anyToken, dataBlock)],
 ]);
 
 const startsGPNT: P<unknown> = Parser.peek(
-  take('a graph pattern', (t) =>
-    t.kind === '{' || (t.type === 'WORD' && GPNT.has(t.kind)) ? taken : notTaken,
+  take('a graph pattern', (target) =>
+    target.kind === '{' || (target.type === 'WORD' && GPNT.has(target.kind)) ? taken : notTaken,
   ),
 );
 
@@ -1336,7 +1380,7 @@ type GroupItem =
 const gpntItem: P<GroupItem> = Parser.preceded(
   startsGPNT,
   Parser.seq(
-    hook((t) => offsetOf(t)),
+    hook((target) => offsetOf(target)),
     graphPatternNotTriples,
     eat('.'),
   ),
@@ -1350,19 +1394,20 @@ const gpntItem: P<GroupItem> = Parser.preceded(
   }),
 );
 
-const isGPNTStart = (t: Tok): boolean =>
-  t.type !== 'ERROR' && (t.kind === '{' || (t.type === 'WORD' && GPNT.has(t.kind)));
+const isGPNTStart = (target: Tok): boolean =>
+  target.type !== 'ERROR' &&
+  (target.kind === '{' || (target.type === 'WORD' && GPNT.has(target.kind)));
 
 /** A triples block; one not ended by `.` must be followed by a pattern or `}`. */
 const triplesItem: P<GroupItem> = Parser.preceded(
   startsTriples,
   Parser.seq(
     patternTriples.triplesBlock,
-    hook((t) => t),
+    hook((target) => target),
   ),
 ).pipe(
-  Parser.map(([[triples, dot], t]): GroupItem => {
-    if (!dot && t.kind !== '}' && !isGPNTStart(t)) unexpectedAt(t, "'.' or '}'");
+  Parser.map(([[triples, dot], target]): GroupItem => {
+    if (!dot && target.kind !== '}' && !isGPNTStart(target)) unexpectedAt(target, "'.' or '}'");
     return { _tag: 'Triples', triples };
   }),
 );
@@ -1387,14 +1432,14 @@ const addGroupItem = (patterns: Array<Ast.Pattern>, item: GroupItem): Option.Opt
     } else patterns.push(Ast.bgp(item.triples));
     return Option.none();
   }
-  const p = item.pattern;
-  if (Predicate.isTagged(p, 'Bind')) {
-    const name = p.variable.value;
-    if (patterns.some((q) => Ast.inScopeVariables(q).includes(name))) {
+  const pattern = item.pattern;
+  if (Predicate.isTagged(pattern, 'Bind')) {
+    const name = pattern.variable.value;
+    if (patterns.some((query) => Ast.inScopeVariables(query).includes(name))) {
       return Option.some(new Failure(`BIND variable ?${name} is already in scope`, item.at));
     }
   }
-  patterns.push(p);
+  patterns.push(pattern);
   return Option.none();
 };
 
@@ -1403,7 +1448,7 @@ const assembleGroup = (
 ): Result.Result<Ast.GroupPattern, Failure> => {
   const patterns: Array<Ast.Pattern> = [];
   return Option.match(
-    Arr.findFirst(items, (item) => addGroupItem(patterns, item)),
+    Array.findFirst(items, (item) => addGroupItem(patterns, item)),
     { onNone: () => Result.succeed(Ast.group(patterns)), onSome: Result.fail },
   );
 };
@@ -1440,7 +1485,7 @@ const prologueDecls: P<void> = Parser.asVoid(
         Parser.preceded(
           anyToken,
           Parser.alt(
-            take('an IRI', (t) => (t.type === 'IRI' ? Option.some(t) : notTaken)),
+            take('an IRI', (target) => (target.type === 'IRI' ? Option.some(target) : notTaken)),
             unexpectedHere('an IRI'),
           ),
         ),
@@ -1451,13 +1496,13 @@ const prologueDecls: P<void> = Parser.asVoid(
           anyToken,
           Parser.seq(
             Parser.alt(
-              take('a prefix name', (t) =>
-                t.type === 'PNAME' && t.value === '' ? Option.some(t) : notTaken,
+              take('a prefix name', (target) =>
+                target.type === 'PNAME' && target.value === '' ? Option.some(target) : notTaken,
               ),
               unexpectedHere('a prefix name'),
             ),
             Parser.alt(
-              take('an IRI', (t) => (t.type === 'IRI' ? Option.some(t) : notTaken)),
+              take('an IRI', (target) => (target.type === 'IRI' ? Option.some(target) : notTaken)),
               unexpectedHere('an IRI'),
             ),
           ),
@@ -1468,10 +1513,10 @@ const prologueDecls: P<void> = Parser.asVoid(
         Parser.preceded(
           anyToken,
           Parser.alt(
-            take('a version string', (t) => {
-              if (t.type !== 'STRING' || t.extra === 'long') return notTaken;
-              ctx.version = Option.some(t.value);
-              return Option.some(t);
+            take('a version string', (target) => {
+              if (target.type !== 'STRING' || target.extra === 'long') return notTaken;
+              ctx.version = Option.some(target.value);
+              return Option.some(target);
             }),
             unexpectedHere('a version string'),
           ),
@@ -1489,22 +1534,26 @@ const withDataset = <Q extends Ast.QueryBase>(
   dataset: Option.Option<Ast.DatasetClause>,
 ): Q => (Option.isNone(dataset) ? query : { ...query, dataset: dataset.value });
 
-const withAggregates = <A>(p: P<A>): P<A> => withFlags(true, Option.none(), p);
+const withAggregates = <A>(parser: P<A>): P<A> => withFlags(true, Option.none(), parser);
 
 const groupCondition: P<Ast.GroupCondition> = Parser.alt(
-  variable.pipe(Parser.map((v): Ast.GroupCondition => ({ expression: v }))),
+  variable.pipe(Parser.map((value): Ast.GroupCondition => ({ expression: value }))),
   Parser.preceded(
     tok('('),
     Parser.seq(expression, Parser.opt(Parser.preceded(tok('AS'), variableOrError)), expect(')')),
   ).pipe(
-    Parser.map(([e, v]): Ast.GroupCondition =>
-      Option.isSome(v) ? { expression: e, variable: v.value } : { expression: e },
+    Parser.map(([entry, value]): Ast.GroupCondition =>
+      Option.isSome(value) ? { expression: entry, variable: value.value } : { expression: entry },
     ),
   ),
   Parser.preceded(
-    Parser.peek(take('a constraint', (t) => (isBuiltInStart(t) || isIri(t) ? taken : notTaken))),
+    Parser.peek(
+      take('a constraint', (target) =>
+        isBuiltInStart(target) || isIri(target) ? taken : notTaken,
+      ),
+    ),
     constraint,
-  ).pipe(Parser.map((e): Ast.GroupCondition => ({ expression: e }))),
+  ).pipe(Parser.map((entry): Ast.GroupCondition => ({ expression: entry }))),
 );
 
 const orderCondition: P<Ast.OrderCondition> = Parser.alt(
@@ -1515,28 +1564,32 @@ const orderCondition: P<Ast.OrderCondition> = Parser.alt(
       unexpectedHere<Ast.Expression>("'('"),
     ),
   ).pipe(
-    Parser.map(([d, e]): Ast.OrderCondition => ({
-      expression: e,
-      descending: d.kind === 'DESC',
+    Parser.map(([data, entry]): Ast.OrderCondition => ({
+      expression: entry,
+      descending: data.kind === 'DESC',
     })),
   ),
-  variable.pipe(Parser.map((v): Ast.OrderCondition => ({ expression: v, descending: false }))),
+  variable.pipe(
+    Parser.map((value): Ast.OrderCondition => ({ expression: value, descending: false })),
+  ),
   Parser.preceded(startsConstraint, constraint).pipe(
-    Parser.map((e): Ast.OrderCondition => ({ expression: e, descending: false })),
+    Parser.map((entry): Ast.OrderCondition => ({ expression: entry, descending: false })),
   ),
 );
 
-const atLeastOne = <A>(p: P<A>, label: string): P<Array<A>> =>
+const atLeastOne = <A>(parser: P<A>, label: string): P<Array<A>> =>
   Parser.seq(
-    Parser.repeat(p),
-    hook((t) => t),
+    Parser.repeat(parser),
+    hook((target) => target),
   ).pipe(
-    Parser.tryMap(([items, t]) =>
-      Arr.isReadonlyArrayEmpty(items)
+    Parser.tryMap(([items, target]) =>
+      Array.isReadonlyArrayEmpty(items)
         ? Result.fail(
             new Failure(
-              t.type === 'ERROR' ? t.value : `Unexpected ${describe(t)}, expected ${label}`,
-              offsetOf(t),
+              target.type === 'ERROR'
+                ? target.value
+                : `Unexpected ${describe(target)}, expected ${label}`,
+              offsetOf(target),
             ),
           )
         : Result.succeed(items),
@@ -1545,7 +1598,9 @@ const atLeastOne = <A>(p: P<A>, label: string): P<Array<A>> =>
   );
 
 const integer: P<number> = Parser.alt(
-  take('an integer', (t) => (t.type === 'INTEGER' ? Option.some(Number(t.value)) : notTaken)),
+  take('an integer', (target) =>
+    target.type === 'INTEGER' ? Option.some(Number(target.value)) : notTaken,
+  ),
   unexpectedHere<number>('an integer'),
 );
 
@@ -1561,11 +1616,11 @@ const solutionModifiers: P<Modifiers> = Parser.seq(
       tok('HAVING'),
       Parser.seq(
         withAggregates(Parser.repeat(Parser.preceded(startsConstraint, constraint))),
-        hook((t) => t),
+        hook((target) => target),
       ),
     ).pipe(
-      Parser.map(([having, t]) =>
-        Arr.isReadonlyArrayNonEmpty(having) ? having : unexpectedAt(t, 'a HAVING condition'),
+      Parser.map(([having, target]) =>
+        Array.isReadonlyArrayNonEmpty(having) ? having : unexpectedAt(target, 'a HAVING condition'),
       ),
     ),
   ),
@@ -1574,11 +1629,13 @@ const solutionModifiers: P<Modifiers> = Parser.seq(
       Parser.seq(tok('ORDER'), expect('BY')),
       Parser.seq(
         withAggregates(Parser.repeat(orderCondition)),
-        hook((t) => t),
+        hook((target) => target),
       ),
     ).pipe(
-      Parser.map(([orderBy, t]) =>
-        Arr.isReadonlyArrayNonEmpty(orderBy) ? orderBy : unexpectedAt(t, 'an ORDER BY condition'),
+      Parser.map(([orderBy, target]) =>
+        Array.isReadonlyArrayNonEmpty(orderBy)
+          ? orderBy
+          : unexpectedAt(target, 'an ORDER BY condition'),
       ),
     ),
   ),
@@ -1609,11 +1666,11 @@ const datasetClauses: P<Option.Option<Ast.DatasetClause>> = Parser.repeat(
   Parser.preceded(tok('FROM'), Parser.seq(eat('NAMED'), iriOrError)),
 ).pipe(
   Parser.map((clauses) =>
-    Arr.isReadonlyArrayEmpty(clauses)
+    Array.isReadonlyArrayEmpty(clauses)
       ? Option.none()
       : Option.some({
-          default: clauses.filter(([named]) => !named).map(([, i]) => i),
-          named: clauses.filter(([named]) => named).map(([, i]) => i),
+          default: clauses.filter(([named]) => !named).map(([, namedNode]) => namedNode),
+          named: clauses.filter(([named]) => named).map(([, namedNode]) => namedNode),
         }),
   ),
 );
@@ -1632,10 +1689,10 @@ const projectionItem: P<Term.Variable | Ast.Projection> = Parser.alt(
       expect(')'),
     ),
   ).pipe(
-    Parser.map(([e, v]): Ast.Projection => ({
+    Parser.map(([entry, value]): Ast.Projection => ({
       _tag: 'Projection',
-      expression: e,
-      variable: v,
+      expression: entry,
+      variable: value,
     })),
   ),
 );
@@ -1689,7 +1746,7 @@ const constructTemplate: P<Array<Ast.TriplePattern>> = Parser.delimited(
     ),
   ),
   expect('}'),
-).pipe(Parser.map((t) => t.filter(isTriplePattern)));
+).pipe(Parser.map((triples) => triples.filter(isTriplePattern)));
 
 const constructQuery: P<Ast.ConstructQuery> = Parser.preceded(
   tok('CONSTRUCT'),
@@ -1725,7 +1782,7 @@ const constructQuery: P<Ast.ConstructQuery> = Parser.preceded(
             _tag: 'Construct',
             prologue: prologue.value(),
             template,
-            where: Ast.group(Arr.isReadonlyArrayNonEmpty(template) ? [Ast.bgp(template)] : []),
+            where: Ast.group(Array.isReadonlyArrayNonEmpty(template) ? [Ast.bgp(template)] : []),
             short: true,
             ...modifiers,
           },
@@ -1775,7 +1832,7 @@ const subSelectDef: P<Ast.GroupPattern> = Parser.seq(
   withFlags(false, Option.none(), Parser.seq(selectQuery(true), valuesClause)),
   Parser.preceded(
     expect('}'),
-    hook((t) => offsetOf(t)),
+    hook((target) => offsetOf(target)),
   ),
 ).pipe(
   Parser.map(([[query, values], at]) => {
@@ -1790,11 +1847,11 @@ const subSelectDef: P<Ast.GroupPattern> = Parser.seq(
 // -----------------------------------------------------------------------------
 
 /** The variable a `GROUP BY` condition binds: its `AS` variable, or the variable it is. */
-const groupKey = (g: Ast.GroupCondition): Option.Option<string> =>
-  g.variable !== undefined
-    ? Option.some(g.variable.value)
-    : Term.isVariable(g.expression)
-      ? Option.some(g.expression.value)
+const groupKey = (group: Ast.GroupCondition): Option.Option<string> =>
+  group.variable !== undefined
+    ? Option.some(group.variable.value)
+    : Term.isVariable(group.expression)
+      ? Option.some(group.expression.value)
       : Option.none();
 
 const validateSelect = (query: Ast.SelectQuery, offset: number): void => {
@@ -1802,14 +1859,16 @@ const validateSelect = (query: Ast.SelectQuery, offset: number): void => {
   const projection = query.projection;
   if (projection !== '*') {
     const grouped =
-      Arr.isReadonlyArrayNonEmpty(query.groupBy) ||
-      projection.some((p) => !Term.isVariable(p) && Ast.containsAggregate(p.expression));
+      Array.isReadonlyArrayNonEmpty(query.groupBy) ||
+      projection.some((part) => !Term.isVariable(part) && Ast.containsAggregate(part.expression));
     // With grouping only the group keys are in scope; otherwise the
     // pattern's variables are.
     const inScope = MutableHashSet.fromIterable(grouped ? [] : Ast.inScopeVariables(query.where));
-    Arr.forEach(Arr.getSomes(query.groupBy.map(groupKey)), (v) => MutableHashSet.add(inScope, v));
+    Array.forEach(Array.getSomes(query.groupBy.map(groupKey)), (some) =>
+      MutableHashSet.add(inScope, some),
+    );
     // Variables of a trailing VALUES clause are joined before projection.
-    (query.values?.variables ?? []).forEach((v) => MutableHashSet.add(inScope, v.value));
+    (query.values?.variables ?? []).forEach((value) => MutableHashSet.add(inScope, value.value));
     const seen = MutableHashSet.empty<string>();
     projection.forEach((item) => {
       if (Term.isVariable(item)) {
@@ -1829,15 +1888,16 @@ const validateSelect = (query: Ast.SelectQuery, offset: number): void => {
 const validateGrouping = (query: Ast.Query, offset: number): void => {
   const projectionExprs =
     Predicate.isTagged(query, 'Select') && query.projection !== '*'
-      ? query.projection.flatMap((p) => (Term.isVariable(p) ? [] : [p.expression]))
+      ? query.projection.flatMap((part) => (Term.isVariable(part) ? [] : [part.expression]))
       : [];
   const grouped =
-    Arr.isReadonlyArrayNonEmpty(query.groupBy) ||
+    Array.isReadonlyArrayNonEmpty(query.groupBy) ||
     projectionExprs.some(Ast.containsAggregate) ||
     query.having.some(Ast.containsAggregate) ||
-    query.orderBy.some((o) => Ast.containsAggregate(o.expression));
-  query.groupBy.forEach((g) => {
-    if (Ast.containsAggregate(g.expression)) fail('Aggregates are not allowed in GROUP BY', offset);
+    query.orderBy.some((options) => Ast.containsAggregate(options.expression));
+  query.groupBy.forEach((group) => {
+    if (Ast.containsAggregate(group.expression))
+      fail('Aggregates are not allowed in GROUP BY', offset);
   });
   if (!grouped || !Predicate.isTagged(query, 'Select')) return;
   const projection = query.projection;
@@ -1845,16 +1905,20 @@ const validateGrouping = (query: Ast.Query, offset: number): void => {
     fail('SELECT * is not allowed with GROUP BY or aggregates', offset);
     return;
   }
-  const allowed = MutableHashSet.fromIterable(query.values?.variables.map((v) => v.value) ?? []);
-  Arr.forEach(Arr.getSomes(query.groupBy.map(groupKey)), (v) => MutableHashSet.add(allowed, v));
-  const checkVariable = (v: string): void => {
-    if (!MutableHashSet.has(allowed, v)) fail(`Variable ?${v} is not grouped`, offset);
+  const allowed = MutableHashSet.fromIterable(
+    query.values?.variables.map((value) => value.value) ?? [],
+  );
+  Array.forEach(Array.getSomes(query.groupBy.map(groupKey)), (some) =>
+    MutableHashSet.add(allowed, some),
+  );
+  const checkVariable = (value: string): void => {
+    if (!MutableHashSet.has(allowed, value)) fail(`Variable ?${value} is not grouped`, offset);
   };
-  const checkExpr = (e: Ast.Expression): void => {
-    Match.value(e).pipe(
-      Match.tag('Variable', (v) => checkVariable(v.value)),
+  const checkExpr = (entry: Ast.Expression): void => {
+    Match.value(entry).pipe(
+      Match.tag('Variable', (value) => checkVariable(value.value)),
       Match.tag('Operation', 'FunctionCall', (call) => call.args.forEach(checkExpr)),
-      Match.tag('Triple', (x) => Ast.expressionVariables(x).forEach(checkVariable)),
+      Match.tag('Triple', (triple) => Ast.expressionVariables(triple).forEach(checkVariable)),
       Match.orElse(() => undefined),
     );
   };
@@ -1868,11 +1932,11 @@ const validateGrouping = (query: Ast.Query, offset: number): void => {
 };
 
 const checked =
-  <A>(f: (a: A) => void) =>
-  (a: A): Result.Result<A, Failure> =>
+  <A>(transform: (a: A) => void) =>
+  (value: A): Result.Result<A, Failure> =>
     catchFailure(() => {
-      f(a);
-      return a;
+      transform(value);
+      return value;
     });
 
 const queryUnit = Compiler.jit(
@@ -1919,9 +1983,9 @@ const quadPattern: P<Array<Ast.QuadPattern>> = Parser.delimited(
           tok('GRAPH'),
           Parser.seq(
             Parser.preceded(
-              hook((t) => {
-                if (t.type === 'VAR' && !ctx.tc.variables)
-                  fail('Variables are not allowed here', t.start);
+              hook((target) => {
+                if (target.type === 'VAR' && !ctx.tc.variables)
+                  fail('Variables are not allowed here', target.start);
               }),
               varOrIri,
             ),
@@ -1931,10 +1995,10 @@ const quadPattern: P<Array<Ast.QuadPattern>> = Parser.delimited(
         ).pipe(
           // `templateTriples` parses no property paths, so every quad-data item is a triple
           // pattern.
-          Parser.map(([g, triples]) =>
+          Parser.map(([group, triples]) =>
             triples
               .filter(isTriplePattern)
-              .map((tp) => Ast.quadPattern(tp.subject, tp.predicate, tp.object, g)),
+              .map((tp) => Ast.quadPattern(tp.subject, tp.predicate, tp.object, group)),
           ),
         ),
         Parser.terminated(
@@ -1973,7 +2037,8 @@ const quadData = (blankNodes: boolean): P<Array<Term.Quad>> =>
   ).pipe(
     Parser.map((quads) =>
       quads.map(
-        (q) => new Term.Quad<any, any, any, any>(q.subject, q.predicate, q.object, q.graph),
+        (quad) =>
+          new Term.Quad<any, any, any, any>(quad.subject, quad.predicate, quad.object, quad.graph),
       ),
     ),
   );
@@ -1995,13 +2060,13 @@ const modify = (deleteFirst: boolean): P<Ast.ModifyOperation> =>
   ).pipe(
     Parser.map(([[del, ins], using, where]): Ast.ModifyOperation => {
       const op: Ast.ModifyOperation = { _tag: 'Modify', delete: del, insert: ins, where };
-      return Arr.isReadonlyArrayEmpty(using)
+      return Array.isReadonlyArrayEmpty(using)
         ? op
         : {
             ...op,
             using: {
-              default: using.filter(([named]) => !named).map(([, i]) => i),
-              named: using.filter(([named]) => named).map(([, i]) => i),
+              default: using.filter(([named]) => !named).map(([, namedNode]) => namedNode),
+              named: using.filter(([named]) => named).map(([, namedNode]) => namedNode),
             },
           };
     }),
@@ -2041,8 +2106,8 @@ const update1: P<Ast.UpdateOperation> = select<Ast.UpdateOperation>(
     [
       ['CLEAR', 'DROP'],
       Parser.seq(anyToken, eat('SILENT'), graphRefAll).pipe(
-        Parser.map(([t, silent, target]): Ast.UpdateOperation => ({
-          _tag: t.kind === 'CLEAR' ? 'Clear' : 'Drop',
+        Parser.map(([value, silent, target]): Ast.UpdateOperation => ({
+          _tag: value.kind === 'CLEAR' ? 'Clear' : 'Drop',
           silent,
           target,
         })),
@@ -2065,8 +2130,8 @@ const update1: P<Ast.UpdateOperation> = select<Ast.UpdateOperation>(
         graphOrDefault,
         Parser.preceded(expect('TO'), graphOrDefault),
       ).pipe(
-        Parser.map(([t, silent, source, destination]): Ast.UpdateOperation => ({
-          _tag: t.kind === 'ADD' ? 'Add' : t.kind === 'MOVE' ? 'Move' : 'Copy',
+        Parser.map(([target, silent, source, destination]): Ast.UpdateOperation => ({
+          _tag: target.kind === 'ADD' ? 'Add' : target.kind === 'MOVE' ? 'Move' : 'Copy',
           silent,
           source,
           destination,
@@ -2120,7 +2185,11 @@ const update1: P<Ast.UpdateOperation> = select<Ast.UpdateOperation>(
           Parser.preceded(expect('INSERT'), modify(false)),
         ),
       ).pipe(
-        Parser.map(([i, { _tag, ...rest }]): Ast.UpdateOperation => ({ _tag, with: i, ...rest })),
+        Parser.map(([namedNode, { _tag, ...rest }]): Ast.UpdateOperation => ({
+          _tag,
+          with: namedNode,
+          ...rest,
+        })),
       ),
     ],
   ],
@@ -2193,9 +2262,10 @@ const run = <A>(
   if (Result.isSuccess(result)) return Result.succeed(result.success);
   const error: ParseError.ParseError<Failure> = result.failure;
   if (error.cause !== undefined) return Result.fail(error.cause);
-  const t = tokenAt(tokens, error.offset);
-  if (t.type === 'ERROR') return Result.fail(new Failure(t.value, t.start));
-  return Result.fail(new Failure(`Unexpected ${describe(t)}`, offsetOf(t)));
+  const tokenAtResult = tokenAt(tokens, error.offset);
+  if (tokenAtResult.type === 'ERROR')
+    return Result.fail(new Failure(tokenAtResult.value, tokenAtResult.start));
+  return Result.fail(new Failure(`Unexpected ${describe(tokenAtResult)}`, offsetOf(tokenAtResult)));
 };
 
 /** Parses a query against a base IRI (if any) and initial prefixes. */

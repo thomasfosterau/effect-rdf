@@ -16,6 +16,7 @@ const traced = <A, E>(self: Effect.Effect<A, E>) =>
       },
     });
     const value = yield* Effect.withTracer(self, tracer);
+
     return { value, spans };
   });
 
@@ -27,7 +28,9 @@ describe('spans', () => {
     Effect.gen(function* () {
       const input = '<http://a/s> <http://a/p> "o" .\n';
       const { spans } = yield* traced(
-        Effect.flatMap(NTriples.parse(input), (r) => NTriples.serialize(r.dataset)),
+        Effect.flatMap(NTriples.parse(input), (parseResult) =>
+          NTriples.serialize(parseResult.dataset),
+        ),
       );
       const parse = named(spans, 'NTriples.parse');
       expect(parse?.attributes.get('rdf.format')).toBe('N-Triples');

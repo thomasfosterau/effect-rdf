@@ -3,26 +3,28 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
-import * as Str from 'effect/String';
+import * as String from 'effect/String';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 
 /** Whether an `Accept-Encoding` header admits gzip (RFC 9110 §12.5.3). */
 export const acceptsGzip = (header?: string): boolean => {
   if (header === undefined) return false;
-  const weights = Arr.map(header.split(','), (part) => {
-    const [coding = '', ...params] = part.split(';').map(Str.trim);
-    const q = Arr.findFirst(params, (p) => /^q=/i.test(p)).pipe(
-      Option.map((p) => Number(p.slice(2))),
+  const weights = Array.map(header.split(','), (part) => {
+    const [coding = '', ...params] = part.split(';').map(String.trim);
+    const quotient = Array.findFirst(params, (param) => /^q=/i.test(param)).pipe(
+      Option.map((path) => Number(path.slice(2))),
       Option.getOrElse(() => 1),
     );
-    return [coding.toLowerCase(), q] as const;
+    return [coding.toLowerCase(), quotient] as const;
   });
   const weight = (coding: string) =>
-    Arr.findFirst(weights, ([c]) => c === coding).pipe(Option.map(([, q]) => q));
+    Array.findFirst(weights, ([character]) => character === coding).pipe(
+      Option.map(([, quotient]) => quotient),
+    );
   const gzip = Option.orElse(weight('gzip'), () => weight('x-gzip'));
   return Option.getOrElse(gzip, () => Option.getOrElse(weight('*'), () => 0)) > 0;
 };

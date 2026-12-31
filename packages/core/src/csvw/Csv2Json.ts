@@ -7,7 +7,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
@@ -47,8 +47,8 @@ const jsonOf = (value: Datatype.Value): Schema.Json => {
   const base = Datatype.canonicalName(value.base);
   if (base === 'boolean') return value.lexical === 'true';
   if (Datatype.isNumeric(base)) {
-    const n = Number(value.lexical);
-    return Number.isFinite(n) ? n : value.lexical;
+    const count = Number(value.lexical);
+    return Number.isFinite(count) ? count : value.lexical;
   }
   return value.lexical;
 };
@@ -58,20 +58,22 @@ const jsonOf = (value: Datatype.Value): Schema.Json => {
 // -----------------------------------------------------------------------------
 
 const commonToJson = (value: Schema.Json): Schema.Json => {
-  if (Json.isArray(value)) return Arr.map(value, commonToJson);
+  if (Json.isArray(value)) return Array.map(value, commonToJson);
   if (!Json.isObject(value)) return value;
   if (Json.has(value, '@value')) return value['@value'] ?? null;
   const keys = Json.keys(value);
   const id = value['@id'];
-  if (Arr.length(keys) === 1 && Predicate.isString(id)) return id;
-  return Json.mapValues(value, (v, k) =>
-    k === '@type'
-      ? Json.isArray(v)
-        ? Arr.map(v, (t) => (Predicate.isString(t) ? Vocab.compact(Vocab.expand(t)) : t))
-        : Predicate.isString(v)
-          ? Vocab.compact(Vocab.expand(v))
-          : v
-      : commonToJson(v),
+  if (Array.length(keys) === 1 && Predicate.isString(id)) return id;
+  return Json.mapValues(value, (innerValue, key) =>
+    key === '@type'
+      ? Json.isArray(innerValue)
+        ? Array.map(innerValue, (target) =>
+            Predicate.isString(target) ? Vocab.compact(Vocab.expand(target)) : target,
+          )
+        : Predicate.isString(innerValue)
+          ? Vocab.compact(Vocab.expand(innerValue))
+          : innerValue
+      : commonToJson(innerValue),
   );
 };
 
@@ -82,8 +84,8 @@ const annotations = (
   ...Record.map(common, commonToJson),
   ...optional(
     'notes',
-    Option.map(Option.liftPredicate(notes, Arr.isReadonlyArrayNonEmpty), (ns) =>
-      Arr.map(ns, commonToJson),
+    Option.map(Option.liftPredicate(notes, Array.isReadonlyArrayNonEmpty), (ns) =>
+      Array.map(ns, commonToJson),
     ),
   ),
 });
@@ -109,7 +111,8 @@ const isUrl = Entry.$is('Url');
 /** The subject a cell describes: its about URL, or `''` for the row's default subject. */
 const subjectKey = (cell: Table.Cell): string => Option.getOrElse(cell.aboutUrl, () => '');
 
-const flat = (v: Schema.Json): ReadonlyArray<Schema.Json> => (Json.isArray(v) ? v : [v]);
+const flat = (value: Schema.Json): ReadonlyArray<Schema.Json> =>
+  Json.isArray(value) ? value : [value];
 
 const entryOf = (table: Table.Table, cell: Table.Cell): Option.Option<readonly [string, Entry]> => {
   const column = table.columns[cell.column];
@@ -126,19 +129,19 @@ const entryOf = (table: Table.Table, cell: Table.Cell): Option.Option<readonly [
         Null: () => Option.none(),
         Single: ({ value }) => Option.some([name, Entry.Value({ value: jsonOf(value) })] as const),
         List: ({ values }) =>
-          Arr.isReadonlyArrayNonEmpty(values)
-            ? Option.some([name, Entry.Value({ value: Arr.map(values, jsonOf) })] as const)
+          Array.isReadonlyArrayNonEmpty(values)
+            ? Option.some([name, Entry.Value({ value: Array.map(values, jsonOf) })] as const)
             : Option.none(),
       }),
   });
 };
 
 const subjectsOf = (table: Table.Table, row: Table.Row): ReadonlyArray<Subject> => {
-  const order = Arr.dedupe(Arr.map(row.cells, subjectKey));
-  return Arr.flatMap(order, (key) => {
-    const cells = Arr.filter(row.cells, (c) => subjectKey(c) === key);
-    const entries = Arr.getSomes(Arr.map(cells, (c) => entryOf(table, c)));
-    if (!Arr.isReadonlyArrayNonEmpty(entries)) return [];
+  const order = Array.dedupe(Array.map(row.cells, subjectKey));
+  return Array.flatMap(order, (key) => {
+    const cells = Array.filter(row.cells, (cell) => subjectKey(cell) === key);
+    const entries = Array.getSomes(Array.map(cells, (cell) => entryOf(table, cell)));
+    if (!Array.isReadonlyArrayNonEmpty(entries)) return [];
     return [{ id: key === '' ? Option.none() : Option.some(key), entries }];
   });
 };
@@ -152,67 +155,82 @@ interface Forest {
 
 /** The nesting algorithm (§Generating Nested Objects). */
 const nest = (subjects: ReadonlyArray<Subject>): ReadonlyArray<Schema.Json> => {
-  const urls = Arr.flatMap(subjects, (s) =>
-    Arr.flatMap(s.entries, ([, e]) => (isUrl(e) ? [e.url] : [])),
+  const urls = Array.flatMap(subjects, (subject) =>
+    Array.flatMap(subject.entries, ([, entry]) => (isUrl(entry) ? [entry.url] : [])),
   );
-  const counts = Arr.reduce(urls, HashMap.empty<string, number>(), (m, u) =>
-    HashMap.set(m, u, Option.getOrElse(HashMap.get(m, u), () => 0) + 1),
+  const counts = Array.reduce(urls, HashMap.empty<string, number>(), (accumulated, url) =>
+    HashMap.set(accumulated, url, Option.getOrElse(HashMap.get(accumulated, url), () => 0) + 1),
   );
-  const unique = (u: string) => Option.getOrElse(HashMap.get(counts, u), () => 0) === 1;
+  const unique = (url: string) => Option.getOrElse(HashMap.get(counts, url), () => 0) === 1;
   const indexOfId = (id: string, except: number): Option.Option<number> =>
-    Arr.findFirstIndex(subjects, (s, j) => j !== except && Option.exists(s.id, (x) => x === id));
-  const rootOf = (forest: Forest, i: number): number =>
-    Option.match(Option.flatten(HashMap.get(forest.parent, i)), {
-      onNone: () => i,
-      onSome: (p) => rootOf(forest, p),
+    Array.findFirstIndex(
+      subjects,
+      (subject, index) => index !== except && Option.exists(subject.id, (text) => text === id),
+    );
+  const rootOf = (forest: Forest, index: number): number =>
+    Option.match(Option.flatten(HashMap.get(forest.parent, index)), {
+      onNone: () => index,
+      onSome: (position) => rootOf(forest, position),
     });
   const empty: Forest = { parent: HashMap.empty(), roots: [] };
-  const forest = Arr.reduce(subjects, empty, (acc, subject, i) => {
-    const placed: Forest = HashMap.has(acc.parent, i)
+  const forest = Array.reduce(subjects, empty, (acc, subject, index) => {
+    const placed: Forest = HashMap.has(acc.parent, index)
       ? acc
-      : { parent: HashMap.set(acc.parent, i, Option.none()), roots: Arr.append(acc.roots, i) };
-    return Arr.reduce(subject.entries, placed, (f, [, e]) => {
-      if (!isUrl(e) || !unique(e.url)) return f;
-      return Option.match(indexOfId(e.url, i), {
-        onNone: () => f,
-        onSome: (j) => {
-          if (rootOf(f, i) === j) return f;
-          if (Arr.contains(f.roots, j))
+      : {
+          parent: HashMap.set(acc.parent, index, Option.none()),
+          roots: Array.append(acc.roots, index),
+        };
+    return Array.reduce(subject.entries, placed, (accumulated, [, entry]) => {
+      if (!isUrl(entry) || !unique(entry.url)) return accumulated;
+      return Option.match(indexOfId(entry.url, index), {
+        onNone: () => accumulated,
+        onSome: (innerIndex) => {
+          if (rootOf(accumulated, index) === innerIndex) return accumulated;
+          if (Array.contains(accumulated.roots, innerIndex))
             return {
-              parent: HashMap.set(f.parent, j, Option.some(i)),
-              roots: Arr.filter(f.roots, (r) => r !== j),
+              parent: HashMap.set(accumulated.parent, innerIndex, Option.some(index)),
+              roots: Array.filter(accumulated.roots, (root) => root !== innerIndex),
             };
-          if (HashMap.has(f.parent, j)) return f;
-          return { parent: HashMap.set(f.parent, j, Option.some(i)), roots: f.roots };
+          if (HashMap.has(accumulated.parent, innerIndex)) return accumulated;
+          return {
+            parent: HashMap.set(accumulated.parent, innerIndex, Option.some(index)),
+            roots: accumulated.roots,
+          };
         },
       });
     });
   });
-  const isChildOf = (j: number, i: number): boolean =>
-    Option.exists(Option.flatten(HashMap.get(forest.parent, j)), (p) => p === i);
-  const render = (i: number): Schema.Json => {
-    const s = subjects[i];
-    if (s === undefined) return null;
-    const pairs = Arr.map(s.entries, ([name, e]): readonly [string, Schema.Json] => {
-      if (!isUrl(e)) return [name, e.value];
+  const isChildOf = (innerIndex: number, index: number): boolean =>
+    Option.exists(
+      Option.flatten(HashMap.get(forest.parent, innerIndex)),
+      (position) => position === index,
+    );
+  const render = (index: number): Schema.Json => {
+    const subject = subjects[index];
+    if (subject === undefined) return null;
+    const pairs = Array.map(subject.entries, ([name, entry]): readonly [string, Schema.Json] => {
+      if (!isUrl(entry)) return [name, entry.value];
       return Option.match(
-        Option.filter(indexOfId(e.url, i), (j) => unique(e.url) && isChildOf(j, i)),
-        { onNone: () => [name, e.url], onSome: (j) => [name, render(j)] },
+        Option.filter(
+          indexOfId(entry.url, index),
+          (innerIndex) => unique(entry.url) && isChildOf(innerIndex, index),
+        ),
+        { onNone: () => [name, entry.url], onSome: (innerIndex) => [name, render(innerIndex)] },
       );
     });
     const none: Record<string, Schema.Json> = {};
-    const merged = Arr.reduce(pairs, none, (acc, [name, value]) =>
+    const merged = Array.reduce(pairs, none, (acc, [name, value]) =>
       Option.match(Record.get(acc, name), {
         onNone: () => ({ ...acc, [name]: value }),
         onSome: (existing) => ({ ...acc, [name]: [...flat(existing), ...flat(value)] }),
       }),
     );
-    return Option.match(s.id, {
+    return Option.match(subject.id, {
       onNone: () => merged,
       onSome: (id) => ({ '@id': id, ...merged }),
     });
   };
-  return Arr.map(forest.roots, render);
+  return Array.map(forest.roots, render);
 };
 
 /**
@@ -222,28 +240,28 @@ const nest = (subjects: ReadonlyArray<Subject>): ReadonlyArray<Schema.Json> => {
  * @category converting
  */
 export const toJson = (group: Table.TableGroup, options: Options = {}): Schema.Json => {
-  const tables = Arr.filter(group.tables, (t) => !t.isSuppressed);
+  const tables = Array.filter(group.tables, (table) => !table.isSuppressed);
   if ((options.mode ?? 'standard') === 'minimal')
-    return Arr.flatMap(tables, (table) =>
-      Arr.flatMap(table.rows, (row) => nest(subjectsOf(table, row))),
+    return Array.flatMap(tables, (table) =>
+      Array.flatMap(table.rows, (row) => nest(subjectsOf(table, row))),
     );
   return {
     ...Option.match(group.id, { onNone: () => ({}), onSome: (id) => ({ '@id': id }) }),
     ...annotations(group.notes, group.common),
-    tables: Arr.map(tables, (table) => ({
+    tables: Array.map(tables, (table) => ({
       ...Option.match(table.id, { onNone: () => ({}), onSome: (id) => ({ '@id': id }) }),
       url: table.url,
       ...annotations(table.notes, table.common),
-      row: Arr.map(table.rows, (row) => ({
+      row: Array.map(table.rows, (row) => ({
         url: `${Url.withoutFragment(table.url)}#row=${row.sourceNumber}`,
         rownum: row.number,
-        ...Arr.match(row.titles, {
+        ...Array.match(row.titles, {
           onEmpty: () => ({}),
           onNonEmpty: (titles) => ({
             titles:
-              Arr.length(titles) === 1
-                ? Arr.headNonEmpty(titles).lexical
-                : Arr.map(titles, (t) => t.lexical),
+              Array.length(titles) === 1
+                ? Array.headNonEmpty(titles).lexical
+                : Array.map(titles, (title) => title.lexical),
           }),
         }),
         describes: nest(subjectsOf(table, row)),

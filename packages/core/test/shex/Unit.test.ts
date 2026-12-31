@@ -24,22 +24,26 @@ import {
 // annotations each carries.
 const issueList = (issue: SchemaIssue.Issue): ReadonlyArray<SchemaIssue.Issue> =>
   Match.value(issue).pipe(
-    Match.tag('Encoding', (e) => issueList(e.issue)),
-    Match.tag('Composite', (c) => c.issues),
-    Match.orElse((i) => [i]),
+    Match.tag('Encoding', (encoding) => issueList(encoding.issue)),
+    Match.tag('Composite', (composite) => composite.issues),
+    Match.orElse((item) => [item]),
   );
 const messageOf = (issue: SchemaIssue.Issue): Option.Option<string> =>
   Match.value(issue).pipe(
-    Match.tag('InvalidValue', (i) => Option.fromUndefinedOr(i.annotations?.message)),
+    Match.tag('InvalidValue', (invalidValue) =>
+      Option.fromUndefinedOr(invalidValue.annotations?.message),
+    ),
     Match.orElse(() => Option.none()),
   );
 const resultHas = (issue: SchemaIssue.Issue, key: string): boolean =>
   Match.value(issue).pipe(
-    Match.tag('InvalidValue', (i) => Predicate.hasProperty(i.annotations?.['result'], key)),
+    Match.tag('InvalidValue', (invalidValue) =>
+      Predicate.hasProperty(invalidValue.annotations?.['result'], key),
+    ),
     Match.orElse(() => false),
   );
 
-const ex = (l: string) => Term.namedNode(`http://ex.example/${l}`);
+const ex = (line: string) => Term.namedNode(`http://ex.example/${line}`);
 
 const schemaText = `
 PREFIX ex: <http://ex.example/>
@@ -65,17 +69,17 @@ const data = Dataset.make(
 describe('ShExC', () => {
   it.effect('parses and reports prefixes', () =>
     Effect.gen(function* () {
-      const r = yield* ShExC.parseWithMetadata(schemaText);
-      expect(r.schema.shapes?.[0]?.id).toBe('http://ex.example/Person');
-      expect(PrefixMap.get(r.prefixes, 'ex')).toEqual(Option.some('http://ex.example/'));
+      const parseResult = yield* ShExC.parseWithMetadata(schemaText);
+      expect(parseResult.schema.shapes?.[0]?.id).toBe('http://ex.example/Person');
+      expect(PrefixMap.get(parseResult.prefixes, 'ex')).toEqual(Option.some('http://ex.example/'));
     }),
   );
 
   it.effect('reports syntax errors with positions', () =>
     Effect.gen(function* () {
-      const e = yield* Effect.flip(ShExC.parse('<http://a/S> {\n  <http://a/p> \n}'));
-      expect(e._tag).toBe('RdfParseError');
-      expect(e.line).toBe(3);
+      const error = yield* Effect.flip(ShExC.parse('<http://a/S> {\n  <http://a/p> \n}'));
+      expect(error._tag).toBe('RdfParseError');
+      expect(error.line).toBe(3);
     }),
   );
 
@@ -122,8 +126,8 @@ describe('Structure', () => {
         '<http://a/S> NOT { <http://a/p> @<http://a/S> } <http://a/T> @<http://a/U>',
       );
       const problems = Structure.problems(schema);
-      expect(problems.some((p) => p.includes('negation'))).toBe(true);
-      expect(problems.some((p) => p.includes('undeclared'))).toBe(true);
+      expect(problems.some((problem) => problem.includes('negation'))).toBe(true);
+      expect(problems.some((problem) => problem.includes('undeclared'))).toBe(true);
     }),
   );
 });
@@ -138,7 +142,9 @@ describe('ShapeMap', () => {
       expect(map).toHaveLength(3);
       expect(map[1]?.shape).toEqual(ShapeMap.start);
       const fixed = ShapeMap.resolve(map, data);
-      expect(fixed.map((a) => a.node.key)).toContain('<http://ex.example/dave>');
+      expect(fixed.map((association) => association.node.key)).toContain(
+        '<http://ex.example/dave>',
+      );
     }),
   );
 
@@ -154,7 +160,7 @@ describe('ShapeMap', () => {
           shapePrefixes: { ex: 'http://shapes.example/' },
         },
       );
-      expect(map.map((a) => a.node)).toEqual([
+      expect(map.map((queryAssociation) => queryAssociation.node)).toEqual([
         {
           _tag: 'TriplePattern',
           subject: Term.blankNode('b'),
@@ -166,7 +172,7 @@ describe('ShapeMap', () => {
         Term.literal('A', Term.namedNode('http://dt')),
         ex('a.b'),
       ]);
-      expect(map.map((a) => a.shape)).toEqual([
+      expect(map.map((queryAssociation) => queryAssociation.shape)).toEqual([
         '_:S',
         'http://base.example/S',
         'http://base.example/T',
@@ -206,9 +212,9 @@ describe('Validator', () => {
       const report = yield* Validator.validate(
         data,
         schema,
-        ['alice', 'bob', 'carol', 'dave'].map((n) => ({ node: ex(n), shape: person })),
+        ['alice', 'bob', 'carol', 'dave'].map((name) => ({ node: ex(name), shape: person })),
       );
-      expect(report.results.map((r) => r.status)).toEqual([
+      expect(report.results.map((result) => result.status)).toEqual([
         'conformant',
         'conformant',
         'nonconformant',
@@ -225,7 +231,7 @@ describe('Validator', () => {
       const person = 'http://ex.example/Person';
       const people = Validator.schema(
         validator,
-        ['alice', 'bob', 'carol', 'dave'].map((n) => ({ node: ex(n), shape: person })),
+        ['alice', 'bob', 'carol', 'dave'].map((name) => ({ node: ex(name), shape: person })),
       );
       const error = yield* Effect.flip(Schema.decodeEffect(people)(data));
       const issues = issueList(error.issue);
@@ -275,7 +281,7 @@ describe('Validator', () => {
       const main = yield* ShExC.parse(
         'IMPORT <http://a/lib> <http://a/S> { <http://a/p> @<http://a/T> }',
       );
-      const d = Dataset.make(
+      const dataset = Dataset.make(
         Term.quad(
           Term.namedNode('http://a/s'),
           Term.namedNode('http://a/p'),
@@ -283,8 +289,8 @@ describe('Validator', () => {
         ),
         Term.quad(Term.namedNode('http://a/o'), Term.namedNode('http://a/q'), Term.literal('v')),
       );
-      const r = yield* Validator.validateNode(
-        d,
+      const shapeResult = yield* Validator.validateNode(
+        dataset,
         main,
         Term.namedNode('http://a/s'),
         'http://a/S',
@@ -294,9 +300,9 @@ describe('Validator', () => {
           Validator.loaderFromRecord({ 'http://a/lib': imported }),
         ),
       );
-      expect(r.status).toBe('conformant');
+      expect(shapeResult.status).toBe('conformant');
       const missing = yield* Effect.flip(
-        Validator.validateNode(d, main, Term.namedNode('http://a/s'), 'http://a/S'),
+        Validator.validateNode(dataset, main, Term.namedNode('http://a/s'), 'http://a/S'),
       );
       expect(missing._tag).toBe('ShExImportError');
     }),
@@ -307,11 +313,11 @@ describe('Validator', () => {
       const schema = yield* ShExC.parse(
         '<http://a/S> { <http://a/p> . %<http://a/check>{ ok %} %<http://a/unknown>{ ignored %} }',
       );
-      const d = Dataset.make(
+      const dataset = Dataset.make(
         Term.quad(Term.namedNode('http://a/s'), Term.namedNode('http://a/p'), Term.literal('v')),
       );
       const run = (verdict: boolean) =>
-        Validator.validateNode(d, schema, Term.namedNode('http://a/s'), 'http://a/S').pipe(
+        Validator.validateNode(dataset, schema, Term.namedNode('http://a/s'), 'http://a/S').pipe(
           Effect.provideService(
             SemAct.SemActHandler,
             SemAct.make({

@@ -11,14 +11,14 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Match from 'effect/Match';
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
-import * as R from 'effect/Record';
+import * as Record from 'effect/Record';
 import * as Redacted from 'effect/Redacted';
 import type * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
@@ -64,7 +64,7 @@ export type Method = 'auto' | 'get' | 'post';
 export type HeaderValues = Readonly<Record<string, string | Redacted.Redacted>>;
 
 const reveal = (headers: HeaderValues = {}): Readonly<Record<string, string>> =>
-  R.map(headers, (value) => (Redacted.isRedacted(value) ? Redacted.value(value) : value));
+  Record.map(headers, (value) => (Redacted.isRedacted(value) ? Redacted.value(value) : value));
 
 /**
  * Client configuration.
@@ -358,10 +358,13 @@ const sparqlText = (
   input: QueryInput | UpdateInput,
 ): Effect.Effect<string, Generator.GenerateError> =>
   Effect.sync(() => toSparql(input)).pipe(
-    Effect.catchDefect((d) => (Generator.isGenerateError(d) ? Effect.fail(d) : Effect.die(d))),
+    Effect.catchDefect((data) =>
+      Generator.isGenerateError(data) ? Effect.fail(data) : Effect.die(data),
+    ),
   );
 
-const iriOf = (g: GraphIri): string => (Predicate.isString(g) ? g : g.value);
+const iriOf = (graphIri: GraphIri): string =>
+  Predicate.isString(graphIri) ? graphIri : graphIri.value;
 
 /** The media type of a `Content-Type` value: what precedes its parameters. */
 const essence = (contentType: string): string => (contentType.split(';', 1)[0] ?? '').trim();
@@ -375,12 +378,15 @@ type EventOf<K extends ResultsStream.ResultEvent['_tag']> = Extract<
   ResultsStream.ResultEvent,
   { readonly _tag: K }
 >;
-const isVariablesEvent = (e: ResultsStream.ResultEvent): e is EventOf<'Variables'> =>
-  Predicate.isTagged(e, 'Variables');
-const isSolutionEvent = (e: ResultsStream.ResultEvent): e is EventOf<'Solution'> =>
-  Predicate.isTagged(e, 'Solution');
-const isBooleanEvent = (e: ResultsStream.ResultEvent): e is EventOf<'Boolean'> =>
-  Predicate.isTagged(e, 'Boolean');
+const isVariablesEvent = (
+  resultEvent: ResultsStream.ResultEvent,
+): resultEvent is EventOf<'Variables'> => Predicate.isTagged(resultEvent, 'Variables');
+const isSolutionEvent = (
+  resultEvent: ResultsStream.ResultEvent,
+): resultEvent is EventOf<'Solution'> => Predicate.isTagged(resultEvent, 'Solution');
+const isBooleanEvent = (
+  resultEvent: ResultsStream.ResultEvent,
+): resultEvent is EventOf<'Boolean'> => Predicate.isTagged(resultEvent, 'Boolean');
 
 const MAX_ERROR_BODY = 64 * 1024;
 
@@ -392,14 +398,14 @@ interface SelectAccumulator {
 }
 
 const fromHttpClientError = (
-  e: HttpClientError.HttpClientError,
+  error: HttpClientError.HttpClientError,
 ): ClientErrors.SparqlClientError => {
-  return Match.value(e.reason._tag).pipe(
+  return Match.value(error.reason._tag).pipe(
     Match.when(
       Match.is('DecodeError', 'EmptyBodyError'),
-      () => new ClientErrors.MalformedResponseError({ message: e.message, cause: e }),
+      () => new ClientErrors.MalformedResponseError({ message: error.message, cause: error }),
     ),
-    Match.orElse(() => new ClientErrors.TransportError({ message: e.message, cause: e })),
+    Match.orElse(() => new ClientErrors.TransportError({ message: error.message, cause: error })),
   );
 };
 
@@ -436,7 +442,7 @@ export const make = (
     const resultsAccept = config.resultsAccept ?? DEFAULT_RESULTS_ACCEPT;
     const anyAccept = `${resultsAccept}, ${graphAccept
       .split(', ')
-      .map((t) => (t.includes(';q=') ? t : `${t};q=0.9`))
+      .map((part) => (part.includes(';q=') ? part : `${part};q=0.9`))
       .join(', ')}`;
     const maxGetLength = config.maxGetLength ?? 2048;
     const retryWhile = config.retryWhile ?? ClientErrors.isTransient;
@@ -509,18 +515,24 @@ export const make = (
       options?: QueryOptions,
     ): HttpClientRequest.HttpClientRequest => {
       const params: Array<[string, string]> = [
-        ...(options?.defaultGraphs ?? []).map((g): [string, string] => [
+        ...(options?.defaultGraphs ?? []).map((graphIri): [string, string] => [
           'default-graph-uri',
-          iriOf(g),
+          iriOf(graphIri),
         ]),
-        ...(options?.namedGraphs ?? []).map((g): [string, string] => ['named-graph-uri', iriOf(g)]),
+        ...(options?.namedGraphs ?? []).map((graphIri): [string, string] => [
+          'named-graph-uri',
+          iriOf(graphIri),
+        ]),
       ];
       const method = options?.method ?? config.method ?? 'auto';
       const getUrlLength =
         config.endpoint.length +
         7 +
         encodeURIComponent(text).length +
-        params.reduce((n, [k, v]) => n + k.length + encodeURIComponent(v).length + 2, 0);
+        params.reduce(
+          (total, [key, value]) => total + key.length + encodeURIComponent(value).length + 2,
+          0,
+        );
       const useGet = method === 'get' || (method === 'auto' && getUrlLength <= maxGetLength);
       const base = useGet
         ? HttpClientRequest.get(config.endpoint).pipe(
@@ -550,13 +562,13 @@ export const make = (
         );
       }
       return Effect.succeed(
-        Stream.mapError(parsed.value, (e) =>
-          isResultsParseError(e)
+        Stream.mapError(parsed.value, (error) =>
+          isResultsParseError(error)
             ? new ClientErrors.MalformedResponseError({
-                message: `Invalid ${e.format} results: ${e.message}`,
+                message: `Invalid ${error.format} results: ${error.message}`,
                 contentType: mediaType,
               })
-            : e,
+            : error,
         ),
       );
     };
@@ -574,24 +586,24 @@ export const make = (
         return Effect.fail(
           new ClientErrors.UnsupportedMediaTypeError({
             contentType: mediaType,
-            expected: formats.parsers.map((p) => p.format.mediaType),
+            expected: formats.parsers.map((part) => part.format.mediaType),
           }),
         );
       }
       return Effect.succeed(
         parser.value.parseStream(bodyText(response), { baseIri }).pipe(
-          Stream.mapError((e) =>
-            isRdfParseError(e)
+          Stream.mapError((error) =>
+            isRdfParseError(error)
               ? new ClientErrors.MalformedResponseError({
-                  message: Serialization.formatError(e),
+                  message: Serialization.formatError(error),
                   contentType: mediaType,
                 })
-              : e,
+              : error,
           ),
-          Stream.map((q) =>
-            Term.isDefaultGraph(q.graph)
-              ? q
-              : new Term.Quad(q.subject, q.predicate, q.object, Term.defaultGraph),
+          Stream.map((quad) =>
+            Term.isDefaultGraph(quad.graph)
+              ? quad
+              : new Term.Quad(quad.subject, quad.predicate, quad.object, Term.defaultGraph),
           ),
         ),
       );
@@ -683,40 +695,44 @@ export const make = (
       Effect.map(Stream.runCollect(construct(query, options)), Dataset.fromIterable);
 
     const query: SparqlClientShape['query'] = Effect.fn('SparqlClient.query')(
-      function* (q, options) {
-        const response = yield* send(yield* queryRequest(q, anyAccept, options), options);
+      function* (queryInput, options) {
+        const response = yield* send(yield* queryRequest(queryInput, anyAccept, options), options);
         const mediaType = mediaTypeOf(response);
         if (Option.isSome(ResultsStream.parserFor(mediaType))) {
           const events = yield* Stream.runCollect(yield* resultEvents(response));
-          const boolean = Arr.findFirst(events, isBooleanEvent);
+          const boolean = Array.findFirst(events, isBooleanEvent);
           if (Option.isSome(boolean)) {
             return { _tag: 'Boolean', value: boolean.value.value } as const;
           }
           return {
             _tag: 'ResultSet',
-            variables: Option.match(Arr.findFirst(events, isVariablesEvent), {
+            variables: Option.match(Array.findFirst(events, isVariablesEvent), {
               onNone: () => [],
-              onSome: (e) => e.variables,
+              onSome: (variables) => variables.variables,
             }),
-            bindings: Arr.filterMap(events, (e) =>
-              isSolutionEvent(e) ? Result.succeed(e.bindings) : Result.failVoid,
+            bindings: Array.filterMap(events, (event) =>
+              isSolutionEvent(event) ? Result.succeed(event.bindings) : Result.failVoid,
             ),
           } as const;
         }
         const quads = yield* Stream.runCollect(yield* graphQuads(response, config.endpoint));
+
         return { _tag: 'Graph', dataset: Dataset.fromIterable(quads) } as const;
       },
     );
 
-    const update: SparqlClientShape['update'] = (u, options) => {
+    const update: SparqlClientShape['update'] = (updateInput, options) => {
       const params: Array<[string, string]> = [
-        ...(options?.usingGraphs ?? []).map((g): [string, string] => ['using-graph-uri', iriOf(g)]),
-        ...(options?.usingNamedGraphs ?? []).map((g): [string, string] => [
+        ...(options?.usingGraphs ?? []).map((graphIri): [string, string] => [
+          'using-graph-uri',
+          iriOf(graphIri),
+        ]),
+        ...(options?.usingNamedGraphs ?? []).map((graphIri): [string, string] => [
           'using-named-graph-uri',
-          iriOf(g),
+          iriOf(graphIri),
         ]),
       ];
-      return sparqlText(u).pipe(
+      return sparqlText(updateInput).pipe(
         Effect.map((text) =>
           HttpClientRequest.post(config.updateEndpoint ?? config.endpoint).pipe(
             HttpClientRequest.appendUrlParams(params),
@@ -777,6 +793,7 @@ export const make = (
           graphAccept,
         );
         const response = yield* send(request, options, [404]);
+
         return response.status !== 404;
       },
     );
@@ -789,19 +806,19 @@ export const make = (
             message: `No serializer for ${mediaType}`,
           });
         }
-        const quads = Array.from(triples, (q) =>
-          q.graph._tag === 'DefaultGraph'
-            ? q
-            : new Term.Quad(q.subject, q.predicate, q.object, Term.defaultGraph),
+        const quads = globalThis.Array.from(triples, (quad) =>
+          quad.graph._tag === 'DefaultGraph'
+            ? quad
+            : new Term.Quad(quad.subject, quad.predicate, quad.object, Term.defaultGraph),
         );
-        return yield* serializer.value
-          .serialize(quads)
-          .pipe(
-            Effect.mapError(
-              (e) =>
-                new ClientErrors.ConfigurationError({ message: `Cannot serialise: ${e.message}` }),
-            ),
-          );
+        return yield* serializer.value.serialize(quads).pipe(
+          Effect.mapError(
+            (error) =>
+              new ClientErrors.ConfigurationError({
+                message: `Cannot serialise: ${error.message}`,
+              }),
+          ),
+        );
       });
 
     const upload = (
@@ -846,6 +863,7 @@ export const make = (
             message: 'The graph store did not return a Location header',
           });
         }
+
         return Term.namedNode(new URL(location, endpoint).href);
       },
     );
@@ -923,10 +941,10 @@ export const select: SelectAccessor = (
   options?: QueryOptions,
 ) =>
   Stream.unwrap(
-    Effect.map(Effect.service(SparqlClient), (c) =>
+    Effect.map(Effect.service(SparqlClient), (sparqlClientShape) =>
       !(query instanceof QueryBuilder.Builder)
-        ? c.select(query, options)
-        : c.select(query, options),
+        ? sparqlClientShape.select(query, options)
+        : sparqlClientShape.select(query, options),
     ),
   );
 
@@ -944,9 +962,11 @@ export const decode = <A, RD>(
 ): Stream.Stream<A, ClientErrors.SparqlClientError | Schema.SchemaError, SparqlClient | RD> =>
   Stream.mapEffect(
     Stream.unwrap(
-      Effect.map(Effect.service(SparqlClient), (c) => c.selectBindings(query, options)),
+      Effect.map(Effect.service(SparqlClient), (sparqlClientShape) =>
+        sparqlClientShape.selectBindings(query, options),
+      ),
     ),
-    (b) => Schema.decodeEffect(schema)(B.toRecord(b)),
+    (bindings) => Schema.decodeEffect(schema)(B.toRecord(bindings)),
   );
 
 /**
@@ -959,7 +979,9 @@ export const ask = (
   query: QueryInput,
   options?: QueryOptions,
 ): Effect.Effect<boolean, ClientErrors.SparqlClientError, SparqlClient> =>
-  Effect.flatMap(Effect.service(SparqlClient), (c) => c.ask(query, options));
+  Effect.flatMap(Effect.service(SparqlClient), (sparqlClientShape) =>
+    sparqlClientShape.ask(query, options),
+  );
 
 /**
  * Streams the triples of a `CONSTRUCT` / `DESCRIBE` query with the
@@ -972,7 +994,11 @@ export const construct = (
   query: QueryInput,
   options?: QueryOptions,
 ): Stream.Stream<Term.Quad, ClientErrors.SparqlClientError, SparqlClient> =>
-  Stream.unwrap(Effect.map(Effect.service(SparqlClient), (c) => c.construct(query, options)));
+  Stream.unwrap(
+    Effect.map(Effect.service(SparqlClient), (sparqlClientShape) =>
+      sparqlClientShape.construct(query, options),
+    ),
+  );
 
 /**
  * Executes an update with the `SparqlClient` from the context.
@@ -984,4 +1010,6 @@ export const update = (
   input: UpdateInput,
   options?: UpdateOptions,
 ): Effect.Effect<void, ClientErrors.SparqlClientError, SparqlClient> =>
-  Effect.flatMap(Effect.service(SparqlClient), (c) => c.update(input, options));
+  Effect.flatMap(Effect.service(SparqlClient), (sparqlClientShape) =>
+    sparqlClientShape.update(input, options),
+  );

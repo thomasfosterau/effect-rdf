@@ -73,13 +73,13 @@ const internalOptions = (
 
 const toError =
   (input: string) =>
-  (e: Internal.Failure): SparqlParseError => {
-    const { line, column } = position(input, e.offset);
+  (failure: Internal.Failure): SparqlParseError => {
+    const { line, column } = position(input, failure.offset);
     return new SparqlParseError({
-      message: `${e.message} (line ${line}, column ${column})`,
+      message: `${failure.message} (line ${line}, column ${column})`,
       line,
       column,
-      offset: e.offset,
+      offset: failure.offset,
     });
   };
 
@@ -143,12 +143,16 @@ export const parse = (
   options?: ParseOptions,
 ): Effect.Effect<Ast.Query | Ast.Update, SparqlParseError> =>
   Effect.suspend((): Effect.Effect<Ast.Query | Ast.Update, SparqlParseError> => {
-    const q = parseQueryResult(input, options);
-    if (Result.isSuccess(q)) return Effect.succeed(q.success);
-    const u = parseUpdateResult(input, options);
-    if (Result.isSuccess(u)) return Effect.succeed(u.success);
+    const queryResult = parseQueryResult(input, options);
+    if (Result.isSuccess(queryResult)) return Effect.succeed(queryResult.success);
+    const updateResult = parseUpdateResult(input, options);
+    if (Result.isSuccess(updateResult)) return Effect.succeed(updateResult.success);
     // Report the error of the parse that got further.
-    return Effect.fail(q.failure.offset >= u.failure.offset ? q.failure : u.failure);
+    return Effect.fail(
+      queryResult.failure.offset >= updateResult.failure.offset
+        ? queryResult.failure
+        : updateResult.failure,
+    );
   });
 
 /**
@@ -158,9 +162,9 @@ export const parse = (
  * @category parsing
  */
 export const parseQueryUnsafe = (input: string, options?: ParseOptions): Ast.Query => {
-  const r = parseQueryResult(input, options);
-  if (Result.isFailure(r)) throw r.failure;
-  return r.success;
+  const queryResult = parseQueryResult(input, options);
+  if (Result.isFailure(queryResult)) throw queryResult.failure;
+  return queryResult.success;
 };
 
 /**
@@ -170,7 +174,7 @@ export const parseQueryUnsafe = (input: string, options?: ParseOptions): Ast.Que
  * @category parsing
  */
 export const parseUpdateUnsafe = (input: string, options?: ParseOptions): Ast.Update => {
-  const r = parseUpdateResult(input, options);
-  if (Result.isFailure(r)) throw r.failure;
-  return r.success;
+  const updateResult = parseUpdateResult(input, options);
+  if (Result.isFailure(updateResult)) throw updateResult.failure;
+  return updateResult.success;
 };

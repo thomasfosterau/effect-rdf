@@ -27,18 +27,19 @@ export interface Decoder {
 
 const isUtf8 = (charset: string): boolean => /^utf-?8$/i.test(charset.trim());
 
-/** The byte at `i` from the end of `bytes` (1 is the last), if there is one. */
-const fromEnd = (bytes: Uint8Array, i: number): Option.Option<number> =>
-  Option.fromUndefinedOr(bytes[bytes.length - i]);
+/** The byte at `index` from the end of `bytes` (1 is the last), if there is one. */
+const fromEnd = (bytes: Uint8Array, index: number): Option.Option<number> =>
+  Option.fromUndefinedOr(bytes[bytes.length - index]);
 
-const isContinuation = (b: Option.Option<number>): boolean =>
-  Option.exists(b, (byte) => byte >= 0x80 && byte < 0xc0);
+const isContinuation = (option: Option.Option<number>): boolean =>
+  Option.exists(option, (byte) => byte >= 0x80 && byte < 0xc0);
 
 // The length of the sequence a lead byte starts (1 for anything that is not a multi-byte lead).
 const sequenceLength = (lead: Option.Option<number>): number =>
   Option.match(lead, {
     onNone: () => 1,
-    onSome: (l) => (l < 0xc2 ? 1 : l < 0xe0 ? 2 : l < 0xf0 ? 3 : l < 0xf5 ? 4 : 1),
+    onSome: (length) =>
+      length < 0xc2 ? 1 : length < 0xe0 ? 2 : length < 0xf0 ? 3 : length < 0xf5 ? 4 : 1,
   });
 
 /**
@@ -93,11 +94,11 @@ class Position {
   }
 }
 
-const concat = (a: Uint8Array, b: Uint8Array): Uint8Array => {
-  if (a.byteLength === 0) return b;
-  const out = new Uint8Array(a.byteLength + b.byteLength);
-  out.set(a);
-  out.set(b, a.byteLength);
+const concat = (left: Uint8Array, right: Uint8Array): Uint8Array => {
+  if (left.byteLength === 0) return right;
+  const out = new Uint8Array(left.byteLength + right.byteLength);
+  out.set(left);
+  out.set(right, left.byteLength);
   return out;
 };
 

@@ -31,12 +31,14 @@ describe('Scaffold', () => {
       'Person',
     ]);
     expect(Library.Book.ancestors).toEqual(['Book', 'Work']);
-    expect(Library.ontology.relationships(Library.Book).map((r) => [r.name, r.range.name])).toEqual(
-      [
-        ['creator', 'Agent'],
-        ['publisher', 'Agent'],
-      ],
-    );
+    expect(
+      Library.ontology
+        .relationships(Library.Book)
+        .map((relationship) => [relationship.name, relationship.range.name]),
+    ).toEqual([
+      ['creator', 'Agent'],
+      ['publisher', 'Agent'],
+    ]);
     expect(Library.Person.correspondences).toEqual([
       { strength: 'equivalent', iri: lib('Person') },
       { strength: 'narrower', iri: 'https://schema.org/Thing' },

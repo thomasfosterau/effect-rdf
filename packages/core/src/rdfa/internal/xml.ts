@@ -43,12 +43,12 @@ export const fromXml = (document: Xml.XmlDocument): Converted => {
       namespace: Option.contains(element.name.namespace, XHTML) ? 'html' : 'svg',
       name: element.name.local,
       attributes: element.attributes.map(
-        (a) =>
+        (attribute) =>
           new Html.HtmlAttribute({
-            name: a.name.local,
-            value: a.value,
-            namespace: attributeNamespace(a.name),
-            prefix: a.name.prefix,
+            name: attribute.name.local,
+            value: attribute.value,
+            namespace: attributeNamespace(attribute.name),
+            prefix: attribute.name.prefix,
           }),
       ),
       children,

@@ -22,7 +22,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import { pipeArguments, type Pipeable } from 'effect/Pipeable';
@@ -79,21 +79,23 @@ export type PatternInput =
   | ReadonlyArray<PatternInput>;
 
 const isJsValue = (
-  u: ExpressionInput | Alias<string, boolean> | Ast.OrderCondition,
-): u is JsValue =>
-  Predicate.isString(u) ||
-  Predicate.isNumber(u) ||
-  Predicate.isBigInt(u) ||
-  Predicate.isBoolean(u) ||
-  Predicate.isDate(u);
+  input: ExpressionInput | Alias<string, boolean> | Ast.OrderCondition,
+): input is JsValue =>
+  Predicate.isString(input) ||
+  Predicate.isNumber(input) ||
+  Predicate.isBigInt(input) ||
+  Predicate.isBoolean(input) ||
+  Predicate.isDate(input);
 
-const isTerm = <T extends Term.Term>(u: T | JsValue): u is T => Term.isTerm(u);
+const isTerm = <T extends Term.Term>(input: T | JsValue): input is T => Term.isTerm(input);
 
-const isAlias = (u: ExpressionInput | Alias<string, boolean>): u is Alias<string, boolean> =>
-  !isJsValue(u) && Predicate.isTagged(u, 'Alias');
+const isAlias = (
+  input: ExpressionInput | Alias<string, boolean>,
+): input is Alias<string, boolean> => !isJsValue(input) && Predicate.isTagged(input, 'Alias');
 
-const isOrderCondition = (u: ExpressionInput | Ast.OrderCondition): u is Ast.OrderCondition =>
-  !isJsValue(u) && 'descending' in u;
+const isOrderCondition = (
+  input: ExpressionInput | Ast.OrderCondition,
+): input is Ast.OrderCondition => !isJsValue(input) && 'descending' in input;
 
 /**
  * Converts a JS value to a literal (terms and expressions are returned
@@ -130,16 +132,20 @@ export interface Variables {
   readonly [name: string]: Term.Variable;
 }
 
-/**
- * A proxy creating variables by property access: `v.name` is `?name`.
- *
- * @since 0.1.0
- * @category variables
- */
-export const v: Variables = new Proxy<Variables>(
+const variables: Variables = new Proxy<Variables>(
   {},
   { get: (_, name) => (Predicate.isString(name) ? Term.variable(name) : undefined) },
 );
+
+export {
+  /**
+   * A proxy creating variables by property access: `v.name` is `?name`.
+   *
+   * @since 0.1.0
+   * @category variables
+   */
+  variables as v,
+};
 
 /**
  * Creates several variables at once, typed by name:
@@ -152,7 +158,7 @@ export const vars = <const N extends ReadonlyArray<string>>(
   ...names: N
 ): { readonly [K in N[number]]: Term.Variable<K> } =>
   // SAFETY: one entry per name in `names`, each the variable of that name.
-  Record.fromEntries(names.map((n) => [n, Term.variable(n)])) as {
+  Record.fromEntries(names.map((name) => [name, Term.variable(name)])) as {
     readonly [K in N[number]]: Term.Variable<K>;
   };
 
@@ -281,30 +287,31 @@ export const triple = (
  */
 export const path = {
   link: (iri: Term.NamedNode): Ast.Path => Ast.link(iri),
-  inverse: (p: Ast.Path | Term.NamedNode): Ast.Path => Ast.inverse(toPath(p)),
+  inverse: (part: Ast.Path | Term.NamedNode): Ast.Path => Ast.inverse(toPath(part)),
   sequence: (...ps: ReadonlyArray<Ast.Path | Term.NamedNode>): Ast.Path =>
     Ast.sequence(...ps.map(toPath)),
   alternative: (...ps: ReadonlyArray<Ast.Path | Term.NamedNode>): Ast.Path =>
     Ast.alternative(...ps.map(toPath)),
-  zeroOrMore: (p: Ast.Path | Term.NamedNode): Ast.Path => Ast.zeroOrMore(toPath(p)),
-  oneOrMore: (p: Ast.Path | Term.NamedNode): Ast.Path => Ast.oneOrMore(toPath(p)),
-  zeroOrOne: (p: Ast.Path | Term.NamedNode): Ast.Path => Ast.zeroOrOne(toPath(p)),
+  zeroOrMore: (part: Ast.Path | Term.NamedNode): Ast.Path => Ast.zeroOrMore(toPath(part)),
+  oneOrMore: (part: Ast.Path | Term.NamedNode): Ast.Path => Ast.oneOrMore(toPath(part)),
+  zeroOrOne: (part: Ast.Path | Term.NamedNode): Ast.Path => Ast.zeroOrOne(toPath(part)),
   negated: (
     iris: ReadonlyArray<Term.NamedNode>,
     inverse: ReadonlyArray<Term.NamedNode> = [],
   ): Ast.Path => Ast.negated(iris, inverse),
 } as const;
 
-const toPath = (p: Ast.Path | Term.NamedNode): Ast.Path => (Ast.isPath(p) ? p : Ast.link(p));
+const toPath = (part: Ast.Path | Term.NamedNode): Ast.Path =>
+  Ast.isPath(part) ? part : Ast.link(part);
 
 /** Whether a pattern input is the list form (`Array.isArray` cannot narrow a `ReadonlyArray`). */
 const isPatternList = (input: PatternInput): input is ReadonlyArray<PatternInput> =>
-  Array.isArray(input);
+  globalThis.Array.isArray(input);
 
 const isTriplePattern = (
-  p: Ast.TriplePattern | Ast.PathPattern | Ast.Pattern,
-): p is Ast.TriplePattern | Ast.PathPattern =>
-  Predicate.isTagged(p, 'TriplePattern') || Predicate.isTagged(p, 'PathPattern');
+  pattern: Ast.TriplePattern | Ast.PathPattern | Ast.Pattern,
+): pattern is Ast.TriplePattern | Ast.PathPattern =>
+  Predicate.isTagged(pattern, 'TriplePattern') || Predicate.isTagged(pattern, 'PathPattern');
 
 const flatten = (inputs: ReadonlyArray<PatternInput>): Array<Ast.Pattern> => {
   const out: Array<Ast.Pattern> = [];
@@ -358,7 +365,7 @@ export const minus = (...patterns: ReadonlyArray<PatternInput>): Ast.MinusPatter
  * @category patterns
  */
 export const union = (...alternatives: ReadonlyArray<PatternInput>): Ast.UnionPattern =>
-  Ast.union(alternatives.map((a) => group(a)));
+  Ast.union(alternatives.map((alternative) => group(alternative)));
 
 /**
  * `GRAPH name { … }`
@@ -399,13 +406,13 @@ export const bind = (expression: ExpressionInput, name: string | Term.Variable):
 export const values = (
   rows: ReadonlyArray<Readonly<Partial<Record<string, Term.GroundTerm | JsValue>>>>,
 ): Ast.ValuesPattern => {
-  const names = Arr.dedupe(rows.flatMap((r) => Record.keys(r)));
+  const names = Array.dedupe(rows.flatMap((row) => Record.keys(row)));
   return Ast.values(
-    names.map((n) => Term.variable(n)),
-    rows.map((r) =>
-      names.map((n) => {
-        const x = r[n];
-        return x === undefined ? undefined : isTerm(x) ? x : Xsd.fromJs(x);
+    names.map((name) => Term.variable(name)),
+    rows.map((row) =>
+      names.map((name) => {
+        const item = row[name];
+        return item === undefined ? undefined : isTerm(item) ? item : Xsd.fromJs(item);
       }),
     ),
   );
@@ -422,13 +429,13 @@ const op =
 
 const binary =
   (operator: Ast.Operator) =>
-  (a: ExpressionInput, b: ExpressionInput): Ast.Expression =>
-    Ast.operation(operator, toExpression(a), toExpression(b));
+  (left: ExpressionInput, right: ExpressionInput): Ast.Expression =>
+    Ast.operation(operator, toExpression(left), toExpression(right));
 
 const unary =
   (operator: Ast.Operator) =>
-  (a: ExpressionInput): Ast.Expression =>
-    Ast.operation(operator, toExpression(a));
+  (expressionInput: ExpressionInput): Ast.Expression =>
+    Ast.operation(operator, toExpression(expressionInput));
 
 /** @since 0.1.0 @category expressions */
 export const eq = binary('=');
@@ -462,7 +469,9 @@ export const not = unary('!');
  * @category expressions
  */
 export const and = (...args: ReadonlyArray<ExpressionInput>): Ast.Expression =>
-  args.map(toExpression).reduce((a, b) => Ast.operation('&&', a, b));
+  args
+    .map(toExpression)
+    .reduce((accumulated, expression) => Ast.operation('&&', accumulated, expression));
 
 /**
  * Logical disjunction of any number of conditions.
@@ -471,7 +480,9 @@ export const and = (...args: ReadonlyArray<ExpressionInput>): Ast.Expression =>
  * @category expressions
  */
 export const or = (...args: ReadonlyArray<ExpressionInput>): Ast.Expression =>
-  args.map(toExpression).reduce((a, b) => Ast.operation('||', a, b));
+  args
+    .map(toExpression)
+    .reduce((accumulated, expression) => Ast.operation('||', accumulated, expression));
 
 /**
  * `expr IN (…)`
@@ -731,10 +742,10 @@ export class Builder<
     return this.with({
       groupBy: [
         ...this.query.groupBy,
-        ...conditions.map((c): Ast.GroupCondition =>
-          isAlias(c)
-            ? { expression: c.expression, variable: Term.variable(c.name) }
-            : { expression: toExpression(c) },
+        ...conditions.map((condition): Ast.GroupCondition =>
+          isAlias(condition)
+            ? { expression: condition.expression, variable: Term.variable(condition.name) }
+            : { expression: toExpression(condition) },
         ),
       ],
     });
@@ -750,7 +761,9 @@ export class Builder<
     return this.with({
       orderBy: [
         ...this.query.orderBy,
-        ...conditions.map((c) => (isOrderCondition(c) ? c : asc(c))),
+        ...conditions.map((condition) =>
+          isOrderCondition(condition) ? condition : asc(condition),
+        ),
       ],
     });
   }
@@ -777,14 +790,18 @@ export class Builder<
 
   /** Adds `FROM` graphs. */
   from(...graphs: ReadonlyArray<Term.NamedNode>): Builder<K, R, O> {
-    const d = this.query.dataset ?? { default: [], named: [] };
-    return this.with({ dataset: { default: [...d.default, ...graphs], named: d.named } });
+    const dataset = this.query.dataset ?? { default: [], named: [] };
+    return this.with({
+      dataset: { default: [...dataset.default, ...graphs], named: dataset.named },
+    });
   }
 
   /** Adds `FROM NAMED` graphs. */
   fromNamed(...graphs: ReadonlyArray<Term.NamedNode>): Builder<K, R, O> {
-    const d = this.query.dataset ?? { default: [], named: [] };
-    return this.with({ dataset: { default: d.default, named: [...d.named, ...graphs] } });
+    const dataset = this.query.dataset ?? { default: [], named: [] };
+    return this.with({
+      dataset: { default: dataset.default, named: [...dataset.named, ...graphs] },
+    });
   }
 
   /** Declares prefixes (used when printing). */
@@ -817,9 +834,9 @@ const empty = Ast.group([]);
 const projectionItem = (item: SelectItem): Term.Variable | Ast.Projection => {
   if (Predicate.isString(item)) return Term.variable(item);
   return Match.value(item).pipe(
-    Match.tag('Variable', (x): Term.Variable | Ast.Projection => x),
-    Match.tag('Maybe', (m) => Term.variable(m.name)),
-    Match.tag('Alias', (a) => Ast.projection(a.expression, Term.variable(a.name))),
+    Match.tag('Variable', (value): Term.Variable | Ast.Projection => value),
+    Match.tag('Maybe', (maybeVariable) => Term.variable(maybeVariable.name)),
+    Match.tag('Alias', (alias) => Ast.projection(alias.expression, Term.variable(alias.name))),
     Match.exhaustive,
   );
 };
@@ -837,7 +854,7 @@ export const select = <const Items extends ReadonlyArray<SelectItem>>(
   new Builder(
     Ast.select({
       where: empty,
-      projection: Arr.isReadonlyArrayEmpty(items) ? '*' : items.map(projectionItem),
+      projection: Array.isReadonlyArrayEmpty(items) ? '*' : items.map(projectionItem),
     }),
   );
 
@@ -861,8 +878,8 @@ export const construct = (
   new Builder(
     Ast.construct({
       where: empty,
-      template: template.filter((t): t is Ast.TriplePattern =>
-        Predicate.isTagged(t, 'TriplePattern'),
+      template: template.filter((pattern): pattern is Ast.TriplePattern =>
+        Predicate.isTagged(pattern, 'TriplePattern'),
       ),
     }),
   );
@@ -874,7 +891,7 @@ export const construct = (
  * @category constructors
  */
 export const describe = (...terms: ReadonlyArray<Ast.VarOrIri>): Builder<'Describe'> =>
-  new Builder(Ast.describe({ terms: Arr.isReadonlyArrayEmpty(terms) ? '*' : terms }));
+  new Builder(Ast.describe({ terms: Array.isReadonlyArrayEmpty(terms) ? '*' : terms }));
 
 // -----------------------------------------------------------------------------
 // Execution
@@ -894,9 +911,10 @@ export const execute = <R extends string, O extends string>(
     Effect.gen(function* () {
       const engine = yield* Engine.SparqlEngine;
       const result = yield* engine.select(builder.build(), options);
+
       // SAFETY: the builder's type parameters track the projected variables, so a row has exactly
       // `R` and optional `O` keys.
-      return Stream.map(result.bindings, (b) => B.toRecord(b) as Row<R, O>);
+      return Stream.map(result.bindings, (bindings) => B.toRecord(bindings) as Row<R, O>);
     }),
   );
 

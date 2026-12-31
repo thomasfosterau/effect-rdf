@@ -1,5 +1,5 @@
 /** @internal */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -29,8 +29,8 @@ export const stringifyJson = (value: Json): string =>
   Result.getOrElse(encodeJson(value), () => String(value));
 
 /** @internal */
-export const hasOwn = (o: JsonObject, k: string): boolean =>
-  Object.prototype.hasOwnProperty.call(o, k);
+export const hasOwn = (jsonObject: JsonObject, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(jsonObject, key);
 
 /**
  * A membership test for a fixed set of strings: a lookup in a prototype-less
@@ -40,10 +40,10 @@ export const hasOwn = (o: JsonObject, k: string): boolean =>
  */
 export const stringSet = (members: ReadonlyArray<string>): ((s: string) => boolean) => {
   const record: globalThis.Record<string, true> = Object.create(null);
-  members.forEach((m) => {
-    record[m] = true;
+  members.forEach((member) => {
+    record[member] = true;
   });
-  return (s) => record[s] === true;
+  return (text) => record[text] === true;
 };
 
 const isKeywordString = stringSet([
@@ -129,15 +129,15 @@ export const fail: (code: JsonLdError.Code, message?: string) => never = (code, 
  * @internal
  */
 export const mapJsonLdError = <A>(
-  f: () => A,
+  transform: () => A,
   onError: (error: JsonLdError.JsonLdError) => never,
 ): A =>
   Result.getOrElse(
     Result.try({
-      try: f,
-      catch: (e) => {
-        if (JsonLdError.isJsonLdError(e)) return e;
-        throw e;
+      try: transform,
+      catch: (entry) => {
+        if (JsonLdError.isJsonLdError(entry)) return entry;
+        throw entry;
       },
     }),
     onError,
@@ -172,85 +172,92 @@ export const isTopLevel = (activeProperty: ActiveProperty): boolean =>
   Option.isNone(activeProperty) || activeProperty.value === '@graph';
 
 /** @internal */
-export const getOrInit = (o: JsonObject, k: string, init: () => Json): Json => {
-  if (!hasOwn(o, k)) o[k] = init();
-  return o[k];
+export const getOrInit = (jsonObject: JsonObject, key: string, init: () => Json): Json => {
+  if (!hasOwn(jsonObject, key)) jsonObject[key] = init();
+  return jsonObject[key];
 };
 
 /** @internal */
-export const isKeyword = (v: Json): boolean => Predicate.isString(v) && isKeywordString(v);
+export const isKeyword = (value: Json): boolean =>
+  Predicate.isString(value) && isKeywordString(value);
 
 // Hoisted: a regex literal makes a new `RegExp` each time it is evaluated.
 const KEYWORD_FORM = /^@[a-zA-Z]+$/;
 const ABSOLUTE_IRI = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s]*$/;
 
 /** @internal */
-export const hasKeywordForm = (v: string): boolean => KEYWORD_FORM.test(v);
+export const hasKeywordForm = (value: string): boolean => KEYWORD_FORM.test(value);
 
 /** @internal */
-export const isObject = (v: unknown): v is JsonObject => Predicate.isObject(v);
+export const isObject = (value: unknown): value is JsonObject => Predicate.isObject(value);
 
 /** @internal */
-export const isEmptyObject = (v: Json): boolean =>
-  isObject(v) && Arr.isReadonlyArrayEmpty(Record.keys(v));
+export const isEmptyObject = (value: Json): boolean =>
+  isObject(value) && Array.isReadonlyArrayEmpty(Record.keys(value));
 
 /** @internal */
-export const isString = (v: unknown): v is string => Predicate.isString(v);
+export const isString = (value: unknown): value is string => Predicate.isString(value);
 
 /** @internal */
-export const isScalar = (v: unknown): v is string | number | boolean =>
-  Predicate.isString(v) || Predicate.isNumber(v) || Predicate.isBoolean(v);
+export const isScalar = (value: unknown): value is string | number | boolean =>
+  Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value);
 
 /** @internal */
-export const asArray = (v: Json): Array<Json> => (Array.isArray(v) ? v : [v]);
+export const asArray = (value: Json): Array<Json> =>
+  globalThis.Array.isArray(value) ? value : [value];
 
 /** @internal */
-export const isBlankNodeId = (v: unknown): v is string =>
-  Predicate.isString(v) && v.startsWith('_:');
+export const isBlankNodeId = (value: unknown): value is string =>
+  Predicate.isString(value) && value.startsWith('_:');
 
 /** @internal */
-export const isAbsoluteIri = (v: string): boolean => ABSOLUTE_IRI.test(v);
+export const isAbsoluteIri = (value: string): boolean => ABSOLUTE_IRI.test(value);
 
 /** @internal */
-export const isWellFormedIri = (v: string): boolean => Iri.isValid(v);
+export const isWellFormedIri = (value: string): boolean => Iri.isValid(value);
 
 /** @internal */
-export const isWellFormedLanguage = (v: string): boolean =>
-  /^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$/.test(v);
+export const isWellFormedLanguage = (value: string): boolean =>
+  /^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$/.test(value);
 
 /** @internal */
-export const isValueObject = (v: Json): boolean => isObject(v) && '@value' in v;
+export const isValueObject = (value: Json): boolean => isObject(value) && '@value' in value;
 
 /** @internal */
-export const isListObject = (v: Json): boolean => isObject(v) && '@list' in v;
+export const isListObject = (value: Json): boolean => isObject(value) && '@list' in value;
 
 /** @internal */
-export const isGraphObject = (v: unknown): v is JsonObject => {
-  if (!isObject(v) || !('@graph' in v)) return false;
-  return Record.keys(v).every(
-    (k) => k === '@graph' || k === '@id' || k === '@index' || k === '@context',
+export const isGraphObject = (value: unknown): value is JsonObject => {
+  if (!isObject(value) || !('@graph' in value)) return false;
+  return Record.keys(value).every(
+    (key) => key === '@graph' || key === '@id' || key === '@index' || key === '@context',
   );
 };
 
 /** @internal */
-export const isSimpleGraphObject = (v: unknown): v is JsonObject =>
-  isGraphObject(v) && !('@id' in v);
+export const isSimpleGraphObject = (value: unknown): value is JsonObject =>
+  isGraphObject(value) && !('@id' in value);
 
 /** @internal */
-export const isNodeObject = (v: unknown): v is JsonObject =>
-  isObject(v) && !('@value' in v) && !('@list' in v) && !('@set' in v);
+export const isNodeObject = (value: unknown): value is JsonObject =>
+  isObject(value) && !('@value' in value) && !('@list' in value) && !('@set' in value);
 
 /** @internal */
-export const deepEqual = (a: Json, b: Json): boolean => {
-  if (a === b) return true;
-  if (Array.isArray(a)) {
-    return Array.isArray(b) && a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
-  }
-  if (isObject(a)) {
-    if (!isObject(b)) return false;
-    const ka = Record.keys(a);
+export const deepEqual = (left: Json, right: Json): boolean => {
+  if (left === right) return true;
+  if (globalThis.Array.isArray(left)) {
     return (
-      ka.length === Record.keys(b).length && ka.every((k) => hasOwn(b, k) && deepEqual(a[k], b[k]))
+      globalThis.Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, index) => deepEqual(item, right[index]))
+    );
+  }
+  if (isObject(left)) {
+    if (!isObject(right)) return false;
+    const ka = Record.keys(left);
+    return (
+      ka.length === Record.keys(right).length &&
+      ka.every((key) => hasOwn(right, key) && deepEqual(left[key], right[key]))
     );
   }
   return false;
@@ -260,8 +267,8 @@ export const deepEqual = (a: Json, b: Json): boolean => {
 export const compareStrings: Order.Order<string> = Order.String;
 
 /** @internal */
-export const sortedKeys = (o: JsonObject): Array<string> =>
-  Arr.sort(Record.keys(o), compareStrings);
+export const sortedKeys = (jsonObject: JsonObject): Array<string> =>
+  Array.sort(Record.keys(jsonObject), compareStrings);
 
 /**
  * Appends every item to `target` (one `push` per item: spreading a large
@@ -285,22 +292,22 @@ export const addValue = (
   value: Json,
   forceArray: boolean,
 ): void => {
-  if (Array.isArray(value)) {
-    if (Arr.isReadonlyArrayEmpty(value) && forceArray && !hasOwn(object, key)) object[key] = [];
-    value.forEach((v) => addValue(object, key, v, forceArray));
+  if (globalThis.Array.isArray(value)) {
+    if (Array.isReadonlyArrayEmpty(value) && forceArray && !hasOwn(object, key)) object[key] = [];
+    value.forEach((innerValue) => addValue(object, key, innerValue, forceArray));
     return;
   }
   if (!hasOwn(object, key)) {
     object[key] = forceArray ? [value] : value;
   } else {
-    if (!Array.isArray(object[key])) object[key] = [object[key]];
+    if (!globalThis.Array.isArray(object[key])) object[key] = [object[key]];
     object[key].push(value);
   }
 };
 
 /** @internal */
 export const addUnique = (array: Array<Json>, value: Json): void => {
-  if (!array.some((v) => deepEqual(v, value))) array.push(value);
+  if (!array.some((innerValue) => deepEqual(innerValue, value))) array.push(value);
 };
 
 /**
@@ -311,7 +318,7 @@ export const addUnique = (array: Array<Json>, value: Json): void => {
  */
 export const loop = <S>(initial: S, step: (state: S) => Option.Option<S>): S => {
   let state = initial;
-  Arr.unfold(undefined, () =>
+  Array.unfold(undefined, () =>
     Option.map(step(state), (next): readonly [undefined, undefined] => {
       state = next;
       return [undefined, undefined];
@@ -327,19 +334,19 @@ export const loop = <S>(initial: S, step: (state: S) => Option.Option<S>): S => 
  *
  * @internal
  */
-export const clone = <A>(v: A): A => {
-  if (!Predicate.isObjectOrArray(v)) return v;
+export const clone = <A>(innerValue: A): A => {
+  if (!Predicate.isObjectOrArray(innerValue)) return innerValue;
   const copies = new WeakMap<object>();
   const copyOf = (source: object): Json => {
     const known = copies.get(source);
     if (known !== undefined) return known;
-    const copy: Json = Array.isArray(source) ? [] : {};
+    const copy: Json = globalThis.Array.isArray(source) ? [] : {};
     copies.set(source, copy);
     pending.push([source, copy]);
     return copy;
   };
   const pending: Array<readonly [Json, Json]> = [];
-  const root = copyOf(v);
+  const root = copyOf(innerValue);
   loop(pending, (stack) => {
     const top = stack.pop();
     if (top === undefined) return Option.none();
@@ -358,13 +365,18 @@ export const clone = <A>(v: A): A => {
  *
  * @internal
  */
-export const canonicalJson = (v: Json): string => {
-  if (v === null || Predicate.isBoolean(v) || Predicate.isNumber(v) || Predicate.isString(v)) {
-    return stringifyJson(v);
+export const canonicalJson = (value: Json): string => {
+  if (
+    value === null ||
+    Predicate.isBoolean(value) ||
+    Predicate.isNumber(value) ||
+    Predicate.isString(value)
+  ) {
+    return stringifyJson(value);
   }
-  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
-  const keys = Arr.sort(Record.keys(v), compareStrings);
-  return `{${keys.map((k) => `${stringifyJson(k)}:${canonicalJson(v[k])}`).join(',')}}`;
+  if (globalThis.Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const keys = Array.sort(Record.keys(value), compareStrings);
+  return `{${keys.map((key) => `${stringifyJson(key)}:${canonicalJson(value[key])}`).join(',')}}`;
 };
 
 /**

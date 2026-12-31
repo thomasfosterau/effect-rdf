@@ -51,8 +51,8 @@ const withMock = <A, E>(
     }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, HttpClient.make(handler)))),
   )(effect);
 
-const selectAll = Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) =>
-  Stream.runCollect(c.select('SELECT * {}')),
+const selectAll = Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
+  Stream.runCollect(sparqlClientShape.select('SELECT * {}')),
 );
 
 const JSON_RESULTS = 'application/sparql-results+json';
@@ -143,15 +143,15 @@ describe('SparqlClient errors', () => {
       expect(json).toMatchObject({ _tag: 'MalformedResponseError', contentType: JSON_RESULTS });
       const turtle = yield* withMock(
         respond('<a> <b> .', { contentType: 'text/turtle' }),
-        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) =>
-          Effect.flip(c.constructDataset('CONSTRUCT WHERE { ?s ?p ?o }')),
+        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
+          Effect.flip(sparqlClientShape.constructDataset('CONSTRUCT WHERE { ?s ?p ?o }')),
         ),
       );
       expect(turtle._tag).toBe('MalformedResponseError');
       const notBoolean = yield* withMock(
         respond('{"head":{"vars":[]},"results":{"bindings":[]}}', { contentType: JSON_RESULTS }),
-        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) =>
-          Effect.flip(c.ask('ASK {}')),
+        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
+          Effect.flip(sparqlClientShape.ask('ASK {}')),
         ),
       );
       expect(notBoolean._tag).toBe('MalformedResponseError');
@@ -162,8 +162,8 @@ describe('SparqlClient errors', () => {
       expect(notSolutions._tag).toBe('MalformedResponseError');
       const noLocation = yield* withMock(
         respond('', { status: 201 }),
-        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) =>
-          Effect.flip(c.createGraph([])),
+        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
+          Effect.flip(sparqlClientShape.createGraph([])),
         ),
       );
       expect(noLocation._tag).toBe('MalformedResponseError');
@@ -179,8 +179,8 @@ describe('SparqlClient errors', () => {
       expect(select).toMatchObject({ _tag: 'UnsupportedMediaTypeError', contentType: 'text/html' });
       const graph = yield* withMock(
         respond('<html></html>', { contentType: 'text/html' }),
-        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) =>
-          Effect.flip(c.constructDataset('CONSTRUCT WHERE { ?s ?p ?o }')),
+        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
+          Effect.flip(sparqlClientShape.constructDataset('CONSTRUCT WHERE { ?s ?p ?o }')),
         ),
       );
       expect(graph._tag).toBe('UnsupportedMediaTypeError');
@@ -210,7 +210,9 @@ describe('SparqlClient errors', () => {
       };
       const value = yield* withMock(
         flaky,
-        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) => c.ask('ASK {}')),
+        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
+          sparqlClientShape.ask('ASK {}'),
+        ),
         { retry: Schedule.recurs(5) },
       );
       expect(value).toBe(true);
@@ -224,8 +226,8 @@ describe('SparqlClient errors', () => {
       };
       const error = yield* withMock(
         bad,
-        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) =>
-          Effect.flip(c.ask('ASK {')),
+        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
+          Effect.flip(sparqlClientShape.ask('ASK {')),
         ),
         { retry: Schedule.recurs(5) },
       );
@@ -240,8 +242,8 @@ describe('SparqlClient errors', () => {
       };
       const last = yield* withMock(
         down,
-        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) =>
-          Effect.flip(c.ask('ASK {}')),
+        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
+          Effect.flip(sparqlClientShape.ask('ASK {}')),
         ),
         { retry: Schedule.recurs(2) },
       );
@@ -261,8 +263,8 @@ describe('SparqlClient errors', () => {
       };
       yield* withMock(
         capture,
-        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (c) =>
-          c.ask('ASK {}', { headers: { 'x-request': '1' } }),
+        Effect.flatMap(Effect.service(SparqlClient.SparqlClient), (sparqlClientShape) =>
+          sparqlClientShape.ask('ASK {}', { headers: { 'x-request': '1' } }),
         ),
         { headers: { authorization: 'Bearer token' } },
       );

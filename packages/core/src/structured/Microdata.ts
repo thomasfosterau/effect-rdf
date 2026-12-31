@@ -107,14 +107,17 @@ export const parseDocument = (
           return {
             ...empty,
             dataset: Dataset.fromIterable(
-              statements.map((s) => new Term.Quad(s.subject, s.predicate, s.object, graph)),
+              statements.map(
+                (statement) =>
+                  new Term.Quad(statement.subject, statement.predicate, statement.object, graph),
+              ),
             ),
           };
         },
-        catch: (e) => {
-          if (e instanceof Converter.Recursion || e instanceof Converter.TooDeep)
-            return parseError(e.message);
-          throw e;
+        catch: (entry) => {
+          if (entry instanceof Converter.Recursion || entry instanceof Converter.TooDeep)
+            return parseError(entry.message);
+          throw entry;
         },
       });
     });
@@ -185,9 +188,9 @@ export const toJsonDocument = (
     if (root === undefined) return Effect.succeed({ items: [] });
     return Effect.try({
       try: () => Converter.toJson(root, documentBase(root, options?.baseIri ?? '')),
-      catch: (e) => {
-        if (e instanceof Converter.TooDeep) return parseError(e.message);
-        throw e;
+      catch: (entry) => {
+        if (entry instanceof Converter.TooDeep) return parseError(entry.message);
+        throw entry;
       },
     });
   });

@@ -15,6 +15,7 @@ const traced = <A, E>(self: Effect.Effect<A, E>) =>
       },
     });
     const value = yield* Effect.withTracer(self, tracer);
+
     return { value, spans };
   });
 
@@ -27,7 +28,7 @@ describe('spans', () => {
       const xml =
         '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description rdf:about="" dc:format="image/png"/></rdf:RDF></x:xmpmeta>';
       const { spans } = yield* traced(
-        Effect.flatMap(Xmp.parse(xml), (r) => Xmp.serialize(r.dataset)),
+        Effect.flatMap(Xmp.parse(xml), (parseResult) => Xmp.serialize(parseResult.dataset)),
       );
       expect(named(spans, 'Xmp.parse')?.attributes.get('rdf.quads')).toBe(1);
       expect(named(spans, 'Xmp.serialize')).toBeDefined();

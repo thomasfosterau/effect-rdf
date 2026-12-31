@@ -17,6 +17,7 @@ const traced = <A, E>(self: Effect.Effect<A, E>) =>
       },
     });
     const value = yield* Effect.withTracer(self, tracer);
+
     return { value, spans };
   });
 
@@ -32,8 +33,8 @@ describe('spans', () => {
       const store = yield* Store.makeMemory(data);
       const engine = Engine.make(store);
       const { spans } = yield* traced(
-        Effect.flatMap(engine.select('SELECT * WHERE { ?s ?p ?o }'), (r) =>
-          Stream.runCollect(r.bindings),
+        Effect.flatMap(engine.select('SELECT * WHERE { ?s ?p ?o }'), (selectResult) =>
+          Stream.runCollect(selectResult.bindings),
         ),
       );
       const query = named(spans, 'SparqlEngine.query');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Graph from 'effect/Graph';
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
@@ -9,10 +9,13 @@ const ex = Namespace.make('http://example.org/');
 const foaf = Namespace.make('http://xmlns.com/foaf/0.1/');
 const { rdfs } = Vocab;
 
-const index = (g: Dataset.TermGraph, term: Term.Subject | Term.Object): Graph.NodeIndex =>
-  Option.getOrElse(HashMap.get(g.nodes, term), () => -1);
-const termAt = (g: Dataset.TermGraph, i: Graph.NodeIndex): string =>
-  Option.match(Graph.getNode(g.graph, i), { onNone: () => '', onSome: (t) => t.key });
+const index = (termGraph: Dataset.TermGraph, term: Term.Subject | Term.Object): Graph.NodeIndex =>
+  Option.getOrElse(HashMap.get(termGraph.nodes, term), () => -1);
+const termAt = (termGraph: Dataset.TermGraph, position: Graph.NodeIndex): string =>
+  Option.match(Graph.getNode(termGraph.graph, position), {
+    onNone: () => '',
+    onSome: (target) => target.key,
+  });
 
 describe('Dataset.toGraph', () => {
   const hierarchy = Dataset.make(
@@ -24,11 +27,12 @@ describe('Dataset.toGraph', () => {
   );
 
   it('orders a subclass hierarchy topologically', () => {
-    const g = Dataset.toGraph(hierarchy, { predicates: [rdfs.subClassOf] });
-    expect(Graph.nodeCount(g.graph)).toBe(4);
-    expect(Graph.isAcyclic(g.graph)).toBe(true);
-    const order = Arr.map(Arr.fromIterable(Graph.indices(Graph.topo()(g.graph))), (i) =>
-      termAt(g, i),
+    const graph = Dataset.toGraph(hierarchy, { predicates: [rdfs.subClassOf] });
+    expect(Graph.nodeCount(graph.graph)).toBe(4);
+    expect(Graph.isAcyclic(graph.graph)).toBe(true);
+    const order = Array.map(
+      Array.fromIterable(Graph.indices(Graph.topo()(graph.graph))),
+      (itemIndex) => termAt(graph, itemIndex),
     );
     // Every class comes before its superclasses.
     const position = (local: string) => order.indexOf(ex(local).key);
@@ -43,9 +47,9 @@ describe('Dataset.toGraph', () => {
       Term.quad(ex('B'), rdfs.subClassOf, ex('C')),
       Term.quad(ex('C'), rdfs.subClassOf, ex('A')),
     );
-    const g = Dataset.toGraph(cyclic);
-    expect(Graph.isAcyclic(g.graph)).toBe(false);
-    expect(Option.isSome(Graph.findCycle(g.graph))).toBe(true);
+    const graph = Dataset.toGraph(cyclic);
+    expect(Graph.isAcyclic(graph.graph)).toBe(false);
+    expect(Option.isSome(Graph.findCycle(graph.graph))).toBe(true);
   });
 
   it('finds the shortest path over foaf:knows', () => {
@@ -57,15 +61,17 @@ describe('Dataset.toGraph', () => {
       Term.quad(ex('e'), foaf('knows'), ex('d')),
       Term.quad(ex('a'), ex('worksWith'), ex('d')),
     );
-    const g = Dataset.toGraph(people, { predicates: [foaf('knows')] });
+    const graph = Dataset.toGraph(people, { predicates: [foaf('knows')] });
     const path = Graph.dijkstra({
-      source: index(g, ex('a')),
-      target: index(g, ex('d')),
+      source: index(graph, ex('a')),
+      target: index(graph, ex('d')),
       cost: () => 1,
-    })(g.graph);
-    expect(Option.map(path, (p) => p.path.map((i) => termAt(g, i)))).toStrictEqual(
-      Option.some([ex('a').key, ex('e').key, ex('d').key]),
-    );
+    })(graph.graph);
+    expect(
+      Option.map(path, (pathResult) =>
+        pathResult.path.map((pathEntry) => termAt(graph, pathEntry)),
+      ),
+    ).toStrictEqual(Option.some([ex('a').key, ex('e').key, ex('d').key]));
   });
 
   it('leaves literals out unless asked, and can restrict to one graph', () => {
@@ -82,9 +88,9 @@ describe('Dataset.toGraph', () => {
   });
 
   it('round-trips through fromGraph', () => {
-    const g = Dataset.toGraph(hierarchy, { literals: true });
-    expect(Isomorphism.isomorphic(Dataset.fromGraph(g.graph), hierarchy)).toBe(true);
-    const inGraph = Dataset.fromGraph(g.graph, ex('g'));
-    expect(Dataset.graphs(inGraph).map((t) => t.key)).toStrictEqual([ex('g').key]);
+    const graph = Dataset.toGraph(hierarchy, { literals: true });
+    expect(Isomorphism.isomorphic(Dataset.fromGraph(graph.graph), hierarchy)).toBe(true);
+    const inGraph = Dataset.fromGraph(graph.graph, ex('g'));
+    expect(Dataset.graphs(inGraph).map((target) => target.key)).toStrictEqual([ex('g').key]);
   });
 });

@@ -11,7 +11,7 @@
  * @since 0.1.0
  */
 import { LanguageTag } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
@@ -485,7 +485,7 @@ const get = (obj: Obj, key: string): Option.Option<Schema.Json> => Json.get(obj,
  */
 const checkKeys = (obj: Obj, kind: Kind, ctx: Ctx): void => {
   const strict = kind === 'ForeignKey' || kind === 'Reference';
-  Arr.forEach(Json.keys(obj), (key) => {
+  Array.forEach(Json.keys(obj), (key) => {
     if (key === '@id') {
       const id = obj[key];
       if (Predicate.isString(id) && id.startsWith('_:'))
@@ -502,7 +502,7 @@ const checkKeys = (obj: Obj, kind: Kind, ctx: Ctx): void => {
       error(ctx, `${kind} must not use the keyword ${key}`);
       return;
     }
-    if (Arr.contains(ownKeys[kind], key)) return;
+    if (Array.contains(ownKeys[kind], key)) return;
     if (isCommonPropertyName(key) && !strict) return;
     if (strict) error(ctx, `${kind} must not have the property ${key}`);
     else warn(ctx, `${kind} has an unknown property ${key}`);
@@ -523,37 +523,38 @@ const idOf = (obj: Obj, ctx: Ctx): Option.Option<string> =>
 // -----------------------------------------------------------------------------
 
 const booleanProperty = (obj: Obj, key: string, ctx: Ctx): Option.Option<boolean> =>
-  Option.flatMap(get(obj, key), (v) => {
-    if (Predicate.isBoolean(v)) return Option.some(v);
-    warn(ctx, `${key} must be a boolean, not ${quote(v)}`);
+  Option.flatMap(get(obj, key), (value) => {
+    if (Predicate.isBoolean(value)) return Option.some(value);
+    warn(ctx, `${key} must be a boolean, not ${quote(value)}`);
     return Option.none();
   });
 
 const stringProperty = (obj: Obj, key: string, ctx: Ctx): Option.Option<string> =>
-  Option.flatMap(get(obj, key), (v) => {
-    if (Predicate.isString(v)) return Option.some(v);
-    warn(ctx, `${key} must be a string, not ${quote(v)}`);
+  Option.flatMap(get(obj, key), (value) => {
+    if (Predicate.isString(value)) return Option.some(value);
+    warn(ctx, `${key} must be a string, not ${quote(value)}`);
     return Option.none();
   });
 
 const nonNegativeInteger = (obj: Obj, key: string, ctx: Ctx): Option.Option<number> =>
-  Option.flatMap(get(obj, key), (v) => {
-    if (Predicate.isNumber(v) && Number.isInteger(v) && v >= 0) return Option.some(v);
-    warn(ctx, `${key} must be a non-negative integer, not ${quote(v)}`);
+  Option.flatMap(get(obj, key), (value) => {
+    if (Predicate.isNumber(value) && Number.isInteger(value) && value >= 0)
+      return Option.some(value);
+    warn(ctx, `${key} must be a non-negative integer, not ${quote(value)}`);
     return Option.none();
   });
 
 const linkProperty = (obj: Obj, key: string, ctx: Ctx): Option.Option<string> =>
-  Option.map(get(obj, key), (v) => {
-    if (Predicate.isString(v)) return Url.resolve(v, ctx.base);
-    warn(ctx, `${key} must be a string, not ${quote(v)}`);
+  Option.map(get(obj, key), (value) => {
+    if (Predicate.isString(value)) return Url.resolve(value, ctx.base);
+    warn(ctx, `${key} must be a string, not ${quote(value)}`);
     return Url.resolve('', ctx.base);
   });
 
 const templateProperty = (obj: Obj, key: string, ctx: Ctx): Option.Option<string> =>
-  Option.map(get(obj, key), (v) => {
-    if (Predicate.isString(v)) return v;
-    warn(ctx, `${key} must be a URI template string, not ${quote(v)}`);
+  Option.map(get(obj, key), (value) => {
+    if (Predicate.isString(value)) return value;
+    warn(ctx, `${key} must be a URI template string, not ${quote(value)}`);
     return '';
   });
 
@@ -563,24 +564,24 @@ const isLanguageTag = (tag: string): boolean => LanguageTag.isWellFormed(tag);
 const naturalLanguage = (value: Schema.Json, key: string, ctx: Ctx): LanguageMap => {
   const lang = Option.getOrElse(ctx.language, () => 'und');
   const strings = (vs: Schema.JsonArray): ReadonlyArray<string> =>
-    Arr.filter(vs, (v): v is string => {
-      if (Predicate.isString(v)) return true;
-      warn(ctx, `${key} values must be strings, not ${quote(v)}`);
+    Array.filter(vs, (innerValue): innerValue is string => {
+      if (Predicate.isString(innerValue)) return true;
+      warn(ctx, `${key} values must be strings, not ${quote(innerValue)}`);
       return false;
     });
   if (Predicate.isString(value)) return { [lang]: [value] };
   if (Json.isArray(value))
-    return Arr.isReadonlyArrayNonEmpty(value) ? { [lang]: strings(value) } : {};
+    return Array.isReadonlyArrayNonEmpty(value) ? { [lang]: strings(value) } : {};
   if (Json.isObject(value))
     return Record.fromEntries(
-      Arr.flatMap(Json.entries(value), ([tag, v]) => {
+      Array.flatMap(Json.entries(value), ([tag, innerValue]) => {
         if (!isLanguageTag(tag)) {
           warn(ctx, `${key} has an invalid language tag ${quote(tag)}`);
           return [];
         }
-        if (Predicate.isString(v)) return [[tag, [v]] as const];
-        if (Json.isArray(v)) return [[tag, strings(v)] as const];
-        warn(ctx, `${key} values must be strings, not ${quote(v)}`);
+        if (Predicate.isString(innerValue)) return [[tag, [innerValue]] as const];
+        if (Json.isArray(innerValue)) return [[tag, strings(innerValue)] as const];
+        warn(ctx, `${key} values must be strings, not ${quote(innerValue)}`);
         return [];
       }),
     );
@@ -594,11 +595,13 @@ const columnReference = (
   ctx: Ctx,
   required: boolean,
 ): Option.Option<ReadonlyArray<string>> =>
-  Option.flatMap(get(obj, key), (v) => {
-    const refs = Predicate.isString(v)
-      ? Option.some([v])
-      : Json.isArray(v) && Arr.isReadonlyArrayNonEmpty(v) && Arr.every(v, Predicate.isString)
-        ? Option.some(Arr.filter(v, Predicate.isString))
+  Option.flatMap(get(obj, key), (value) => {
+    const refs = Predicate.isString(value)
+      ? Option.some([value])
+      : Json.isArray(value) &&
+          Array.isReadonlyArrayNonEmpty(value) &&
+          Array.every(value, Predicate.isString)
+        ? Option.some(Array.filter(value, Predicate.isString))
         : Option.none();
     if (Option.isNone(refs)) {
       if (required) error(ctx, `${key} must be a column name or a non-empty array of them`);
@@ -621,15 +624,16 @@ const legitimateTypes = [
   'Datatype',
 ];
 
-const isValidType = (t: string, valueType: boolean): boolean =>
-  !t.startsWith('_:') &&
-  ((valueType ? Datatype.isBuiltIn(t) : Arr.contains(legitimateTypes, t)) ||
-    Record.has(Vocab.terms, t) ||
-    Option.isSome(Vocab.expandPrefixed(t)) ||
-    (Vocab.isAbsoluteUrl(t) && !t.includes(' ')));
+const isValidType = (text: string, valueType: boolean): boolean =>
+  !text.startsWith('_:') &&
+  ((valueType ? Datatype.isBuiltIn(text) : Array.contains(legitimateTypes, text)) ||
+    Record.has(Vocab.terms, text) ||
+    Option.isSome(Vocab.expandPrefixed(text)) ||
+    (Vocab.isAbsoluteUrl(text) && !text.includes(' ')));
 
 const normalizeCommon = (value: Schema.Json, ctx: Ctx): Schema.Json => {
-  if (Json.isArray(value)) return Arr.map(value, (v) => normalizeCommon(v, ctx));
+  if (Json.isArray(value))
+    return Array.map(value, (innerValue) => normalizeCommon(innerValue, ctx));
   if (Predicate.isString(value))
     return Option.match(ctx.language, {
       onNone: () => ({ '@value': value }),
@@ -637,50 +641,55 @@ const normalizeCommon = (value: Schema.Json, ctx: Ctx): Schema.Json => {
     });
   if (!Json.isObject(value)) return value;
   if (Json.has(value, '@value')) {
-    const v = value['@value'];
-    const extra = Arr.filter(
+    const valueEntry = value['@value'];
+    const extra = Array.filter(
       Json.keys(value),
-      (k) => !Arr.contains(['@value', '@type', '@language'], k),
+      (key) => !Array.contains(['@value', '@type', '@language'], key),
     );
-    if (Arr.isReadonlyArrayNonEmpty(extra))
-      error(ctx, `a value object must not have the properties ${Arr.join(extra, ', ')}`);
+    if (Array.isReadonlyArrayNonEmpty(extra))
+      error(ctx, `a value object must not have the properties ${Array.join(extra, ', ')}`);
     if (Json.has(value, '@type') && Json.has(value, '@language'))
       error(ctx, 'a value object must not have both @type and @language');
-    if (!(Predicate.isString(v) || Predicate.isNumber(v) || Predicate.isBoolean(v)))
+    if (!(
+      Predicate.isString(valueEntry) ||
+      Predicate.isNumber(valueEntry) ||
+      Predicate.isBoolean(valueEntry)
+    ))
       error(ctx, '@value must be a string, number or boolean');
-    Option.map(get(value, '@type'), (t) => {
-      if (!Predicate.isString(t) || !isValidType(t, true))
-        error(ctx, `invalid value @type ${quote(t)}`);
+    Option.map(get(value, '@type'), (target) => {
+      if (!Predicate.isString(target) || !isValidType(target, true))
+        error(ctx, `invalid value @type ${quote(target)}`);
     });
-    Option.map(get(value, '@language'), (l) => {
-      if (!(Predicate.isNull(l) || (Predicate.isString(l) && isLanguageTag(l))))
-        error(ctx, `invalid @language ${quote(l)}`);
+    Option.map(get(value, '@language'), (item) => {
+      if (!(Predicate.isNull(item) || (Predicate.isString(item) && isLanguageTag(item))))
+        error(ctx, `invalid @language ${quote(item)}`);
     });
     return value;
   }
   return Record.fromEntries(
-    Arr.map(Json.entries(value), ([key, v]): readonly [string, Schema.Json] => {
+    Array.map(Json.entries(value), ([key, innerValue]): readonly [string, Schema.Json] => {
       if (key === '@id') {
-        if (!Predicate.isString(v)) {
+        if (!Predicate.isString(innerValue)) {
           error(ctx, '@id must be a string');
-          return [key, v];
+          return [key, innerValue];
         }
-        if (v.startsWith('_:')) error(ctx, `@id ${quote(v)} must not be a blank node`);
-        return [key, Url.resolve(Vocab.expand(v), ctx.base)];
+        if (innerValue.startsWith('_:'))
+          error(ctx, `@id ${quote(innerValue)} must not be a blank node`);
+        return [key, Url.resolve(Vocab.expand(innerValue), ctx.base)];
       }
       if (key === '@type') {
-        const types = Json.isArray(v) ? v : [v];
-        Arr.forEach(types, (t) => {
-          if (!Predicate.isString(t) || !isValidType(t, false))
-            error(ctx, `invalid node @type ${quote(t)}`);
+        const types = Json.isArray(innerValue) ? innerValue : [innerValue];
+        Array.forEach(types, (type) => {
+          if (!Predicate.isString(type) || !isValidType(type, false))
+            error(ctx, `invalid node @type ${quote(type)}`);
         });
-        return [key, v];
+        return [key, innerValue];
       }
       if (key === '@language') error(ctx, '@language must only be used with @value');
       else if (key === '@context') error(ctx, 'a metadata document must not add a new @context');
       else if (key === '@list' || key === '@set') error(ctx, `${key} must not be used`);
       else if (key.startsWith('@')) error(ctx, `unknown keyword ${key}`);
-      return [key, normalizeCommon(v, ctx)];
+      return [key, normalizeCommon(innerValue, ctx)];
     }),
   );
 };
@@ -688,8 +697,8 @@ const normalizeCommon = (value: Schema.Json, ctx: Ctx): Schema.Json => {
 /** The common properties of a description object. */
 const commonProperties = (obj: Obj, ctx: Ctx): CommonProperties =>
   Record.fromEntries(
-    Arr.map(
-      Arr.filter(Json.entries(obj), ([key]) => isCommonPropertyName(key) && !key.startsWith('@')),
+    Array.map(
+      Array.filter(Json.entries(obj), ([key]) => isCommonPropertyName(key) && !key.startsWith('@')),
       ([key, value]) => [key, normalizeCommon(value, ctx)] as const,
     ),
   );
@@ -697,8 +706,8 @@ const commonProperties = (obj: Obj, ctx: Ctx): CommonProperties =>
 const notesOf = (obj: Obj, ctx: Ctx): ReadonlyArray<Schema.Json> =>
   Option.match(get(obj, 'notes'), {
     onNone: () => [],
-    onSome: (v) => {
-      if (Json.isArray(v)) return Arr.map(v, (n) => normalizeCommon(n, ctx));
+    onSome: (value) => {
+      if (Json.isArray(value)) return Array.map(value, (node) => normalizeCommon(node, ctx));
       warn(ctx, 'notes must be an array');
       return [];
     },
@@ -709,44 +718,49 @@ const notesOf = (obj: Obj, ctx: Ctx): ReadonlyArray<Schema.Json> =>
 // -----------------------------------------------------------------------------
 
 const bound = (obj: Obj, key: string, base: string, ctx: Ctx): Option.Option<Datatype.Bound> =>
-  Option.flatMap(get(obj, key), (v) => {
-    if (Predicate.isNumber(v) || Predicate.isString(v)) {
-      if (Option.isNone(Datatype.boundKey(v, base)))
-        error(ctx, `${key} ${quote(v)} is not a valid ${base}`);
-      return Option.some(v);
+  Option.flatMap(get(obj, key), (value) => {
+    if (Predicate.isNumber(value) || Predicate.isString(value)) {
+      if (Option.isNone(Datatype.boundKey(value, base)))
+        error(ctx, `${key} ${quote(value)} is not a valid ${base}`);
+      return Option.some(value);
     }
     warn(ctx, `${key} must be a number or string`);
     return Option.none();
   });
 
-const sameBound = (a: Datatype.Bound, b: Datatype.Bound, base: string): boolean =>
-  Option.makeEquivalence((x: number, y: number) => x === y)(
-    Datatype.boundKey(a, base),
-    Datatype.boundKey(b, base),
+const sameBound = (first: Datatype.Bound, second: Datatype.Bound, base: string): boolean =>
+  Option.makeEquivalence((left: number, right: number) => left === right)(
+    Datatype.boundKey(first, base),
+    Datatype.boundKey(second, base),
   );
 
 /** Whether both values are present and satisfy `f`. */
-const both = <A>(a: Option.Option<A>, b: Option.Option<A>, f: (x: A, y: A) => boolean): boolean =>
-  Option.exists(Option.all([a, b]), ([x, y]) => f(x, y));
+const both = <A>(
+  firstOption: Option.Option<A>,
+  secondOption: Option.Option<A>,
+  transform: (x: A, y: A) => boolean,
+): boolean =>
+  Option.exists(Option.all([firstOption, secondOption]), ([item, other]) => transform(item, other));
 
 const of = Option.fromNullishOr;
 
-/** Whether bound `a` is below bound `b` (`strict`) or at most `b`, in `base`'s value space. */
+/** Whether bound `left` is below bound `right` (`strict`) or at most `right`, in `base`'s value space. */
 const below =
   (base: string, strict: boolean) =>
-  (a: Datatype.Bound, b: Datatype.Bound): boolean =>
-    Option.exists(Option.all([Datatype.boundKey(a, base), Datatype.boundKey(b, base)]), ([x, y]) =>
-      strict ? x < y : x <= y,
+  (left: Datatype.Bound, right: Datatype.Bound): boolean =>
+    Option.exists(
+      Option.all([Datatype.boundKey(left, base), Datatype.boundKey(right, base)]),
+      ([xValue, yValue]) => (strict ? xValue < yValue : xValue <= yValue),
     );
 
-const hasLength = (d: Datatype.Datatype): boolean =>
-  d.length !== undefined || d.minLength !== undefined || d.maxLength !== undefined;
+const hasLength = (data: Datatype.Datatype): boolean =>
+  data.length !== undefined || data.minLength !== undefined || data.maxLength !== undefined;
 
-const hasBounds = (d: Datatype.Datatype): boolean =>
-  d.minInclusive !== undefined ||
-  d.maxInclusive !== undefined ||
-  d.minExclusive !== undefined ||
-  d.maxExclusive !== undefined;
+const hasBounds = (data: Datatype.Datatype): boolean =>
+  data.minInclusive !== undefined ||
+  data.maxInclusive !== undefined ||
+  data.minExclusive !== undefined ||
+  data.maxExclusive !== undefined;
 
 const lengthApplies = (base: string): boolean =>
   Datatype.isString(base) || Datatype.isBinary(base) || base === 'anyAtomicType';
@@ -759,81 +773,81 @@ const datatypeRules: ReadonlyArray<
   readonly [(d: Datatype.Datatype) => boolean, (d: Datatype.Datatype) => string]
 > = [
   [
-    (d) => both(of(d.length), of(d.minLength), (l, m) => l < m),
+    (data) => both(of(data.length), of(data.minLength), (length, size) => length < size),
     () => 'length is less than minLength',
   ],
   [
-    (d) => both(of(d.length), of(d.maxLength), (l, m) => l > m),
+    (data) => both(of(data.length), of(data.maxLength), (length, size) => length > size),
     () => 'length is greater than maxLength',
   ],
   [
-    (d) => both(of(d.minLength), of(d.maxLength), (l, m) => l > m),
+    (data) => both(of(data.minLength), of(data.maxLength), (length, size) => length > size),
     () => 'minLength is greater than maxLength',
   ],
   [
-    (d) => hasLength(d) && !lengthApplies(d.base),
-    (d) => `length constraints do not apply to ${d.base}`,
+    (data) => hasLength(data) && !lengthApplies(data.base),
+    (data) => `length constraints do not apply to ${data.base}`,
   ],
   [
-    (d) => hasBounds(d) && !boundsApply(d.base),
-    (d) => `value constraints do not apply to ${d.base}`,
+    (data) => hasBounds(data) && !boundsApply(data.base),
+    (data) => `value constraints do not apply to ${data.base}`,
   ],
   [
-    (d) => both(of(d.minInclusive), of(d.minExclusive), () => true),
+    (data) => both(of(data.minInclusive), of(data.minExclusive), () => true),
     () => 'minInclusive and minExclusive must not both be specified',
   ],
   [
-    (d) => both(of(d.maxInclusive), of(d.maxExclusive), () => true),
+    (data) => both(of(data.maxInclusive), of(data.maxExclusive), () => true),
     () => 'maxInclusive and maxExclusive must not both be specified',
   ],
   [
-    (d) => both(of(d.maxInclusive), of(d.minInclusive), below(d.base, true)),
+    (data) => both(of(data.maxInclusive), of(data.minInclusive), below(data.base, true)),
     () => 'maxInclusive is less than minInclusive',
   ],
   [
-    (d) => both(of(d.maxExclusive), of(d.minInclusive), below(d.base, false)),
+    (data) => both(of(data.maxExclusive), of(data.minInclusive), below(data.base, false)),
     () => 'maxExclusive is not greater than minInclusive',
   ],
   [
-    (d) => both(of(d.maxExclusive), of(d.minExclusive), below(d.base, true)),
+    (data) => both(of(data.maxExclusive), of(data.minExclusive), below(data.base, true)),
     () => 'maxExclusive is less than minExclusive',
   ],
   [
-    (d) => both(of(d.maxInclusive), of(d.minExclusive), below(d.base, false)),
+    (data) => both(of(data.maxInclusive), of(data.minExclusive), below(data.base, false)),
     () => 'maxInclusive is not greater than minExclusive',
   ],
 ];
 
-const checkDatatype = (d: Datatype.Datatype, ctx: Ctx): void =>
-  Arr.forEach(datatypeRules, ([violated, message]) => {
-    if (violated(d)) error(ctx, message(d));
+const checkDatatype = (data: Datatype.Datatype, ctx: Ctx): void =>
+  Array.forEach(datatypeRules, ([violated, message]) => {
+    if (violated(data)) error(ctx, message(data));
   });
 
 const datatypeObject = (obj: Obj, ctx: Ctx): Datatype.Datatype => {
   checkKeys(obj, 'Datatype', ctx);
   const id = idOf(obj, ctx);
   if (Option.isSome(id) && Option.isSome(Datatype.fromIri(id.value))) {
-    if (Arr.some(Json.keys(obj), (k) => k !== '@id' && k !== '@type'))
+    if (Array.some(Json.keys(obj), (key) => key !== '@id' && key !== '@type'))
       error(ctx, `a datatype with the built-in @id ${id.value} must not have other properties`);
   }
   const base = Option.getOrElse(
-    Option.flatMap(stringProperty(obj, 'base', ctx), (b) => {
-      if (Datatype.isBuiltIn(b)) return Option.some(b);
-      warn(ctx, `base ${quote(b)} is not a built-in datatype`);
+    Option.flatMap(stringProperty(obj, 'base', ctx), (right) => {
+      if (Datatype.isBuiltIn(right)) return Option.some(right);
+      warn(ctx, `base ${quote(right)} is not a built-in datatype`);
       return Option.some('string');
     }),
     () => 'string',
   );
   const format = Option.flatMap(
     get(obj, 'format'),
-    (f): Option.Option<string | Datatype.NumericFormat> => {
-      const candidate = Predicate.isString(f)
-        ? Option.some<string | Datatype.NumericFormat>(f)
-        : Json.isObject(f) && Datatype.isNumeric(base)
+    (field): Option.Option<string | Datatype.NumericFormat> => {
+      const candidate = Predicate.isString(field)
+        ? Option.some<string | Datatype.NumericFormat>(field)
+        : Json.isObject(field) && Datatype.isNumeric(base)
           ? Option.some<string | Datatype.NumericFormat>({
-              ...optional('decimalChar', stringProperty(f, 'decimalChar', ctx)),
-              ...optional('groupChar', stringProperty(f, 'groupChar', ctx)),
-              ...optional('pattern', stringProperty(f, 'pattern', ctx)),
+              ...optional('decimalChar', stringProperty(field, 'decimalChar', ctx)),
+              ...optional('groupChar', stringProperty(field, 'groupChar', ctx)),
+              ...optional('pattern', stringProperty(field, 'pattern', ctx)),
             })
           : Option.none();
       if (Option.isNone(candidate)) {
@@ -907,50 +921,51 @@ const datatypeProperty = (value: Schema.Json, ctx: Ctx): Option.Option<Datatype.
 type Separator = Exclude<Inherited['separator'], undefined>;
 
 const inheritedOf = (obj: Obj, ctx: Ctx): Inherited => {
-  const nulls = Option.flatMap(get(obj, 'null'), (v): Option.Option<ReadonlyArray<string>> => {
-    if (Predicate.isString(v)) return Option.some([v]);
-    if (Json.isArray(v)) {
-      const strings = Arr.filter(v, Predicate.isString);
-      if (Arr.length(strings) !== Arr.length(v)) warn(ctx, 'null values must be strings');
+  const nulls = Option.flatMap(get(obj, 'null'), (value): Option.Option<ReadonlyArray<string>> => {
+    if (Predicate.isString(value)) return Option.some([value]);
+    if (Json.isArray(value)) {
+      const strings = Array.filter(value, Predicate.isString);
+      if (Array.length(strings) !== Array.length(value)) warn(ctx, 'null values must be strings');
       return Option.some(strings);
     }
-    warn(ctx, `null must be a string or array of strings, not ${quote(v)}`);
+    warn(ctx, `null must be a string or array of strings, not ${quote(value)}`);
     return Option.some(['']);
   });
-  const lang = Option.flatMap(stringProperty(obj, 'lang', ctx), (l) => {
-    if (isLanguageTag(l)) return Option.some(l);
-    warn(ctx, `lang ${quote(l)} is not a valid language tag`);
+  const lang = Option.flatMap(stringProperty(obj, 'lang', ctx), (line) => {
+    if (isLanguageTag(line)) return Option.some(line);
+    warn(ctx, `lang ${quote(line)} is not a valid language tag`);
     return Option.some('und');
   });
-  const separator = Option.flatMap(get(obj, 'separator'), (v): Option.Option<Separator> => {
-    if (Predicate.isString(v) || Predicate.isNull(v)) return Option.some(v);
-    warn(ctx, `separator must be a string or null, not ${quote(v)}`);
+  const separator = Option.flatMap(get(obj, 'separator'), (value): Option.Option<Separator> => {
+    if (Predicate.isString(value) || Predicate.isNull(value)) return Option.some(value);
+    warn(ctx, `separator must be a string or null, not ${quote(value)}`);
     return Option.some(null);
   });
   const textDirection = Option.flatMap(
     get(obj, 'textDirection'),
-    (v): Option.Option<TextDirection> => {
-      if (v === 'ltr' || v === 'rtl' || v === 'auto' || v === 'inherit') return Option.some(v);
-      warn(ctx, `textDirection must be "ltr", "rtl", "auto" or "inherit", not ${quote(v)}`);
+    (value): Option.Option<TextDirection> => {
+      if (value === 'ltr' || value === 'rtl' || value === 'auto' || value === 'inherit')
+        return Option.some(value);
+      warn(ctx, `textDirection must be "ltr", "rtl", "auto" or "inherit", not ${quote(value)}`);
       return Option.some('inherit');
     },
   );
-  const defaultValue = Option.flatMap(get(obj, 'default'), (v) => {
-    if (Predicate.isString(v)) return Option.some(v);
-    warn(ctx, `default must be a string, not ${quote(v)}`);
+  const defaultValue = Option.flatMap(get(obj, 'default'), (value) => {
+    if (Predicate.isString(value)) return Option.some(value);
+    warn(ctx, `default must be a string, not ${quote(value)}`);
     return Option.some('');
   });
   const flag = (key: string) =>
-    Option.flatMap(get(obj, key), (v) => {
-      if (Predicate.isBoolean(v)) return Option.some(v);
-      warn(ctx, `${key} must be a boolean, not ${quote(v)}`);
+    Option.flatMap(get(obj, key), (value) => {
+      if (Predicate.isBoolean(value)) return Option.some(value);
+      warn(ctx, `${key} must be a boolean, not ${quote(value)}`);
       return Option.some(false);
     });
   return {
     ...optional('aboutUrl', templateProperty(obj, 'aboutUrl', ctx)),
     ...optional(
       'datatype',
-      Option.flatMap(get(obj, 'datatype'), (v) => datatypeProperty(v, ctx)),
+      Option.flatMap(get(obj, 'datatype'), (value) => datatypeProperty(value, ctx)),
     ),
     ...optional('default', defaultValue),
     ...optional('lang', lang),
@@ -974,18 +989,18 @@ const columnOf = (obj: Obj, ctx: Ctx): Column => {
   checkKeys(obj, 'Column', ctx);
   const titles = Option.match(get(obj, 'titles'), {
     onNone: () => ({}),
-    onSome: (v) => naturalLanguage(v, 'titles', ctx),
+    onSome: (value) => naturalLanguage(value, 'titles', ctx),
   });
-  const name = Option.flatMap(get(obj, 'name'), (v) => {
-    if (!Predicate.isString(v)) {
-      warn(ctx, `column name must be a string, not ${quote(v)}`);
+  const name = Option.flatMap(get(obj, 'name'), (value) => {
+    if (!Predicate.isString(value)) {
+      warn(ctx, `column name must be a string, not ${quote(value)}`);
       return Option.none();
     }
-    if (!COLUMN_NAME.test(v) || v.startsWith('_')) {
-      warn(ctx, `invalid column name ${quote(v)}`);
+    if (!COLUMN_NAME.test(value) || value.startsWith('_')) {
+      warn(ctx, `invalid column name ${quote(value)}`);
       return Option.none();
     }
-    return Option.some(v);
+    return Option.some(value);
   });
   return {
     ...optional('id', idOf(obj, ctx)),
@@ -997,7 +1012,7 @@ const columnOf = (obj: Obj, ctx: Ctx): Column => {
           titles,
           Option.getOrElse(ctx.language, () => 'und'),
         ),
-        Arr.head,
+        Array.head,
       ),
     ),
     titles,
@@ -1011,12 +1026,12 @@ const columnOf = (obj: Obj, ctx: Ctx): Column => {
 const arrayProperty = (obj: Obj, key: string, ctx: Ctx): ReadonlyArray<Obj> =>
   Option.match(get(obj, key), {
     onNone: () => [],
-    onSome: (v) => {
-      if (!Json.isArray(v)) {
+    onSome: (value) => {
+      if (!Json.isArray(value)) {
         warn(ctx, `${key} must be an array`);
         return [];
       }
-      return Arr.filter(v, (item): item is Obj => {
+      return Array.filter(value, (item): item is Obj => {
         if (Json.isObject(item)) return true;
         warn(ctx, `${key} items must be objects, not ${quote(item)}`);
         return false;
@@ -1027,17 +1042,17 @@ const arrayProperty = (obj: Obj, key: string, ctx: Ctx): ReadonlyArray<Obj> =>
 const foreignKeyOf = (obj: Obj, ctx: Ctx): Option.Option<ForeignKey> => {
   checkKeys(obj, 'ForeignKey', ctx);
   const columns = columnReference(obj, 'columnReference', ctx, true);
-  const reference = Option.flatMap(get(obj, 'reference'), (r): Option.Option<Reference> => {
-    if (!Json.isObject(r)) {
+  const reference = Option.flatMap(get(obj, 'reference'), (result): Option.Option<Reference> => {
+    if (!Json.isObject(result)) {
       error(ctx, 'foreign key reference must be an object');
       return Option.none();
     }
-    checkKeys(r, 'Reference', ctx);
-    const resource = linkProperty(r, 'resource', ctx);
-    const schemaReference = linkProperty(r, 'schemaReference', ctx);
+    checkKeys(result, 'Reference', ctx);
+    const resource = linkProperty(result, 'resource', ctx);
+    const schemaReference = linkProperty(result, 'schemaReference', ctx);
     if (Option.isSome(resource) === Option.isSome(schemaReference))
       error(ctx, 'foreign key reference needs exactly one of resource and schemaReference');
-    return Option.map(columnReference(r, 'columnReference', ctx, true), (cols) => ({
+    return Option.map(columnReference(result, 'columnReference', ctx, true), (cols) => ({
       ...optional('resource', resource),
       ...optional('schemaReference', schemaReference),
       columnReference: cols,
@@ -1053,24 +1068,30 @@ const foreignKeyOf = (obj: Obj, ctx: Ctx): Option.Option<ForeignKey> => {
 
 const schemaOf = (obj: Obj, ctx: Ctx): TableSchema => {
   checkKeys(obj, 'Schema', ctx);
-  const columns = Arr.map(arrayProperty(obj, 'columns', ctx), (c) => columnOf(c, ctx));
-  const names = Arr.getSomes(Arr.map(columns, (c) => Option.fromNullishOr(c.name)));
-  if (Arr.length(Arr.dedupe(names)) !== Arr.length(names))
+  const columns = Array.map(arrayProperty(obj, 'columns', ctx), (jsonObject) =>
+    columnOf(jsonObject, ctx),
+  );
+  const names = Array.getSomes(Array.map(columns, (column) => Option.fromNullishOr(column.name)));
+  if (Array.length(Array.dedupe(names)) !== Array.length(names))
     error(ctx, 'column names must be unique');
-  const firstVirtual = Arr.findFirstIndex(columns, (c) => c.isVirtual);
-  if (Option.exists(firstVirtual, (i) => Arr.some(Arr.drop(columns, i), (c) => !c.isVirtual)))
+  const firstVirtual = Array.findFirstIndex(columns, (column) => column.isVirtual);
+  if (
+    Option.exists(firstVirtual, (index) =>
+      Array.some(Array.drop(columns, index), (column) => !column.isVirtual),
+    )
+  )
     error(ctx, 'virtual columns must follow every non-virtual column');
   const references = (key: string) =>
     Option.flatMap(columnReference(obj, key, ctx, false), (refs) => {
-      if (Arr.every(refs, (r) => Arr.contains(names, r))) return Option.some(refs);
+      if (Array.every(refs, (ref) => Array.contains(names, ref))) return Option.some(refs);
       warn(ctx, `${key} references a column that does not exist`);
       return Option.none();
     });
-  const foreignKeys = Arr.getSomes(
-    Arr.map(arrayProperty(obj, 'foreignKeys', ctx), (fk) => foreignKeyOf(fk, ctx)),
+  const foreignKeys = Array.getSomes(
+    Array.map(arrayProperty(obj, 'foreignKeys', ctx), (fk) => foreignKeyOf(fk, ctx)),
   );
-  Arr.forEach(foreignKeys, (fk) => {
-    if (!Arr.every(fk.columnReference, (r) => Arr.contains(names, r)))
+  Array.forEach(foreignKeys, (fk) => {
+    if (!Array.every(fk.columnReference, (raw) => Array.contains(names, raw)))
       error(ctx, 'foreign key columnReference references a column that does not exist');
   });
   return {
@@ -1093,66 +1114,76 @@ const isEncoding = (encoding: string): boolean =>
 
 const dialectOf = (obj: Obj, ctx: Ctx): Dialect => {
   checkKeys(obj, 'Dialect', ctx);
-  const d = defaultDialect;
+  const currentDefaultDialect = defaultDialect;
   const header = booleanProperty(obj, 'header', ctx);
   const headerRowCount = nonNegativeInteger(obj, 'headerRowCount', ctx);
   const skipInitialSpace = booleanProperty(obj, 'skipInitialSpace', ctx);
-  const trim = Option.flatMap(get(obj, 'trim'), (v): Option.Option<Trim> => {
-    if (Predicate.isBoolean(v)) return Option.some(v ? 'true' : 'false');
-    if (v === 'true' || v === 'false' || v === 'start' || v === 'end') return Option.some(v);
-    warn(ctx, `trim must be a boolean or "true", "false", "start" or "end", not ${quote(v)}`);
+  const trim = Option.flatMap(get(obj, 'trim'), (value): Option.Option<Trim> => {
+    if (Predicate.isBoolean(value)) return Option.some(value ? 'true' : 'false');
+    if (value === 'true' || value === 'false' || value === 'start' || value === 'end')
+      return Option.some(value);
+    warn(ctx, `trim must be a boolean or "true", "false", "start" or "end", not ${quote(value)}`);
     return Option.none();
   });
   const quoteChar = Option.flatMap(
     get(obj, 'quoteChar'),
-    (v): Option.Option<Dialect['quoteChar']> => {
-      if (Predicate.isString(v) || Predicate.isNull(v)) return Option.some(v);
-      warn(ctx, `quoteChar must be a string or null, not ${quote(v)}`);
+    (value): Option.Option<Dialect['quoteChar']> => {
+      if (Predicate.isString(value) || Predicate.isNull(value)) return Option.some(value);
+      warn(ctx, `quoteChar must be a string or null, not ${quote(value)}`);
       return Option.none();
     },
   );
   const lineTerminators = Option.flatMap(
     get(obj, 'lineTerminators'),
-    (v): Option.Option<ReadonlyArray<string>> => {
-      if (Predicate.isString(v)) return Option.some([v]);
-      if (Json.isArray(v) && Arr.every(v, Predicate.isString))
-        return Option.some(Arr.filter(v, Predicate.isString));
+    (value): Option.Option<ReadonlyArray<string>> => {
+      if (Predicate.isString(value)) return Option.some([value]);
+      if (Json.isArray(value) && Array.every(value, Predicate.isString))
+        return Option.some(Array.filter(value, Predicate.isString));
       warn(ctx, 'lineTerminators must be a string or an array of strings');
       return Option.none();
     },
   );
-  const encoding = Option.flatMap(stringProperty(obj, 'encoding', ctx), (e) => {
-    if (isEncoding(e)) return Option.some(e);
-    warn(ctx, `unknown encoding ${quote(e)}`);
+  const encoding = Option.flatMap(stringProperty(obj, 'encoding', ctx), (entry) => {
+    if (isEncoding(entry)) return Option.some(entry);
+    warn(ctx, `unknown encoding ${quote(entry)}`);
     return Option.none();
   });
   return {
     ...optional('id', idOf(obj, ctx)),
     ...optional('commentPrefix', stringProperty(obj, 'commentPrefix', ctx)),
-    delimiter: Option.getOrElse(stringProperty(obj, 'delimiter', ctx), () => d.delimiter),
+    delimiter: Option.getOrElse(
+      stringProperty(obj, 'delimiter', ctx),
+      () => currentDefaultDialect.delimiter,
+    ),
     isDoubleQuoted: Option.getOrElse(
       booleanProperty(obj, 'doubleQuote', ctx),
-      () => d.isDoubleQuoted,
+      () => currentDefaultDialect.isDoubleQuoted,
     ),
-    encoding: Option.getOrElse(encoding, () => d.encoding),
+    encoding: Option.getOrElse(encoding, () => currentDefaultDialect.encoding),
     headerRowCount: Option.getOrElse(headerRowCount, () =>
       Option.getOrElse(
         Option.map(header, (h) => (h ? 1 : 0)),
-        () => d.headerRowCount,
+        () => currentDefaultDialect.headerRowCount,
       ),
     ),
-    lineTerminators: Option.getOrElse(lineTerminators, () => d.lineTerminators),
-    quoteChar: Option.getOrElse(quoteChar, () => d.quoteChar),
+    lineTerminators: Option.getOrElse(lineTerminators, () => currentDefaultDialect.lineTerminators),
+    quoteChar: Option.getOrElse(quoteChar, () => currentDefaultDialect.quoteChar),
     shouldSkipBlankRows: Option.getOrElse(
       booleanProperty(obj, 'skipBlankRows', ctx),
-      () => d.shouldSkipBlankRows,
+      () => currentDefaultDialect.shouldSkipBlankRows,
     ),
-    skipColumns: Option.getOrElse(nonNegativeInteger(obj, 'skipColumns', ctx), () => d.skipColumns),
-    skipRows: Option.getOrElse(nonNegativeInteger(obj, 'skipRows', ctx), () => d.skipRows),
+    skipColumns: Option.getOrElse(
+      nonNegativeInteger(obj, 'skipColumns', ctx),
+      () => currentDefaultDialect.skipColumns,
+    ),
+    skipRows: Option.getOrElse(
+      nonNegativeInteger(obj, 'skipRows', ctx),
+      () => currentDefaultDialect.skipRows,
+    ),
     trim: Option.getOrElse(trim, () =>
       Option.getOrElse(
-        Option.map(skipInitialSpace, (s): Trim => (s ? 'start' : 'false')),
-        () => d.trim,
+        Option.map(skipInitialSpace, (flag): Trim => (flag ? 'start' : 'false')),
+        () => currentDefaultDialect.trim,
       ),
     ),
   };
@@ -1161,36 +1192,36 @@ const dialectOf = (obj: Obj, ctx: Ctx): Dialect => {
 const transformationOf = (obj: Obj, ctx: Ctx): Option.Option<Transformation> => {
   checkKeys(obj, 'Template', ctx);
   const required = (key: string) => {
-    const v = linkProperty(obj, key, ctx);
-    if (Option.isNone(v)) error(ctx, `transformation needs ${key}`);
-    return v;
+    const option = linkProperty(obj, key, ctx);
+    if (Option.isNone(option)) error(ctx, `transformation needs ${key}`);
+    return option;
   };
   const url = required('url');
   const scriptFormat = required('scriptFormat');
   const targetFormat = required('targetFormat');
-  const source = Option.flatMap(stringProperty(obj, 'source', ctx), (s) => {
-    if (s === 'json' || s === 'rdf') return Option.some(s);
-    warn(ctx, `transformation source must be "json" or "rdf", not ${quote(s)}`);
+  const source = Option.flatMap(stringProperty(obj, 'source', ctx), (text) => {
+    if (text === 'json' || text === 'rdf') return Option.some(text);
+    warn(ctx, `transformation source must be "json" or "rdf", not ${quote(text)}`);
     return Option.none();
   });
-  return Option.map(Option.all([url, scriptFormat, targetFormat]), ([u, sf, tf]) => ({
+  return Option.map(Option.all([url, scriptFormat, targetFormat]), ([text, sf, tf]) => ({
     ...optional('id', idOf(obj, ctx)),
-    url: u,
+    url: text,
     scriptFormat: sf,
     targetFormat: tf,
     ...optional('source', source),
     titles: Option.match(get(obj, 'titles'), {
       onNone: () => ({}),
-      onSome: (v) => naturalLanguage(v, 'titles', ctx),
+      onSome: (value) => naturalLanguage(value, 'titles', ctx),
     }),
     common: commonProperties(obj, ctx),
   }));
 };
 
 const tableDirectionOf = (obj: Obj, ctx: Ctx): Option.Option<TableDirection> =>
-  Option.flatMap(get(obj, 'tableDirection'), (v): Option.Option<TableDirection> => {
-    if (v === 'ltr' || v === 'rtl' || v === 'auto') return Option.some(v);
-    warn(ctx, `tableDirection must be "ltr", "rtl" or "auto", not ${quote(v)}`);
+  Option.flatMap(get(obj, 'tableDirection'), (value): Option.Option<TableDirection> => {
+    if (value === 'ltr' || value === 'rtl' || value === 'auto') return Option.some(value);
+    warn(ctx, `tableDirection must be "ltr", "rtl" or "auto", not ${quote(value)}`);
     return Option.some('auto');
   });
 
@@ -1214,30 +1245,33 @@ const contextOf = (
   return Option.match(get(doc, '@context'), {
     onNone: () =>
       required ? fail('a metadata document must have a @context') : Result.succeed(ctx),
-    onSome: (c) => {
-      if (c === CSVW_CONTEXT) return Result.succeed(ctx);
-      if (!Json.isArray(c) || Arr.length(c) !== 2 || c[0] !== CSVW_CONTEXT)
+    onSome: (current) => {
+      if (current === CSVW_CONTEXT) return Result.succeed(ctx);
+      if (!Json.isArray(current) || Array.length(current) !== 2 || current[0] !== CSVW_CONTEXT)
         return fail(`@context must be "${CSVW_CONTEXT}" or ["${CSVW_CONTEXT}", {…}]`);
-      const local = c[1];
+      const local = current[1];
       if (local === undefined || !Json.isObject(local))
         return fail('the local @context must be an object');
-      const others = Arr.filter(Json.keys(local), (k) => k !== '@base' && k !== '@language');
-      if (Arr.isReadonlyArrayNonEmpty(others))
+      const others = Array.filter(
+        Json.keys(local),
+        (key) => key !== '@base' && key !== '@language',
+      );
+      if (Array.isReadonlyArrayNonEmpty(others))
         return fail(
-          `the local @context must only define @base and @language, not ${Arr.join(others, ', ')}`,
+          `the local @context must only define @base and @language, not ${Array.join(others, ', ')}`,
         );
       const base = Option.match(get(local, '@base'), {
         onNone: () => url,
-        onSome: (b) => {
-          if (Predicate.isString(b)) return Url.resolve(b, url);
+        onSome: (other) => {
+          if (Predicate.isString(other)) return Url.resolve(other, url);
           issues.push(Report.warning('@base must be a string', { table: url }));
           return url;
         },
       });
-      const language = Option.flatMap(get(local, '@language'), (l) => {
-        if (Predicate.isString(l) && isLanguageTag(l)) return Option.some(l);
+      const language = Option.flatMap(get(local, '@language'), (item) => {
+        if (Predicate.isString(item) && isLanguageTag(item)) return Option.some(item);
         issues.push(
-          Report.warning(`@language ${quote(l)} is not a valid language tag`, { table: url }),
+          Report.warning(`@language ${quote(item)} is not a valid language tag`, { table: url }),
         );
         return Option.none();
       });
@@ -1260,13 +1294,13 @@ const objectProperty = (
 ): Effect.Effect<Option.Option<Located>, MetadataError> =>
   Option.match(get(obj, key), {
     onNone: () => Effect.succeedNone,
-    onSome: (v) => {
-      if (Json.isObject(v)) {
-        if (Json.has(v, '@context')) error(ctx, `${key} must not have a @context`);
-        return Effect.succeedSome({ obj: v, ctx });
+    onSome: (value) => {
+      if (Json.isObject(value)) {
+        if (Json.has(value, '@context')) error(ctx, `${key} must not have a @context`);
+        return Effect.succeedSome({ obj: value, ctx });
       }
-      if (Predicate.isString(v)) {
-        const url = Url.resolve(v, ctx.base);
+      if (Predicate.isString(value)) {
+        const url = Url.resolve(value, ctx.base);
         return Effect.flatMap(load(url), (text) =>
           Effect.fromResult(
             Result.flatMap(parseDocument(text, url), (doc) => {
@@ -1282,7 +1316,7 @@ const objectProperty = (
           ),
         );
       }
-      warn(ctx, `${key} must be an object or a URL, not ${quote(v)}`);
+      warn(ctx, `${key} must be an object or a URL, not ${quote(value)}`);
       return Effect.succeedSome({ obj: {}, ctx });
     },
   });
@@ -1295,20 +1329,23 @@ const objectProperty = (
 const sharedProperties = Effect.fnUntraced(function* (obj: Obj, ctx: Ctx, load: Fetch) {
   const schema = yield* objectProperty(obj, 'tableSchema', ctx, load);
   const dialect = yield* objectProperty(obj, 'dialect', ctx, load);
+
   return {
     ...optional('id', idOf(obj, ctx)),
     ...optional(
       'dialect',
-      Option.map(dialect, (d) => dialectOf(d.obj, d.ctx)),
+      Option.map(dialect, (located) => dialectOf(located.obj, located.ctx)),
     ),
     notes: notesOf(obj, ctx),
     ...optional('tableDirection', tableDirectionOf(obj, ctx)),
     ...optional(
       'tableSchema',
-      Option.map(schema, (s) => schemaOf(s.obj, s.ctx)),
+      Option.map(schema, (located) => schemaOf(located.obj, located.ctx)),
     ),
-    transformations: Arr.getSomes(
-      Arr.map(arrayProperty(obj, 'transformations', ctx), (t) => transformationOf(t, ctx)),
+    transformations: Array.getSomes(
+      Array.map(arrayProperty(obj, 'transformations', ctx), (jsonObject) =>
+        transformationOf(jsonObject, ctx),
+      ),
     ),
     inherited: inheritedOf(obj, ctx),
     common: commonProperties(obj, ctx),
@@ -1320,6 +1357,7 @@ const describedTable = Effect.fnUntraced(function* (obj: Obj, ctx: Ctx, load: Fe
   const url = linkProperty(obj, 'url', ctx);
   if (Option.isNone(url) || !Predicate.isString(obj['url'])) error(ctx, 'a table must have a url');
   const shared = yield* sharedProperties(obj, ctx, load);
+
   const table: Table = {
     ...shared,
     url: Option.getOrElse(url, () => ctx.base),
@@ -1332,12 +1370,13 @@ const describedGroup = Effect.fnUntraced(function* (obj: Obj, ctx: Ctx, load: Fe
   checkKeys(obj, 'TableGroup', ctx);
   const tables = yield* Effect.forEach(
     arrayProperty(obj, 'tables', ctx),
-    (t) => describedTable(t, ctx, load),
+    (jsonObject) => describedTable(jsonObject, ctx, load),
     { concurrency: 1 },
   );
-  if (!Arr.isReadonlyArrayNonEmpty(tables))
+  if (!Array.isReadonlyArrayNonEmpty(tables))
     error(ctx, 'a table group must have at least one table');
   const shared = yield* sharedProperties(obj, ctx, load);
+
   const group: TableGroup = { ...shared, tables };
   return group;
 });
@@ -1376,8 +1415,9 @@ export const decodeJson = Effect.fnUntraced(function* (
         inherited: {},
         common: {},
       };
-  const first = Arr.findFirst(issues, (i) => i.level === 'error');
+  const first = Array.findFirst(issues, (issue) => issue.level === 'error');
   if (Option.isSome(first)) return yield* new MetadataError({ message: first.value.message, url });
+
   return { group, warnings: issues };
 });
 
@@ -1417,7 +1457,7 @@ export const noFetch: Fetch = (url) =>
  * @category inheritance
  */
 export const inherit = (...levels: ReadonlyArray<Inherited>): Inherited =>
-  Arr.reduceRight(levels, noInherited, (acc, level) => ({ ...acc, ...level }));
+  Array.reduceRight(levels, noInherited, (acc, level) => ({ ...acc, ...level }));
 
 const noInherited: Inherited = {};
 
@@ -1448,16 +1488,21 @@ export const dialectOfTable = (group: TableGroup, table: Table): Dialect =>
  * @since 0.1.0
  * @category compatibility
  */
-export const languagesMatch = (a: string, b: string): boolean => {
-  if (a === 'und' || b === 'und') return true;
-  const x = a.toLowerCase().split('-');
-  const y = b.toLowerCase().split('-');
-  const n = Math.min(Arr.length(x), Arr.length(y));
-  return Arr.join(Arr.take(x, n), '-') === Arr.join(Arr.take(y, n), '-');
+export const languagesMatch = (left: string, right: string): boolean => {
+  if (left === 'und' || right === 'und') return true;
+  const firstSplitResult = left.toLowerCase().split('-');
+  const secondSplitResult = right.toLowerCase().split('-');
+  const smallest = Math.min(Array.length(firstSplitResult), Array.length(secondSplitResult));
+  return (
+    Array.join(Array.take(firstSplitResult, smallest), '-') ===
+    Array.join(Array.take(secondSplitResult, smallest), '-')
+  );
 };
 
 const titleEntries = (titles: LanguageMap): ReadonlyArray<readonly [string, string]> =>
-  Arr.flatMap(Record.toEntries(titles), ([lang, ts]) => Arr.map(ts, (t) => [lang, t] as const));
+  Array.flatMap(Record.toEntries(titles), ([lang, ts]) =>
+    Array.map(ts, (text) => [lang, text] as const),
+  );
 
 /**
  * Whether two column descriptions are compatible (§Schema Compatibility).
@@ -1465,27 +1510,27 @@ const titleEntries = (titles: LanguageMap): ReadonlyArray<readonly [string, stri
  * @since 0.1.0
  * @category compatibility
  */
-export const columnsCompatible = (a: Column, b: Column, validating: boolean): boolean => {
-  const aTitles = titleEntries(a.titles);
-  const bTitles = titleEntries(b.titles);
-  const aEmpty = a.name === undefined && !Arr.isReadonlyArrayNonEmpty(aTitles);
-  const bEmpty = b.name === undefined && !Arr.isReadonlyArrayNonEmpty(bTitles);
+export const columnsCompatible = (first: Column, second: Column, validating: boolean): boolean => {
+  const aTitles = titleEntries(first.titles);
+  const bTitles = titleEntries(second.titles);
+  const aEmpty = first.name === undefined && !Array.isReadonlyArrayNonEmpty(aTitles);
+  const bEmpty = second.name === undefined && !Array.isReadonlyArrayNonEmpty(bTitles);
   if (aEmpty || bEmpty) return true;
-  if (a.name !== undefined && a.name === b.name) return true;
+  if (first.name !== undefined && first.name === second.name) return true;
   if (
-    Arr.some(aTitles, ([la, ta]) =>
-      Arr.some(bTitles, ([lb, tb]) => ta === tb && languagesMatch(la, lb)),
+    Array.some(aTitles, ([la, ta]) =>
+      Array.some(bTitles, ([lb, tb]) => ta === tb && languagesMatch(la, lb)),
     )
   )
     return true;
   if (!validating) {
-    const nameOnly = (c: Column, ts: ReadonlyArray<unknown>) =>
-      c.name !== undefined && !Arr.isReadonlyArrayNonEmpty(ts);
-    const titlesOnly = (c: Column, ts: ReadonlyArray<unknown>) =>
-      c.name === undefined && Arr.isReadonlyArrayNonEmpty(ts);
+    const nameOnly = (current: Column, ts: ReadonlyArray<unknown>) =>
+      current.name !== undefined && !Array.isReadonlyArrayNonEmpty(ts);
+    const titlesOnly = (current: Column, ts: ReadonlyArray<unknown>) =>
+      current.name === undefined && Array.isReadonlyArrayNonEmpty(ts);
     if (
-      (nameOnly(a, aTitles) && titlesOnly(b, bTitles)) ||
-      (titlesOnly(a, aTitles) && nameOnly(b, bTitles))
+      (nameOnly(first, aTitles) && titlesOnly(second, bTitles)) ||
+      (titlesOnly(first, aTitles) && nameOnly(second, bTitles))
     )
       return true;
   }
@@ -1504,14 +1549,17 @@ export const checkCompatible = (
   embedded: ReadonlyArray<Column>,
   validating: boolean,
 ): Option.Option<string> => {
-  const real = Arr.filter(schema, (c) => !c.isVirtual);
-  if (Arr.length(real) !== Arr.length(embedded))
+  const real = Array.filter(schema, (current) => !current.isVirtual);
+  if (Array.length(real) !== Array.length(embedded))
     return Option.some(
-      `the metadata describes ${Arr.length(real)} columns but the data has ${Arr.length(embedded)}`,
+      `the metadata describes ${Array.length(real)} columns but the data has ${Array.length(embedded)}`,
     );
   return Option.map(
-    Arr.findFirstIndex(Arr.zip(real, embedded), ([a, b]) => !columnsCompatible(a, b, validating)),
-    (i) => `column ${i + 1} of the metadata is not compatible with the data's header`,
+    Array.findFirstIndex(
+      Array.zip(real, embedded),
+      ([first, second]) => !columnsCompatible(first, second, validating),
+    ),
+    (index) => `column ${index + 1} of the metadata is not compatible with the data's header`,
   );
 };
 
@@ -1523,4 +1571,4 @@ export const checkCompatible = (
  * @category compatibility
  */
 export const describes = (group: TableGroup, url: string): boolean =>
-  Arr.some(group.tables, (t) => Url.normalize(t.url) === Url.normalize(url));
+  Array.some(group.tables, (table) => Url.normalize(table.url) === Url.normalize(url));

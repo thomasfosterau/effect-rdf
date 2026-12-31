@@ -18,16 +18,16 @@ const rdfTests = path.join(suites, 'rdf-tests') + path.sep;
 const exists = fs.existsSync(path.join(rdfTests, 'rdf'));
 const IRI_ROOT = 'https://w3c.github.io/rdf-tests/';
 
-const read = Manifest.fileReader(IRI_ROOT, rdfTests, (p) =>
-  Effect.sync(() => fs.readFileSync(p, 'utf8')),
+const read = Manifest.fileReader(IRI_ROOT, rdfTests, (text) =>
+  Effect.sync(() => fs.readFileSync(text, 'utf8')),
 );
 
 const loadEntries = (manifest: string): ReadonlyArray<Manifest.Entry> =>
   exists ? Effect.runSync(Manifest.load(`${IRI_ROOT}${manifest}`, read)) : [];
 
 const chunked = (text: string, size: number): Stream.Stream<string> => {
-  const chunks = Array.from({ length: Math.ceil(text.length / size) }, (_, i) =>
-    text.slice(i * size, (i + 1) * size),
+  const chunks = Array.from({ length: Math.ceil(text.length / size) }, (_, index) =>
+    text.slice(index * size, (index + 1) * size),
   );
   return Stream.fromIterable(chunks);
 };
@@ -41,12 +41,14 @@ const rejections = Effect.fn(function* (suite: Suite, input: string, options: Op
   const streamed = yield* Effect.flip(
     Stream.runCollect(suite.syntax.parseStream(chunked(input, 7), options)),
   );
+
   return [error._tag, streamed._tag];
 });
 
 /** An evaluation test: whether the parsed graph is isomorphic to the expected result. */
 const evaluation = Effect.fn(function* (suite: Suite, dataset: Dataset.Dataset, result: string) {
   const expected = yield* suite.expected.parse(yield* read(result));
+
   return {
     isomorphic: Isomorphism.isomorphic(dataset, expected.dataset),
     message: `expected:\n${Dataset.toNQuads(expected.dataset)}\nactual:\n${Dataset.toNQuads(dataset)}`,
@@ -89,7 +91,9 @@ describe.skipIf(!exists)('Turtle / TriG conformance', () => {
                 const streamed = yield* Stream.runCollect(
                   suite.syntax.parseStream(chunked(input, size), options),
                 );
-                expect(streamed.map((q: Term.Quad) => q.key)).toEqual(quads.map((q) => q.key));
+                expect(streamed.map((quad: Term.Quad) => quad.key)).toEqual(
+                  quads.map((quad) => quad.key),
+                );
               }),
               { concurrency: 1, discard: true },
             );

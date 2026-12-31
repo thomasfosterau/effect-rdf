@@ -4,7 +4,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Iterable from 'effect/Iterable';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
@@ -94,35 +94,37 @@ export const toRdf = (expanded: Json, options: ToRdfOptions): Array<Term.Quad> =
   const nodeMap: NodeMap = { '@default': {} };
   generateNodeMap(expanded, nodeMap, issuer);
   const quads: Array<Term.Quad> = [];
-  Arr.sort(Record.keys(nodeMap), compareStrings).forEach((graphName) => {
+  Array.sort(Record.keys(nodeMap), compareStrings).forEach((graphName) => {
     const graphTerm: Option.Option<Term.Graph> =
       graphName === '@default' ? Option.some(Term.defaultGraph) : toResource(graphName);
     const graph = nodeMap[graphName];
     if (Option.isNone(graphTerm) || graph === undefined) return;
-    const g = graphTerm.value;
-    Arr.sort(Record.keys(graph), compareStrings).forEach((subject) => {
-      const s = toResource(subject);
+    const value = graphTerm.value;
+    Array.sort(Record.keys(graph), compareStrings).forEach((subject) => {
+      const resource = toResource(subject);
       const node = graph[subject];
-      if (Option.isNone(s) || node === undefined) return;
-      Arr.sort(Record.keys(node), compareStrings).forEach((property) => {
+      if (Option.isNone(resource) || node === undefined) return;
+      Array.sort(Record.keys(node), compareStrings).forEach((property) => {
         const values: Array<Json> = node[property];
         if (property === '@type') {
           values.forEach((type) => {
-            const o = toResource(type);
-            if (Option.isSome(o)) quads.push(Term.quad(s.value, rdfType, o.value, g));
+            const option = toResource(type);
+            if (Option.isSome(option))
+              quads.push(Term.quad(resource.value, rdfType, option.value, value));
           });
           return;
         }
         if (property.startsWith('@')) return;
         // Blank node predicates (generalized RDF) cannot be represented by
         // the core term model, so they are always skipped.
-        const p = isBlankNodeId(property) ? Option.none() : iriNode(property);
-        if (Option.isNone(p)) return;
+        const noneResult = isBlankNodeId(property) ? Option.none() : iriNode(property);
+        if (Option.isNone(noneResult)) return;
         values.forEach((item) => {
           const listTriples: Array<Triple> = [];
-          const o = objectToRdf(item, listTriples, issuer, options);
-          if (Option.isSome(o)) quads.push(Term.quad(s.value, p.value, o.value, g));
-          listTriples.forEach(([ls, lp, lo]) => quads.push(Term.quad(ls, lp, lo, g)));
+          const option = objectToRdf(item, listTriples, issuer, options);
+          if (Option.isSome(option))
+            quads.push(Term.quad(resource.value, noneResult.value, option.value, value));
+          listTriples.forEach(([ls, lp, lo]) => quads.push(Term.quad(ls, lp, lo, value)));
         });
       });
     });
@@ -131,7 +133,8 @@ export const toRdf = (expanded: Json, options: ToRdfOptions): Array<Term.Quad> =
   return quads;
 };
 
-const toDoubleString = (n: number): string => n.toExponential(15).replace(/(\d)0*e\+?/, '$1E');
+const toDoubleString = (count: number): string =>
+  count.toExponential(15).replace(/(\d)0*e\+?/, '$1E');
 
 const objectToRdf = (
   item: Json,
@@ -228,11 +231,11 @@ const listToRdf = (
   const bnodes = list.map(() => blankNode(issuer.issue()));
   const first = Term.namedNode(RDF_FIRST);
   const rest = Term.namedNode(RDF_REST);
-  bnodes.forEach((subject, i) => {
+  bnodes.forEach((subject, index) => {
     const embedded: Array<Triple> = [];
-    const o = objectToRdf(list[i], embedded, issuer, options);
-    if (Option.isSome(o)) triples.push([subject, first, o.value]);
-    triples.push([subject, rest, bnodes[i + 1] ?? nil]);
+    const option = objectToRdf(list[index], embedded, issuer, options);
+    if (Option.isSome(option)) triples.push([subject, first, option.value]);
+    triples.push([subject, rest, bnodes[index + 1] ?? nil]);
     embedded.forEach((triple) => triples.push(triple));
   });
   return bnodes[0] ?? nil;
@@ -252,14 +255,14 @@ export interface FromRdfOptions {
 }
 
 // A refinement chain: `termId` runs for every term of every quad converted.
-const termId = (t: Term.Term): string =>
-  Term.isBlankNode(t)
-    ? `_:${t.value}`
-    : Term.isNamedNode(t)
-      ? t.value
-      : Term.isDefaultGraph(t)
+const termId = (term: Term.Term): string =>
+  Term.isBlankNode(term)
+    ? `_:${term.value}`
+    : Term.isNamedNode(term)
+      ? term.value
+      : Term.isDefaultGraph(term)
         ? '@default'
-        : t.key;
+        : term.key;
 
 /** A walk up an `rdf:rest` chain from a usage of `rdf:nil` (fromRdf §8.6, step 6.4). */
 interface ListWalk {
@@ -296,18 +299,18 @@ export const fromRdf = (quads: Iterable<Term.Quad>, options: FromRdfOptions): Ar
   const seen = MutableHashSet.empty<string>();
   const compoundLiterals =
     Option.isSome(options.rdfDirection) && options.rdfDirection.value === 'compound-literal';
-  Iterable.forEach(quads, (q) => {
+  Iterable.forEach(quads, (quad) => {
     // One `add` per quad: a duplicate leaves the size unchanged.
     const before = MutableHashSet.size(seen);
-    if (MutableHashSet.size(MutableHashSet.add(seen, q.key)) === before) return;
-    const name = termId(q.graph);
+    if (MutableHashSet.size(MutableHashSet.add(seen, quad.key)) === before) return;
+    const name = termId(quad.graph);
     const nodeMap = getOrInit(graphMap, name, () => ({}));
     const compoundMap = getOrInit(compoundLiteralSubjects, name, () => MutableHashSet.empty());
     const usages = getOrInit(nilUsages, name, () => []);
     if (name !== '@default' && !hasOwn(defaultGraph, name)) defaultGraph[name] = { '@id': name };
-    const subject = termId(q.subject);
-    const predicate = q.predicate.value;
-    const object = q.object;
+    const subject = termId(quad.subject);
+    const predicate = quad.predicate.value;
+    const object = quad.object;
     const node = getOrInit(nodeMap, subject, () => ({ '@id': subject }));
     if (compoundLiterals && predicate === RDF_DIRECTION) {
       MutableHashSet.add(compoundMap, subject);
@@ -324,7 +327,7 @@ export const fromRdf = (quads: Iterable<Term.Quad>, options: FromRdfOptions): Ar
     const value = rdfToObject(object, options);
     const values: Array<Json> = getOrInit(node, predicate, () => []);
     let stored = value;
-    const existing = values.find((v) => deepEqual(v, value));
+    const existing = values.find((innerValue) => deepEqual(innerValue, value));
     if (existing === undefined) values.push(value);
     else stored = existing;
     if (isResource && objectId === RDF_NIL) {
@@ -402,7 +405,7 @@ export const fromRdf = (quads: Iterable<Term.Quad>, options: FromRdfOptions): Ar
   });
   const result: Array<JsonObject> = [];
   const subjects = options.ordered
-    ? Arr.sort(Record.keys(defaultGraph), compareStrings)
+    ? Array.sort(Record.keys(defaultGraph), compareStrings)
     : Record.keys(defaultGraph);
   subjects.forEach((subject) => {
     const node = defaultGraph[subject];
@@ -411,11 +414,11 @@ export const fromRdf = (quads: Iterable<Term.Quad>, options: FromRdfOptions): Ar
     if (hasOwn(graphMap, subject) && subject !== '@default' && graph !== undefined) {
       const nodes: Array<JsonObject> = (node['@graph'] = []);
       const keys = options.ordered
-        ? Arr.sort(Record.keys(graph), compareStrings)
+        ? Array.sort(Record.keys(graph), compareStrings)
         : Record.keys(graph);
-      keys.forEach((k) => {
-        const n = graph[k];
-        if (n !== undefined && !isOnlyId(n)) nodes.push(n);
+      keys.forEach((key) => {
+        const graphEntry = graph[key];
+        if (graphEntry !== undefined && !isOnlyId(graphEntry)) nodes.push(graphEntry);
       });
     }
     if (!isOnlyId(node)) result.push(node);
@@ -423,7 +426,8 @@ export const fromRdf = (quads: Iterable<Term.Quad>, options: FromRdfOptions): Ar
   return result;
 };
 
-const isOnlyId = (n: JsonObject): boolean => Record.keys(n).length === 1 && '@id' in n;
+const isOnlyId = (jsonObject: JsonObject): boolean =>
+  Record.keys(jsonObject).length === 1 && '@id' in jsonObject;
 
 const isWellFormedListNode = (
   node: JsonObject,
@@ -434,12 +438,14 @@ const isWellFormedListNode = (
   if (!isObject(referencedOnce[id])) return false;
   const first = node[RDF_FIRST];
   const rest = node[RDF_REST];
-  if (!Array.isArray(first) || first.length !== 1) return false;
-  if (!Array.isArray(rest) || rest.length !== 1) return false;
-  return Record.keys(node).every((k) => {
-    if (k === '@id' || k === RDF_FIRST || k === RDF_REST) return true;
-    const t = node['@type'];
-    return k === '@type' && Array.isArray(t) && t.length === 1 && t[0] === RDF_LIST;
+  if (!globalThis.Array.isArray(first) || first.length !== 1) return false;
+  if (!globalThis.Array.isArray(rest) || rest.length !== 1) return false;
+  return Record.keys(node).every((key) => {
+    if (key === '@id' || key === RDF_FIRST || key === RDF_REST) return true;
+    const type = node['@type'];
+    return (
+      key === '@type' && globalThis.Array.isArray(type) && type.length === 1 && type[0] === RDF_LIST
+    );
   });
 };
 
@@ -461,12 +467,12 @@ const rdfToObject = (object: Term.Object, options: FromRdfOptions): JsonObject =
       else if (converted === 'false' || converted === '0') converted = false;
       else type = Option.some(datatype);
     } else if (datatype === XSD_INTEGER && /^[+-]?[0-9]+$/.test(converted)) {
-      const n = Number(converted);
-      if (Number.isSafeInteger(n)) converted = n;
+      const count = Number(converted);
+      if (Number.isSafeInteger(count)) converted = count;
       else type = Option.some(datatype);
     } else if (datatype === XSD_DOUBLE && DOUBLE_RE.test(converted)) {
-      const n = Number(converted.replace(/INF$/, 'Infinity'));
-      if (Number.isFinite(n)) converted = n;
+      const count = Number(converted.replace(/INF$/, 'Infinity'));
+      if (Number.isFinite(count)) converted = count;
       else type = Option.some(datatype);
     } else if (object.language === '') {
       type = Option.some(datatype);
@@ -480,10 +486,10 @@ const rdfToObject = (object: Term.Object, options: FromRdfOptions): JsonObject =
     options.rdfDirection.value === 'i18n-datatype'
   ) {
     const fragment = datatype.slice(I18N.length);
-    const i = fragment.indexOf('_');
-    const language = i === -1 ? fragment : fragment.slice(0, i);
+    const found = fragment.indexOf('_');
+    const language = found === -1 ? fragment : fragment.slice(0, found);
     if (language !== '') result['@language'] = language;
-    if (i !== -1) result['@direction'] = fragment.slice(i + 1);
+    if (found !== -1) result['@direction'] = fragment.slice(found + 1);
     type = Option.none();
   } else if (object.language !== '') {
     result['@language'] = object.language;

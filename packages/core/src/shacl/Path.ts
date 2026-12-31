@@ -5,7 +5,7 @@
  * @since 0.1.0
  */
 import { Dataset, Term, Vocab } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import { constVoid, pipe } from 'effect/Function';
 import * as Iterable from 'effect/Iterable';
 import * as Match from 'effect/Match';
@@ -169,31 +169,34 @@ export const zeroOrOne = (path: Path): ZeroOrOnePath => ({ _tag: 'ZeroOrOnePath'
 // Utilities
 // -----------------------------------------------------------------------------
 
-const isPredicatePath = (p: Path): p is PredicatePath => Predicate.isTagged(p, 'PredicatePath');
-const isSequencePath = (p: Path): p is SequencePath => Predicate.isTagged(p, 'SequencePath');
-const isAlternativePath = (p: Path): p is AlternativePath =>
-  Predicate.isTagged(p, 'AlternativePath');
+const isPredicatePath = (path: Path): path is PredicatePath =>
+  Predicate.isTagged(path, 'PredicatePath');
+const isSequencePath = (path: Path): path is SequencePath =>
+  Predicate.isTagged(path, 'SequencePath');
+const isAlternativePath = (path: Path): path is AlternativePath =>
+  Predicate.isTagged(path, 'AlternativePath');
 
 // Built once: `equals` recurses through every sub-path.
-const equalsMatch: (a: Path, b: Path) => boolean = Match.fn((a: Path, _b: Path) => a).pipe(
+const equalsMatch: (a: Path, b: Path) => boolean = Match.fn((path: Path, _b: Path) => path).pipe(
   Match.tag(
     'PredicatePath',
-    (first, _a, b) => isPredicatePath(b) && first.predicate.value === b.predicate.value,
+    (first, _a, path) => isPredicatePath(path) && first.predicate.value === path.predicate.value,
   ),
   Match.tag(
     'SequencePath',
-    (first, _a, b) => isSequencePath(b) && pathsEqual(first.paths, b.paths),
+    (first, _a, path) => isSequencePath(path) && pathsEqual(first.paths, path.paths),
   ),
   Match.tag(
     'AlternativePath',
-    (first, _a, b) => isAlternativePath(b) && pathsEqual(first.paths, b.paths),
+    (first, _a, path) => isAlternativePath(path) && pathsEqual(first.paths, path.paths),
   ),
   Match.orElse(
-    (first, _a, b) => 'path' in b && first._tag === b._tag && equals(first.path, b.path),
+    (first, _a, path) =>
+      'path' in path && first._tag === path._tag && equals(first.path, path.path),
   ),
 );
 
-const pathsEqual = Arr.makeEquivalence<Path>((a, b) => equals(a, b));
+const pathsEqual = Array.makeEquivalence<Path>((left, right) => equals(left, right));
 
 /**
  * Structural equality of paths.
@@ -201,7 +204,7 @@ const pathsEqual = Arr.makeEquivalence<Path>((a, b) => equals(a, b));
  * @since 0.1.0
  * @category equivalence
  */
-export const equals = (a: Path, b: Path): boolean => equalsMatch(a, b);
+export const equals = (left: Path, right: Path): boolean => equalsMatch(left, right);
 
 /**
  * Renders a path in SPARQL property path syntax, e.g. `^<p>/<q>*`.
@@ -210,7 +213,7 @@ export const equals = (a: Path, b: Path): boolean => equalsMatch(a, b);
  * @category formatting
  */
 export const toSparql = (self: Path): string => {
-  const wrap = (p: Path) => ('paths' in p ? `(${toSparql(p)})` : toSparql(p));
+  const wrap = (path: Path) => ('paths' in path ? `(${toSparql(path)})` : toSparql(path));
   return Match.value(self).pipe(
     Match.tag('PredicatePath', (node) => node.predicate.key),
     Match.tag('SequencePath', (node) => node.paths.map(wrap).join('/')),
@@ -268,8 +271,9 @@ const closure = (
   Iterable.forEach(Iterable.unfold(first, advance), constVoid);
 };
 
-const isInversePath = (p: Path): p is InversePath => Predicate.isTagged(p, 'InversePath');
-const isZeroOrOnePath = (p: Path): p is ZeroOrOnePath => Predicate.isTagged(p, 'ZeroOrOnePath');
+const isInversePath = (path: Path): path is InversePath => Predicate.isTagged(path, 'InversePath');
+const isZeroOrOnePath = (path: Path): path is ZeroOrOnePath =>
+  Predicate.isTagged(path, 'ZeroOrOnePath');
 
 const stepPredicate = (
   path: PredicatePath,
@@ -280,12 +284,12 @@ const stepPredicate = (
   const out: Nodes = MutableHashMap.empty();
   MutableHashMap.forEach(nodes, (node) => {
     if (isInverse)
-      Arr.forEach(Dataset.match(data, { predicate: path.predicate, object: node }), (q) =>
-        addNode(out, q.subject),
+      Array.forEach(Dataset.match(data, { predicate: path.predicate, object: node }), (quad) =>
+        addNode(out, quad.subject),
       );
     else if (!Term.isLiteral(node))
-      Arr.forEach(Dataset.match(data, { subject: node, predicate: path.predicate }), (q) =>
-        addNode(out, q.object),
+      Array.forEach(Dataset.match(data, { subject: node, predicate: path.predicate }), (quad) =>
+        addNode(out, quad.object),
       );
   });
   return out;
@@ -298,7 +302,7 @@ const stepAlternative = (
   isInverse: boolean,
 ): Nodes => {
   const out: Nodes = MutableHashMap.empty();
-  Arr.forEach(path.paths, (p) => addAll(out, step(p, data, nodes, isInverse)));
+  Array.forEach(path.paths, (part) => addAll(out, step(part, data, nodes, isInverse)));
   return out;
 };
 
@@ -322,8 +326,10 @@ const stepRepeat = (
 const step = (segment: Path, data: Dataset.Dataset, nodes: Nodes, isInverse: boolean): Nodes => {
   if (isPredicatePath(segment)) return stepPredicate(segment, data, nodes, isInverse);
   if (isSequencePath(segment))
-    return Arr.reduce(isInverse ? segment.paths.toReversed() : segment.paths, nodes, (current, p) =>
-      step(p, data, current, isInverse),
+    return Array.reduce(
+      isInverse ? segment.paths.toReversed() : segment.paths,
+      nodes,
+      (current, path) => step(path, data, current, isInverse),
     );
   if (isAlternativePath(segment)) return stepAlternative(segment, data, nodes, isInverse);
   if (isInversePath(segment)) return step(segment.path, data, nodes, !isInverse);
@@ -342,7 +348,7 @@ export const evaluate = (
   focus: Term.GroundTerm,
   path: Path,
 ): ReadonlyArray<Term.GroundTerm> =>
-  Arr.fromIterable(
+  Array.fromIterable(
     MutableHashMap.values(step(path, data, MutableHashMap.make([focus.key, focus]), false)),
   );
 
@@ -378,8 +384,8 @@ export const fromRdf = (
   node: Term.Term,
 ): Result.Result<Path, PathSyntaxError> => {
   const visiting = MutableHashSet.empty<string>();
-  const bad = (n: Term.Term, message: string): never => {
-    throw new PathSyntaxError(n, message);
+  const bad = (term: Term.Term, message: string): never => {
+    throw new PathSyntaxError(term, message);
   };
   const readList = (owner: Term.Term, head: Term.Term, kind: string): ReadonlyArray<Path> => {
     const items = Term.isObject(head) ? Dataset.list(graph, head) : Option.none();
@@ -388,43 +394,49 @@ export const fromRdf = (
       return bad(owner, `${kind} path ${owner.key} must have at least two members`);
     return items.value.map(go);
   };
-  const go = (n: Term.Term): Path => {
-    if (Term.isNamedNode(n)) return predicate(n);
-    if (!Term.isBlankNode(n)) return bad(n, `${n.key} is not a valid SHACL path`);
-    if (MutableHashSet.has(visiting, n.key)) return bad(n, `${n.key} is a recursive path`);
-    MutableHashSet.add(visiting, n.key);
-    const read = Result.try(() => readNode(n));
-    MutableHashSet.remove(visiting, n.key);
+  const go = (term: Term.Term): Path => {
+    if (Term.isNamedNode(term)) return predicate(term);
+    if (!Term.isBlankNode(term)) return bad(term, `${term.key} is not a valid SHACL path`);
+    if (MutableHashSet.has(visiting, term.key)) return bad(term, `${term.key} is a recursive path`);
+    MutableHashSet.add(visiting, term.key);
+    const read = Result.try(() => readNode(term));
+    MutableHashSet.remove(visiting, term.key);
     if (Result.isFailure(read)) throw read.failure;
     return read.success;
   };
-  const readNode = (n: Term.BlankNode): Path => {
-    if (Arr.isReadonlyArrayNonEmpty(Dataset.match(graph, { subject: n, predicate: rdf.first }))) {
-      return sequence(...readList(n, n, 'sequence'));
+  const readNode = (blankNode: Term.BlankNode): Path => {
+    if (
+      Array.isReadonlyArrayNonEmpty(
+        Dataset.match(graph, { subject: blankNode, predicate: rdf.first }),
+      )
+    ) {
+      return sequence(...readList(blankNode, blankNode, 'sequence'));
     }
-    const single = (p: Term.NamedNode): Option.Option<Term.Term> => {
-      const values = Dataset.objectsOf(graph, n, p);
-      if (values.length > 1) bad(n, `${n.key} has multiple values for ${p.key}`);
-      return Arr.head(values);
+    const single = (namedNode: Term.NamedNode): Option.Option<Term.Term> => {
+      const values = Dataset.objectsOf(graph, blankNode, namedNode);
+      if (values.length > 1)
+        bad(blankNode, `${blankNode.key} has multiple values for ${namedNode.key}`);
+      return Array.head(values);
     };
-    const unary = (p: Term.NamedNode, make: (inner: Path) => Path) => (): Option.Option<Path> =>
-      Option.map(single(p), (inner) => make(go(inner)));
+    const unary =
+      (namedNode: Term.NamedNode, make: (inner: Path) => Path) => (): Option.Option<Path> =>
+        Option.map(single(namedNode), (inner) => make(go(inner)));
     return pipe(
       Option.map(single(sh.alternativePath), (alt) =>
-        alternative(...readList(n, alt, 'alternative')),
+        alternative(...readList(blankNode, alt, 'alternative')),
       ),
       Option.orElse(unary(sh.inversePath, inverse)),
       Option.orElse(unary(sh.zeroOrMorePath, zeroOrMore)),
       Option.orElse(unary(sh.oneOrMorePath, oneOrMore)),
       Option.orElse(unary(sh.zeroOrOnePath, zeroOrOne)),
-      Option.getOrElse(() => bad(n, `${n.key} is not a valid SHACL path`)),
+      Option.getOrElse(() => bad(blankNode, `${blankNode.key} is not a valid SHACL path`)),
     );
   };
   return Result.try({
     try: () => go(node),
-    catch: (e) => {
-      if (e instanceof PathSyntaxError) return e;
-      throw e;
+    catch: (entry) => {
+      if (entry instanceof PathSyntaxError) return entry;
+      throw entry;
     },
   });
 };
@@ -451,30 +463,32 @@ export const toRdf = (self: Path, graph: Term.Graph = Term.defaultGraph): PathRd
   const quads: Array<Term.Quad> = [];
   const list = (items: ReadonlyArray<Path>): Term.NamedNode | Term.BlankNode => {
     const nodes = items.map(() => Term.blankNode());
-    Arr.forEach(Arr.zip(nodes, items), ([node, item], i) => {
+    Array.forEach(Array.zip(nodes, items), ([node, item], index) => {
       quads.push(Term.quad(node, rdf.first, go(item), graph));
-      quads.push(Term.quad(node, rdf.rest, nodes[i + 1] ?? rdf.nil, graph));
+      quads.push(Term.quad(node, rdf.rest, nodes[index + 1] ?? rdf.nil, graph));
     });
     return nodes[0] ?? rdf.nil;
   };
-  const unary = (p: Term.NamedNode, inner: Path) => {
-    const b = Term.blankNode();
-    quads.push(Term.quad(b, p, go(inner), graph));
-    return b;
+  const unary = (namedNode: Term.NamedNode, inner: Path) => {
+    const blankNode = Term.blankNode();
+    quads.push(Term.quad(blankNode, namedNode, go(inner), graph));
+    return blankNode;
   };
   const go = (node: Path): Term.NamedNode | Term.BlankNode => {
     return Match.value(node).pipe(
-      Match.tag('PredicatePath', (p) => p.predicate),
-      Match.tag('SequencePath', (p) => list(p.paths)),
-      Match.tag('AlternativePath', (p) => {
-        const b = Term.blankNode();
-        quads.push(Term.quad(b, sh.alternativePath, list(p.paths), graph));
-        return b;
+      Match.tag('PredicatePath', (predicatePath) => predicatePath.predicate),
+      Match.tag('SequencePath', (sequencePath) => list(sequencePath.paths)),
+      Match.tag('AlternativePath', (alternativePath) => {
+        const blankNode = Term.blankNode();
+        quads.push(Term.quad(blankNode, sh.alternativePath, list(alternativePath.paths), graph));
+        return blankNode;
       }),
-      Match.tag('InversePath', (p) => unary(sh.inversePath, p.path)),
-      Match.tag('ZeroOrMorePath', (p) => unary(sh.zeroOrMorePath, p.path)),
-      Match.tag('OneOrMorePath', (p) => unary(sh.oneOrMorePath, p.path)),
-      Match.tag('ZeroOrOnePath', (p) => unary(sh.zeroOrOnePath, p.path)),
+      Match.tag('InversePath', (inversePath) => unary(sh.inversePath, inversePath.path)),
+      Match.tag('ZeroOrMorePath', (zeroOrMorePath) =>
+        unary(sh.zeroOrMorePath, zeroOrMorePath.path),
+      ),
+      Match.tag('OneOrMorePath', (oneOrMorePath) => unary(sh.oneOrMorePath, oneOrMorePath.path)),
+      Match.tag('ZeroOrOnePath', (zeroOrOnePath) => unary(sh.zeroOrOnePath, zeroOrOnePath.path)),
       Match.exhaustive,
     );
   };

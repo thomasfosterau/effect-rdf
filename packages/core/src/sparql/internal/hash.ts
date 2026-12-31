@@ -5,17 +5,18 @@
  * @internal
  */
 
-const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 const hex = (bytes: Uint8Array): string =>
-  Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  Array.from(bytes, (index) => index.toString(16).padStart(2, '0')).join('');
 
 /** `0 … n - 1`. */
-const range = (n: number): ReadonlyArray<number> => Array.from({ length: n }, (_, i) => i);
+const range = (count: number): ReadonlyArray<number> =>
+  Array.from({ length: count }, (_, index) => index);
 
 /** The offsets of the `blockSize`-byte blocks of a padded message. */
-const blocks = (m: Uint8Array, blockSize: number): ReadonlyArray<number> =>
-  range(m.length / blockSize).map((b) => b * blockSize);
+const blocks = (bytes: Uint8Array, blockSize: number): ReadonlyArray<number> =>
+  range(bytes.length / blockSize).map((bound) => bound * blockSize);
 
 const pad = (msg: Uint8Array, blockSize: number, lengthBytes: number, littleEndian: boolean) => {
   const bitLen = BigInt(msg.length) * 8n;
@@ -23,20 +24,20 @@ const pad = (msg: Uint8Array, blockSize: number, lengthBytes: number, littleEndi
   const out = new Uint8Array(total);
   out.set(msg);
   out[msg.length] = 0x80;
-  range(lengthBytes).forEach((i) => {
-    const byte = Number((bitLen >> BigInt(8 * i)) & 0xffn);
-    if (littleEndian) out[total - lengthBytes + i] = byte;
-    else out[total - 1 - i] = byte;
+  range(lengthBytes).forEach((index) => {
+    const byte = Number((bitLen >> BigInt(8 * index)) & 0xffn);
+    if (littleEndian) out[total - lengthBytes + index] = byte;
+    else out[total - 1 - index] = byte;
   });
   return out;
 };
 
-const rotl = (x: number, n: number) => (x << n) | (x >>> (32 - n));
-const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+const rotl = (xValue: number, count: number) => (xValue << count) | (xValue >>> (32 - count));
+const rotr = (xValue: number, count: number) => (xValue >>> count) | (xValue << (32 - count));
 
 /** Big-endian 32-bit words of a digest, as hex. */
 const hexWords = (words: ReadonlyArray<number>): string =>
-  words.map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+  words.map((word) => (word >>> 0).toString(16).padStart(8, '0')).join('');
 
 // --- MD5 ---------------------------------------------------------------------
 
@@ -54,47 +55,60 @@ interface Md5Step {
   readonly g: number;
 }
 
-const MD5_STEPS: ReadonlyArray<Md5Step> = MD5_S.map((s, i) => ({
-  i,
-  k: Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) | 0,
-  s,
-  g: i < 16 ? i : i < 32 ? (5 * i + 1) % 16 : i < 48 ? (3 * i + 5) % 16 : (7 * i) % 16,
+const MD5_STEPS: ReadonlyArray<Md5Step> = MD5_S.map((start, index) => ({
+  i: index,
+  k: Math.floor(Math.abs(Math.sin(index + 1)) * 2 ** 32) | 0,
+  s: start,
+  g:
+    index < 16
+      ? index
+      : index < 32
+        ? (5 * index + 1) % 16
+        : index < 48
+          ? (3 * index + 5) % 16
+          : (7 * index) % 16,
 }));
 
 export const md5 = (input: string): string => {
-  const m = pad(utf8(input), 64, 8, true);
+  const bytes = pad(utf8(input), 64, 8, true);
   let a0 = 0x67452301;
   let b0 = 0xefcdab89 | 0;
   let c0 = 0x98badcfe | 0;
   let d0 = 0x10325476;
-  const view = new DataView(m.buffer);
-  blocks(m, 64).forEach((off) => {
-    let a = a0;
-    let b = b0;
-    let c = c0;
-    let d = d0;
-    MD5_STEPS.forEach(({ i, k, s, g }) => {
-      const f =
-        i < 16
-          ? (b & c) | (~b & d)
-          : i < 32
-            ? (d & b) | (~d & c)
-            : i < 48
-              ? b ^ c ^ d
-              : c ^ (b | ~d);
-      const tmp = d;
-      d = c;
-      c = b;
-      b = (b + rotl((a + f + k + (view.getUint32(off + g * 4, true) | 0)) | 0, s)) | 0;
-      a = tmp;
+  const view = new DataView(bytes.buffer);
+  blocks(bytes, 64).forEach((off) => {
+    let currentA0 = a0;
+    let currentB0 = b0;
+    let currentC0 = c0;
+    let currentD0 = d0;
+    MD5_STEPS.forEach(({ i: index, k: position, s: start, g: group }) => {
+      const combined =
+        index < 16
+          ? (currentB0 & currentC0) | (~currentB0 & currentD0)
+          : index < 32
+            ? (currentD0 & currentB0) | (~currentD0 & currentC0)
+            : index < 48
+              ? currentB0 ^ currentC0 ^ currentD0
+              : currentC0 ^ (currentB0 | ~currentD0);
+      const tmp = currentD0;
+      currentD0 = currentC0;
+      currentC0 = currentB0;
+      currentB0 =
+        (currentB0 +
+          rotl(
+            (currentA0 + combined + position + (view.getUint32(off + group * 4, true) | 0)) | 0,
+            start,
+          )) |
+        0;
+      currentA0 = tmp;
     });
-    a0 = (a0 + a) | 0;
-    b0 = (b0 + b) | 0;
-    c0 = (c0 + c) | 0;
-    d0 = (d0 + d) | 0;
+    a0 = (a0 + currentA0) | 0;
+    b0 = (b0 + currentB0) | 0;
+    c0 = (c0 + currentC0) | 0;
+    d0 = (d0 + currentD0) | 0;
   });
   const out = new DataView(new ArrayBuffer(16));
-  [a0, b0, c0, d0].forEach((x, i) => out.setUint32(i * 4, x >>> 0, true));
+  [a0, b0, c0, d0].forEach((xValue, index) => out.setUint32(index * 4, xValue >>> 0, true));
   return hex(new Uint8Array(out.buffer));
 };
 
@@ -106,49 +120,59 @@ const SCHEDULE_64 = range(64).slice(16);
 const SHA1_ROUNDS = range(80);
 
 export const sha1 = (input: string): string => {
-  const m = pad(utf8(input), 64, 8, false);
+  const bytes = pad(utf8(input), 64, 8, false);
   let h0 = 0x67452301;
   let h1 = 0xefcdab89 | 0;
   let h2 = 0x98badcfe | 0;
   let h3 = 0x10325476;
   let h4 = 0xc3d2e1f0 | 0;
-  const view = new DataView(m.buffer);
+  const view = new DataView(bytes.buffer);
   // The message schedule, 80 words.
-  const w = new DataView(new ArrayBuffer(80 * 4));
-  const word = (i: number) => w.getInt32(i * 4);
-  blocks(m, 64).forEach((off) => {
-    ROUNDS_16.forEach((i) => w.setInt32(i * 4, view.getUint32(off + i * 4) | 0));
-    SCHEDULE_80.forEach((i) =>
-      w.setInt32(i * 4, rotl(word(i - 3) ^ word(i - 8) ^ word(i - 14) ^ word(i - 16), 1)),
+  const dataView = new DataView(new ArrayBuffer(80 * 4));
+  const word = (index: number) => dataView.getInt32(index * 4);
+  blocks(bytes, 64).forEach((off) => {
+    ROUNDS_16.forEach((index) => dataView.setInt32(index * 4, view.getUint32(off + index * 4) | 0));
+    SCHEDULE_80.forEach((index) =>
+      dataView.setInt32(
+        index * 4,
+        rotl(word(index - 3) ^ word(index - 8) ^ word(index - 14) ^ word(index - 16), 1),
+      ),
     );
-    let a = h0;
-    let b = h1;
-    let c = h2;
-    let d = h3;
-    let e = h4;
-    SHA1_ROUNDS.forEach((i) => {
-      const f =
-        i < 20
-          ? (b & c) | (~b & d)
-          : i < 40
-            ? b ^ c ^ d
-            : i < 60
-              ? (b & c) | (b & d) | (c & d)
-              : b ^ c ^ d;
-      const k =
-        i < 20 ? 0x5a827999 : i < 40 ? 0x6ed9eba1 : i < 60 ? 0x8f1bbcdc | 0 : 0xca62c1d6 | 0;
-      const t = (rotl(a, 5) + f + e + k + word(i)) | 0;
-      e = d;
-      d = c;
-      c = rotl(b, 30);
-      b = a;
-      a = t;
+    let currentH0 = h0;
+    let currentH1 = h1;
+    let currentH2 = h2;
+    let currentH3 = h3;
+    let currentH4 = h4;
+    SHA1_ROUNDS.forEach((index) => {
+      const firstCombined =
+        index < 20
+          ? (currentH1 & currentH2) | (~currentH1 & currentH3)
+          : index < 40
+            ? currentH1 ^ currentH2 ^ currentH3
+            : index < 60
+              ? (currentH1 & currentH2) | (currentH1 & currentH3) | (currentH2 & currentH3)
+              : currentH1 ^ currentH2 ^ currentH3;
+      const secondCombined =
+        index < 20
+          ? 0x5a827999
+          : index < 40
+            ? 0x6ed9eba1
+            : index < 60
+              ? 0x8f1bbcdc | 0
+              : 0xca62c1d6 | 0;
+      const thirdCombined =
+        (rotl(currentH0, 5) + firstCombined + currentH4 + secondCombined + word(index)) | 0;
+      currentH4 = currentH3;
+      currentH3 = currentH2;
+      currentH2 = rotl(currentH1, 30);
+      currentH1 = currentH0;
+      currentH0 = thirdCombined;
     });
-    h0 = (h0 + a) | 0;
-    h1 = (h1 + b) | 0;
-    h2 = (h2 + c) | 0;
-    h3 = (h3 + d) | 0;
-    h4 = (h4 + e) | 0;
+    h0 = (h0 + currentH0) | 0;
+    h1 = (h1 + currentH1) | 0;
+    h2 = (h2 + currentH2) | 0;
+    h3 = (h3 + currentH3) | 0;
+    h4 = (h4 + currentH4) | 0;
   });
   return hexWords([h0, h1, h2, h3, h4]);
 };
@@ -164,10 +188,10 @@ const K256 = [
   0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
   0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-].map((x) => x | 0);
+].map((xValue) => xValue | 0);
 
 export const sha256 = (input: string): string => {
-  const m = pad(utf8(input), 64, 8, false);
+  const bytes = pad(utf8(input), 64, 8, false);
   let h0 = 0x6a09e667;
   let h1 = 0xbb67ae85 | 0;
   let h2 = 0x3c6ef372;
@@ -176,50 +200,50 @@ export const sha256 = (input: string): string => {
   let h5 = 0x9b05688c | 0;
   let h6 = 0x1f83d9ab;
   let h7 = 0x5be0cd19;
-  const view = new DataView(m.buffer);
+  const view = new DataView(bytes.buffer);
   // The message schedule, 64 words.
-  const w = new DataView(new ArrayBuffer(64 * 4));
-  const word = (i: number) => w.getInt32(i * 4);
-  blocks(m, 64).forEach((off) => {
-    ROUNDS_16.forEach((i) => w.setInt32(i * 4, view.getUint32(off + i * 4) | 0));
-    SCHEDULE_64.forEach((i) => {
-      const x = word(i - 15);
-      const y = word(i - 2);
-      const s0 = rotr(x, 7) ^ rotr(x, 18) ^ (x >>> 3);
-      const s1 = rotr(y, 17) ^ rotr(y, 19) ^ (y >>> 10);
-      w.setInt32(i * 4, (word(i - 16) + s0 + word(i - 7) + s1) | 0);
+  const dataView = new DataView(new ArrayBuffer(64 * 4));
+  const word = (index: number) => dataView.getInt32(index * 4);
+  blocks(bytes, 64).forEach((off) => {
+    ROUNDS_16.forEach((index) => dataView.setInt32(index * 4, view.getUint32(off + index * 4) | 0));
+    SCHEDULE_64.forEach((index) => {
+      const xValue = word(index - 15);
+      const yValue = word(index - 2);
+      const s0 = rotr(xValue, 7) ^ rotr(xValue, 18) ^ (xValue >>> 3);
+      const s1 = rotr(yValue, 17) ^ rotr(yValue, 19) ^ (yValue >>> 10);
+      dataView.setInt32(index * 4, (word(index - 16) + s0 + word(index - 7) + s1) | 0);
     });
-    let a = h0;
-    let b = h1;
-    let c = h2;
-    let d = h3;
-    let e = h4;
-    let f = h5;
-    let g = h6;
+    let currentH0 = h0;
+    let currentH1 = h1;
+    let currentH2 = h2;
+    let currentH3 = h3;
+    let currentH4 = h4;
+    let currentH5 = h5;
+    let currentH6 = h6;
     let hh = h7;
-    K256.forEach((k, i) => {
-      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-      const ch = (e & f) ^ (~e & g);
-      const t1 = (hh + S1 + ch + k + word(i)) | 0;
-      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
+    K256.forEach((position, index) => {
+      const S1 = rotr(currentH4, 6) ^ rotr(currentH4, 11) ^ rotr(currentH4, 25);
+      const ch = (currentH4 & currentH5) ^ (~currentH4 & currentH6);
+      const t1 = (hh + S1 + ch + position + word(index)) | 0;
+      const S0 = rotr(currentH0, 2) ^ rotr(currentH0, 13) ^ rotr(currentH0, 22);
+      const maj = (currentH0 & currentH1) ^ (currentH0 & currentH2) ^ (currentH1 & currentH2);
       const t2 = (S0 + maj) | 0;
-      hh = g;
-      g = f;
-      f = e;
-      e = (d + t1) | 0;
-      d = c;
-      c = b;
-      b = a;
-      a = (t1 + t2) | 0;
+      hh = currentH6;
+      currentH6 = currentH5;
+      currentH5 = currentH4;
+      currentH4 = (currentH3 + t1) | 0;
+      currentH3 = currentH2;
+      currentH2 = currentH1;
+      currentH1 = currentH0;
+      currentH0 = (t1 + t2) | 0;
     });
-    h0 = (h0 + a) | 0;
-    h1 = (h1 + b) | 0;
-    h2 = (h2 + c) | 0;
-    h3 = (h3 + d) | 0;
-    h4 = (h4 + e) | 0;
-    h5 = (h5 + f) | 0;
-    h6 = (h6 + g) | 0;
+    h0 = (h0 + currentH0) | 0;
+    h1 = (h1 + currentH1) | 0;
+    h2 = (h2 + currentH2) | 0;
+    h3 = (h3 + currentH3) | 0;
+    h4 = (h4 + currentH4) | 0;
+    h5 = (h5 + currentH5) | 0;
+    h6 = (h6 + currentH6) | 0;
     h7 = (h7 + hh) | 0;
   });
   return hexWords([h0, h1, h2, h3, h4, h5, h6, h7]);
@@ -311,7 +335,8 @@ const K512 = [
 ].map((h) => BigInt(`0x${h}`));
 
 const MASK64 = (1n << 64n) - 1n;
-const rotr64 = (x: bigint, n: bigint) => ((x >> n) | (x << (64n - n))) & MASK64;
+const rotr64 = (xValue: bigint, count: bigint) =>
+  ((xValue >> count) | (xValue << (64n - count))) & MASK64;
 
 const SCHEDULE_512 = range(80).slice(16);
 
@@ -319,61 +344,63 @@ const SCHEDULE_512 = range(80).slice(16);
 type State512 = readonly [bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint];
 
 const sha512core = (input: string, init: State512, outWords: number): string => {
-  const m = pad(utf8(input), 128, 16, false);
-  let h = init;
-  const view = new DataView(m.buffer);
+  const bytes = pad(utf8(input), 128, 16, false);
+  let currentInit = init;
+  const view = new DataView(bytes.buffer);
   // The message schedule, 80 words.
-  const w = new DataView(new ArrayBuffer(80 * 8));
-  const word = (i: number) => w.getBigUint64(i * 8);
-  blocks(m, 128).forEach((off) => {
-    ROUNDS_16.forEach((i) => w.setBigUint64(i * 8, view.getBigUint64(off + i * 8)));
-    SCHEDULE_512.forEach((i) => {
-      const x = word(i - 15);
-      const y = word(i - 2);
-      const s0 = rotr64(x, 1n) ^ rotr64(x, 8n) ^ (x >> 7n);
-      const s1 = rotr64(y, 19n) ^ rotr64(y, 61n) ^ (y >> 6n);
-      w.setBigUint64(i * 8, (word(i - 16) + s0 + word(i - 7) + s1) & MASK64);
+  const dataView = new DataView(new ArrayBuffer(80 * 8));
+  const word = (index: number) => dataView.getBigUint64(index * 8);
+  blocks(bytes, 128).forEach((off) => {
+    ROUNDS_16.forEach((index) =>
+      dataView.setBigUint64(index * 8, view.getBigUint64(off + index * 8)),
+    );
+    SCHEDULE_512.forEach((index) => {
+      const xValue = word(index - 15);
+      const yValue = word(index - 2);
+      const s0 = rotr64(xValue, 1n) ^ rotr64(xValue, 8n) ^ (xValue >> 7n);
+      const s1 = rotr64(yValue, 19n) ^ rotr64(yValue, 61n) ^ (yValue >> 6n);
+      dataView.setBigUint64(index * 8, (word(index - 16) + s0 + word(index - 7) + s1) & MASK64);
     });
-    let [a, b, c, d, e, f, g, hh] = h;
-    K512.forEach((k, i) => {
-      const S1 = rotr64(e, 14n) ^ rotr64(e, 18n) ^ rotr64(e, 41n);
-      const ch = (e & f) ^ (~e & MASK64 & g);
-      const t1 = (hh + S1 + ch + k + word(i)) & MASK64;
-      const S0 = rotr64(a, 28n) ^ rotr64(a, 34n) ^ rotr64(a, 39n);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
+    let [first, second, third, delta, end, value, group, hh] = currentInit;
+    K512.forEach((position, index) => {
+      const S1 = rotr64(end, 14n) ^ rotr64(end, 18n) ^ rotr64(end, 41n);
+      const ch = (end & value) ^ (~end & MASK64 & group);
+      const t1 = (hh + S1 + ch + position + word(index)) & MASK64;
+      const S0 = rotr64(first, 28n) ^ rotr64(first, 34n) ^ rotr64(first, 39n);
+      const maj = (first & second) ^ (first & third) ^ (second & third);
       const t2 = (S0 + maj) & MASK64;
-      hh = g;
-      g = f;
-      f = e;
-      e = (d + t1) & MASK64;
-      d = c;
-      c = b;
-      b = a;
-      a = (t1 + t2) & MASK64;
+      hh = group;
+      group = value;
+      value = end;
+      end = (delta + t1) & MASK64;
+      delta = third;
+      third = second;
+      second = first;
+      first = (t1 + t2) & MASK64;
     });
-    const [h0, h1, h2, h3, h4, h5, h6, h7] = h;
-    h = [
-      (h0 + a) & MASK64,
-      (h1 + b) & MASK64,
-      (h2 + c) & MASK64,
-      (h3 + d) & MASK64,
-      (h4 + e) & MASK64,
-      (h5 + f) & MASK64,
-      (h6 + g) & MASK64,
+    const [h0, h1, h2, h3, h4, h5, h6, h7] = currentInit;
+    currentInit = [
+      (h0 + first) & MASK64,
+      (h1 + second) & MASK64,
+      (h2 + third) & MASK64,
+      (h3 + delta) & MASK64,
+      (h4 + end) & MASK64,
+      (h5 + value) & MASK64,
+      (h6 + group) & MASK64,
       (h7 + hh) & MASK64,
     ];
   });
-  return h
+  return currentInit
     .slice(0, outWords)
-    .map((x) => x.toString(16).padStart(16, '0'))
+    .map((xValue) => xValue.toString(16).padStart(16, '0'))
     .join('');
 };
 
-const big = (x: string): bigint => BigInt(`0x${x}`);
+const big = (text: string): bigint => BigInt(`0x${text}`);
 
 /** A SHA-512 initial state, from its hex words. */
 const state512 = (
-  ...[a, b, c, d, e, f, g, h]: readonly [
+  ...[left, right, character, digits, entry, field, text, h]: readonly [
     string,
     string,
     string,
@@ -383,7 +410,16 @@ const state512 = (
     string,
     string,
   ]
-): State512 => [big(a), big(b), big(c), big(d), big(e), big(f), big(g), big(h)];
+): State512 => [
+  big(left),
+  big(right),
+  big(character),
+  big(digits),
+  big(entry),
+  big(field),
+  big(text),
+  big(h),
+];
 
 export const sha512 = (input: string): string =>
   sha512core(

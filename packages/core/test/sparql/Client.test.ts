@@ -58,8 +58,8 @@ const run = <A, E>(
   serverOptions?: Parameters<typeof Testing.layerClient>[0],
 ) => withLayer(makeLayer(config, serverOptions))(effect);
 
-const lexical = (t?: Term.GroundTerm) =>
-  t === undefined || Term.isTriple(t) ? undefined : t.value;
+const lexical = (groundTerm?: Term.GroundTerm) =>
+  groundTerm === undefined || Term.isTriple(groundTerm) ? undefined : groundTerm.value;
 
 describe('SparqlClient ↔ SparqlServer', () => {
   it.effect('streams SELECT rows for string, AST and builder queries', () =>
@@ -69,24 +69,24 @@ describe('SparqlClient ↔ SparqlServer', () => {
         const text = `PREFIX foaf: <http://xmlns.com/foaf/0.1/>
           SELECT ?name WHERE { ?p foaf:name ?name } ORDER BY ?name`;
         const rows = yield* Stream.runCollect(client.select(text));
-        expect(rows.map((r) => lexical(r['name']))).toEqual(['Alice', 'Bob']);
+        expect(rows.map((row) => lexical(row['name']))).toEqual(['Alice', 'Bob']);
 
         const ast = yield* Parser.parseQuery(text);
         const fromAst = yield* Stream.runCollect(client.select(ast));
         expect(fromAst).toHaveLength(2);
 
-        const v = Q.vars('person', 'name', 'mbox');
+        const varsResult = Q.vars('person', 'name', 'mbox');
         const query = Q.select('person', 'name', Q.maybe('mbox'))
-          .where(Q.triple(v.person, foaf('name'), v.name))
-          .optional(Q.triple(v.person, foaf('mbox'), v.mbox))
-          .orderBy(v.name);
+          .where(Q.triple(varsResult.person, foaf('name'), varsResult.name))
+          .optional(Q.triple(varsResult.person, foaf('mbox'), varsResult.mbox))
+          .orderBy(varsResult.name);
         // Typed rows: `person` and `name` are required, `mbox` is optional.
         const typed: ReadonlyArray<{
           readonly person: Term.GroundTerm;
           readonly name: Term.GroundTerm;
           readonly mbox?: Term.GroundTerm;
         }> = yield* Stream.runCollect(client.select(query));
-        expect(typed.map((r) => lexical(r.name))).toEqual(['Alice', 'Bob']);
+        expect(typed.map((result) => lexical(result.name))).toEqual(['Alice', 'Bob']);
         expect(lexical(typed[0]?.mbox)).toBe('mailto:alice@example.org');
         expect(typed[1]).toBeDefined();
         expect(typed[1]?.mbox).toBeUndefined();
@@ -101,13 +101,13 @@ describe('SparqlClient ↔ SparqlServer', () => {
   it.effect('decodes rows with a Schema', () =>
     run(
       Effect.gen(function* () {
-        const v = Q.vars('name', 'age');
+        const varsResult = Q.vars('name', 'age');
         const query = Q.select('name', 'age')
           .where(
-            Q.triple(Q.variable('p'), foaf('name'), v.name),
-            Q.triple(Q.variable('p'), foaf('age'), v.age),
+            Q.triple(Q.variable('p'), foaf('name'), varsResult.name),
+            Q.triple(Q.variable('p'), foaf('age'), varsResult.age),
           )
-          .orderBy(v.age);
+          .orderBy(varsResult.age);
         const people = yield* Stream.runCollect(
           SparqlClient.decode(
             query,
@@ -142,15 +142,17 @@ describe('SparqlClient ↔ SparqlServer', () => {
           expect(rows).toHaveLength(5);
           // CSV loses term kinds, so only the other formats are compared as graphs.
           const isomorphicRows = () => {
-            const expected = Dataset.filter(data, (q) => Term.isDefaultGraph(q.graph));
+            const expected = Dataset.filter(data, (datum) => Term.isDefaultGraph(datum.graph));
             // The query projects `?s ?p ?o` from the default graph, so each row holds a
             // subject, an IRI predicate and an object.
-            const quads = rows.flatMap((r) => {
-              const s = r['s'];
-              const p = r['p'];
-              const o = r['o'];
-              return Term.isSubject(s) && Term.isNamedNode(p) && Term.isObject(o)
-                ? [Term.quad(s, p, o)]
+            const quads = rows.flatMap((row) => {
+              const firstGroundTerm = row['s'];
+              const secondGroundTerm = row['p'];
+              const thirdGroundTerm = row['o'];
+              return Term.isSubject(firstGroundTerm) &&
+                Term.isNamedNode(secondGroundTerm) &&
+                Term.isObject(thirdGroundTerm)
+                ? [Term.quad(firstGroundTerm, secondGroundTerm, thirdGroundTerm)]
                 : [];
             });
             return Isomorphism.isomorphic(Dataset.fromIterable(quads), expected);
@@ -176,7 +178,7 @@ describe('SparqlClient ↔ SparqlServer', () => {
             Effect.gen(function* () {
               const client = yield* SparqlClient.SparqlClient;
               const dataset = yield* client.constructDataset('CONSTRUCT WHERE { ?s ?p ?o }');
-              const expected = Dataset.filter(data, (q) => Term.isDefaultGraph(q.graph));
+              const expected = Dataset.filter(data, (datum) => Term.isDefaultGraph(datum.graph));
               assert.isTrue(Isomorphism.isomorphic(dataset, expected), parser.format.name);
               const described = yield* Stream.runCollect(client.describe(Q.describe(ex('alice'))));
               expect(described).toHaveLength(3);
@@ -217,7 +219,7 @@ describe('SparqlClient ↔ SparqlServer', () => {
             const rows = yield* Stream.runCollect(
               client.select('SELECT ?name { ?s ?p ?name }', { defaultGraphs: [ex('g1')] }),
             );
-            expect(rows.map((r) => lexical(r['name']))).toEqual(['Carol']);
+            expect(rows.map((row) => lexical(row['name']))).toEqual(['Carol']);
             const named = yield* Stream.runCollect(
               client.select('SELECT ?g { GRAPH ?g { ?s ?p ?o } }', {
                 namedGraphs: ['http://example.org/g1'],
@@ -252,10 +254,10 @@ describe('SparqlClient ↔ SparqlServer', () => {
         const rows = yield* Stream.runCollect(
           client.select('SELECT ?s { ?s <http://example.org/inG1> true }'),
         );
-        expect(rows.map((r) => lexical(r['s']))).toEqual(['http://example.org/carol']);
+        expect(rows.map((row) => lexical(row['s']))).toEqual(['http://example.org/carol']);
         // The server's store sees the changes.
         const store = yield* Store.QuadStore;
-        expect(yield* Effect.map(Store.toDataset(store), (d) => d.size)).toBe(8);
+        expect(yield* Effect.map(Store.toDataset(store), (dataset) => dataset.size)).toBe(8);
       }),
     ),
   );
@@ -264,29 +266,29 @@ describe('SparqlClient ↔ SparqlServer', () => {
     run(
       Effect.gen(function* () {
         const client = yield* SparqlClient.SparqlClient;
-        const g = ex('people');
+        const namedNode = ex('people');
         const triples = [
           Term.quad(ex('x'), foaf('name'), Term.literal('X')),
           Term.quad(Term.blankNode(), foaf('knows'), ex('x')),
         ];
-        expect(yield* client.hasGraph(g)).toBe(false);
-        yield* client.putGraph(g, triples);
-        expect(yield* client.hasGraph(g)).toBe(true);
-        const fetched = yield* client.getGraphDataset(g);
+        expect(yield* client.hasGraph(namedNode)).toBe(false);
+        yield* client.putGraph(namedNode, triples);
+        expect(yield* client.hasGraph(namedNode)).toBe(true);
+        const fetched = yield* client.getGraphDataset(namedNode);
         expect(Isomorphism.isomorphic(fetched, Dataset.fromIterable(triples))).toBe(true);
-        yield* client.postGraph(g, [Term.quad(ex('y'), foaf('name'), Term.literal('Y'))], {
+        yield* client.postGraph(namedNode, [Term.quad(ex('y'), foaf('name'), Term.literal('Y'))], {
           mediaType: 'text/turtle',
         });
-        expect((yield* client.getGraphDataset(g)).size).toBe(3);
+        expect((yield* client.getGraphDataset(namedNode)).size).toBe(3);
         const fromQuery = yield* Stream.runCollect(
           client.select(
             'SELECT ?n { GRAPH <http://example.org/people> { ?s <http://xmlns.com/foaf/0.1/name> ?n } }',
           ),
         );
         expect(fromQuery).toHaveLength(2);
-        yield* client.deleteGraph(g);
-        expect(yield* client.hasGraph(g)).toBe(false);
-        const missing = yield* Effect.flip(client.getGraphDataset(g));
+        yield* client.deleteGraph(namedNode);
+        expect(yield* client.hasGraph(namedNode)).toBe(false);
+        const missing = yield* Effect.flip(client.getGraphDataset(namedNode));
         expect(Predicate.isTagged(missing, 'HttpStatusError') && missing.status).toBe(404);
 
         const created = yield* client.createGraph(triples, { mediaType: 'application/ld+json' });
@@ -352,8 +354,8 @@ describe('SparqlClient ↔ SparqlServer', () => {
     Effect.sync(() => {
       const update = Parser.parseUpdateUnsafe('CLEAR GRAPH <http://example.org/g>');
       expect(SparqlClient.toSparql(update)).toContain('CLEAR GRAPH');
-      const q = Q.select('x').where(Q.triple(Q.variable('x'), foaf('name'), 'X'));
-      expect(SparqlClient.toSparql(q)).toBe(q.toString());
+      const builder = Q.select('x').where(Q.triple(Q.variable('x'), foaf('name'), 'X'));
+      expect(SparqlClient.toSparql(builder)).toBe(builder.toString());
     }),
   );
 });

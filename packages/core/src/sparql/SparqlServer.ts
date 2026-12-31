@@ -20,7 +20,7 @@
  * @since 0.1.0
  */
 import * as Match from 'effect/Match';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Predicate from 'effect/Predicate';
 import * as Layer from 'effect/Layer';
@@ -62,17 +62,17 @@ export type Requirements = Engine.SparqlEngine | Store.QuadStore | Serialization
 // Error mapping
 // -----------------------------------------------------------------------------
 
-const formatParseError = (e: Parser.SparqlParseError): string =>
-  `Syntax error at line ${e.line}, column ${e.column}: ${e.message}`;
+const formatParseError = (error: Parser.SparqlParseError): string =>
+  `Syntax error at line ${error.line}, column ${error.column}: ${error.message}`;
 
 const fromEngineError = (
   failure: Engine.SparqlError | QueryTimeout,
 ): ProtocolErrors.ProtocolError => {
   return Match.value(failure).pipe(
-    Match.tag('SparqlParseError', (e) => ProtocolErrors.badRequest(formatParseError(e))),
-    Match.tag('UpdateError', (e) => ProtocolErrors.badRequest(e.message)),
-    Match.tag('EvaluationError', (e) => ProtocolErrors.internal(e.message)),
-    Match.tag('StoreError', (e) => ProtocolErrors.internal(e.message)),
+    Match.tag('SparqlParseError', (error) => ProtocolErrors.badRequest(formatParseError(error))),
+    Match.tag('UpdateError', (error) => ProtocolErrors.badRequest(error.message)),
+    Match.tag('EvaluationError', (error) => ProtocolErrors.internal(error.message)),
+    Match.tag('StoreError', (error) => ProtocolErrors.internal(error.message)),
     Match.tag('QueryTimeout', () => ProtocolErrors.timeout('The request exceeded the time limit')),
     Match.exhaustive,
   );
@@ -97,8 +97,8 @@ const charsetUtf8 = (mediaType: string) => `${mediaType}; charset=utf-8`;
 // Query
 // -----------------------------------------------------------------------------
 
-const isGraphForm = (q: Ast.Query) =>
-  Predicate.isTagged(q, 'Construct') || Predicate.isTagged(q, 'Describe');
+const isGraphForm = (query: Ast.Query) =>
+  Predicate.isTagged(query, 'Construct') || Predicate.isTagged(query, 'Describe');
 
 const runQuery = Effect.fn('SparqlServer.query')(function* (
   options: Options.Resolved,
@@ -113,7 +113,7 @@ const runQuery = Effect.fn('SparqlServer.query')(function* (
   yield* Effect.logDebug('SPARQL query').pipe(Effect.annotateLogs({ query: operation.query }));
 
   const parsed = yield* Parser.parseQuery(operation.query, { baseIri }).pipe(
-    Effect.mapError((e) => ProtocolErrors.badRequest(formatParseError(e))),
+    Effect.mapError((error) => ProtocolErrors.badRequest(formatParseError(error))),
   );
   // The protocol dataset overrides FROM / FROM NAMED.
   const query: Ast.Query = Option.isSome(operation.dataset)
@@ -126,9 +126,12 @@ const runQuery = Effect.fn('SparqlServer.query')(function* (
 
   if (isGraphForm(query)) {
     const serializer = yield* Negotiate.serializerFor(formats, accept);
-    const constructed = Effect.flatMap(engine.construct(query, requestOptions), (s) =>
+    const constructed = Effect.flatMap(engine.construct(query, requestOptions), (stream) =>
       prefetch(
-        Option.match(options.maxResults, { onNone: () => s, onSome: (n) => Stream.take(s, n) }),
+        Option.match(options.maxResults, {
+          onNone: () => stream,
+          onSome: (count) => Stream.take(stream, count),
+        }),
         options.queryTimeout,
       ),
     );
@@ -148,25 +151,25 @@ const runQuery = Effect.fn('SparqlServer.query')(function* (
   if (Option.isNone(codec)) {
     return yield* ProtocolErrors.notAcceptable(
       accept ?? '',
-      Results.codecs.flatMap((c) => c.format.mediaTypes),
+      Results.codecs.flatMap((resultsCodec) => resultsCodec.format.mediaTypes),
     );
   }
   const evaluated = Effect.flatMap(
     engine.query(query, requestOptions),
     (
-      r,
+      queryResult,
     ): Effect.Effect<
       Option.Option<Results.SelectResult<Engine.SparqlError | QueryTimeout> | Results.AskResult>,
       Engine.SparqlError | QueryTimeout
     > => {
-      if (Predicate.isTagged(r, 'Ask')) return Effect.succeedSome(r);
-      if (!Predicate.isTagged(r, 'Select')) return Effect.succeedNone;
+      if (Predicate.isTagged(queryResult, 'Ask')) return Effect.succeedSome(queryResult);
+      if (!Predicate.isTagged(queryResult, 'Select')) return Effect.succeedNone;
       const bindings = Option.match(options.maxResults, {
-        onNone: () => r.bindings,
-        onSome: (n) => Stream.take(r.bindings, n),
+        onNone: () => queryResult.bindings,
+        onSome: (count) => Stream.take(queryResult.bindings, count),
       });
-      return Effect.map(prefetch(bindings, options.queryTimeout), (b) =>
-        Option.some({ ...r, bindings: b }),
+      return Effect.map(prefetch(bindings, options.queryTimeout), (stream) =>
+        Option.some({ ...queryResult, bindings: stream }),
       );
     },
   );
@@ -175,6 +178,7 @@ const runQuery = Effect.fn('SparqlServer.query')(function* (
     fromEngineError,
   );
   if (Option.isNone(result)) return yield* ProtocolErrors.internal('Unexpected graph result');
+
   const body = codec.value.serialize(result.value);
   return HttpServerResponse.stream(Stream.encodeText(body), {
     contentType: charsetUtf8(codec.value.format.mediaType),
@@ -200,7 +204,7 @@ const runUpdate = Effect.fn('SparqlServer.update')(function* (
     return yield* ProtocolErrors.forbidden('This endpoint is read-only');
   }
   const update = yield* Parser.parseUpdate(operation.update, { baseIri }).pipe(
-    Effect.mapError((e) => ProtocolErrors.badRequest(formatParseError(e))),
+    Effect.mapError((error) => ProtocolErrors.badRequest(formatParseError(error))),
   );
   if (Option.isSome(operation.using) && update.operations.some(declaresDataset)) {
     return yield* ProtocolErrors.badRequest(
@@ -220,6 +224,7 @@ const runUpdate = Effect.fn('SparqlServer.update')(function* (
     ),
     fromEngineError,
   );
+
   return HttpServerResponse.empty({ status: 204 });
 });
 
@@ -237,7 +242,7 @@ const serviceDescription = Effect.fn('SparqlServer.serviceDescription')(function
   const accept = request.headers['accept'];
   const serializer = yield* Negotiate.serializerFor(formats, accept);
   const graphs = yield* Stream.runCollect(Stream.take(store.graphs, 1000)).pipe(
-    Effect.mapError((e) => ProtocolErrors.internal(e.message)),
+    Effect.mapError((error) => ProtocolErrors.internal(error.message)),
   );
   const endpoint = new URL(options.path, url).href;
   const quads = ServiceDescription.describe({
@@ -248,13 +253,14 @@ const serviceDescription = Effect.fn('SparqlServer.serviceDescription')(function
     formats,
     unionDefaultGraph: options.unionDefaultGraph,
     federation: options.federation,
-    namedGraphs: graphs.filter((g) => Predicate.isTagged(g, 'NamedNode')),
+    namedGraphs: graphs.filter((graph) => Predicate.isTagged(graph, 'NamedNode')),
   });
   const text = yield* serializer
     .serialize(quads, {
       prefixes: PrefixMap.make({ sd: ServiceDescription.SD, ...options.prefixes }),
     })
-    .pipe(Effect.mapError((e) => ProtocolErrors.internal(e.message)));
+    .pipe(Effect.mapError((error) => ProtocolErrors.internal(error.message)));
+
   const contentType = charsetUtf8(serializer.format.mediaType);
   return request.method === 'HEAD'
     ? HttpServerResponse.empty({ status: 200, headers: { 'content-type': contentType } })
@@ -304,7 +310,7 @@ const corsHeaders = (
   const headers: Record<string, string> = {};
   const origin = request.headers['origin'];
   const allowed = cors.allowedOrigins;
-  if (allowed === undefined || Arr.isReadonlyArrayEmpty(allowed)) {
+  if (allowed === undefined || Array.isReadonlyArrayEmpty(allowed)) {
     headers['access-control-allow-origin'] = '*';
   } else if (origin !== undefined && allowed.includes(origin)) {
     headers['access-control-allow-origin'] = origin;
@@ -313,13 +319,13 @@ const corsHeaders = (
     headers['vary'] = 'Origin';
   }
   if (cors.credentials === true) headers['access-control-allow-credentials'] = 'true';
-  if (cors.exposedHeaders !== undefined && Arr.isReadonlyArrayNonEmpty(cors.exposedHeaders)) {
+  if (cors.exposedHeaders !== undefined && Array.isReadonlyArrayNonEmpty(cors.exposedHeaders)) {
     headers['access-control-expose-headers'] = cors.exposedHeaders.join(', ');
   }
   if (preflight) {
     headers['access-control-allow-methods'] = 'GET, HEAD, POST, PUT, DELETE, OPTIONS';
     const requested = request.headers['access-control-request-headers'];
-    if (cors.allowedHeaders !== undefined && Arr.isReadonlyArrayNonEmpty(cors.allowedHeaders)) {
+    if (cors.allowedHeaders !== undefined && Array.isReadonlyArrayNonEmpty(cors.allowedHeaders)) {
       headers['access-control-allow-headers'] = cors.allowedHeaders.join(', ');
     } else if (requested !== undefined) {
       headers['access-control-allow-headers'] = requested;
@@ -361,12 +367,12 @@ const withCors =
 const recover = <R>(
   app: Effect.Effect<HttpServerResponse.HttpServerResponse, ProtocolErrors.ProtocolError, R>,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, R> =>
-  Effect.catchTag(app, 'ProtocolError', (e) =>
+  Effect.catchTag(app, 'ProtocolError', (error) =>
     Effect.as(
-      e.status >= 500
-        ? Effect.logError('SPARQL request failed', e.message)
-        : Effect.logDebug('SPARQL request rejected', e.status, e.message),
-      ProtocolErrors.toResponse(e),
+      error.status >= 500
+        ? Effect.logError('SPARQL request failed', error.message)
+        : Effect.logDebug('SPARQL request rejected', error.status, error.message),
+      ProtocolErrors.toResponse(error),
     ),
   );
 

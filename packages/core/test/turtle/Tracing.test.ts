@@ -15,6 +15,7 @@ const traced = <A, E>(self: Effect.Effect<A, E>) =>
       },
     });
     const value = yield* Effect.withTracer(self, tracer);
+
     return { value, spans };
   });
 
@@ -25,8 +26,8 @@ describe('spans', () => {
   it.effect('Turtle.parse and Turtle.serialize', () =>
     Effect.gen(function* () {
       const { spans } = yield* traced(
-        Effect.flatMap(Turtle.parse('<http://a/s> <http://a/p> 1, 2 .'), (r) =>
-          Turtle.serialize(r.dataset),
+        Effect.flatMap(Turtle.parse('<http://a/s> <http://a/p> 1, 2 .'), (parseResult) =>
+          Turtle.serialize(parseResult.dataset),
         ),
       );
       expect(named(spans, 'Turtle.parse')?.attributes.get('rdf.quads')).toBe(2);

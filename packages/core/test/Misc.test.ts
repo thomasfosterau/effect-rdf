@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -33,7 +33,7 @@ describe('Namespace', () => {
 describe('PrefixMap', () => {
   it('expands and compacts', () => {
     const pm = PrefixMap.set(PrefixMap.common, 'ex', 'http://example.org/');
-    expect(Option.map(PrefixMap.expand(pm, 'ex:a'), (t) => t.value)).toEqual(
+    expect(Option.map(PrefixMap.expand(pm, 'ex:a'), (namedNode) => namedNode.value)).toEqual(
       Option.some('http://example.org/a'),
     );
     expect(PrefixMap.compact(pm, rdf.type)).toEqual(Option.some(['rdf', 'type']));
@@ -63,24 +63,24 @@ describe('Rdfs', () => {
 
 describe('Reification', () => {
   it('annotates and reads annotations', () => {
-    const t = Term.triple(ex('s'), ex('p'), ex('o'));
-    const ds = Dataset.fromIterable(Reification.annotate(t, [[ex('source'), ex('doc')]]));
-    expect(Reification.annotations(ds, t)).toEqual([[ex('source'), ex('doc')]]);
+    const triple = Term.triple(ex('s'), ex('p'), ex('o'));
+    const ds = Dataset.fromIterable(Reification.annotate(triple, [[ex('source'), ex('doc')]]));
+    expect(Reification.annotations(ds, triple)).toEqual([[ex('source'), ex('doc')]]);
     const classic = Reification.toStandardReification(ds);
-    expect(Dataset.some(classic, (q) => q.object._tag === 'Triple')).toBe(false);
+    expect(Dataset.some(classic, (quad) => quad.object._tag === 'Triple')).toBe(false);
     expect(Dataset.count(classic, { predicate: rdf.subject })).toBe(1);
   });
 });
 
 describe('RdfJs', () => {
   it('round-trips', () => {
-    const q = Term.quad(
+    const quad = Term.quad(
       ex('s'),
       ex('p'),
       Term.triple(ex('a'), ex('b'), Term.literal('c', 'en')),
       ex('g'),
     );
-    expect(RdfJs.fromQuad(RdfJs.toQuad(q)).key).toBe(q.key);
+    expect(RdfJs.fromQuad(RdfJs.toQuad(quad)).key).toBe(quad.key);
   });
 });
 
@@ -153,8 +153,8 @@ describe('Serialization', () => {
                 dataset: Dataset.fromIterable(
                   input
                     .split('\n')
-                    .filter((l) => l !== '')
-                    .map((l) => Term.quad(ex(l), rdf.type, ex('Line'))),
+                    .filter((part) => part !== '')
+                    .map((part) => Term.quad(ex(part), rdf.type, ex('Line'))),
                 ),
                 prefixes: PrefixMap.empty,
                 baseIri: Option.none(),
@@ -164,8 +164,8 @@ describe('Serialization', () => {
         format,
         serialize: (quads) =>
           Effect.succeed(
-            Array.from(quads, (q) =>
-              Term.isNamedNode(q.subject) ? q.subject.value.slice(19) : '',
+            globalThis.Array.from(quads, (quad) =>
+              Term.isNamedNode(quad.subject) ? quad.subject.value.slice(19) : '',
             ).join('\n'),
           ),
       });
@@ -173,7 +173,7 @@ describe('Serialization', () => {
       const ds = yield* Schema.decodeEffect(codec.schema)('a\nb');
       expect(ds.size).toBe(2);
       expect(
-        Arr.sort((yield* Schema.encodeEffect(codec.schema)(ds)).split('\n'), Order.String),
+        Array.sort((yield* Schema.encodeEffect(codec.schema)(ds)).split('\n'), Order.String),
       ).toEqual(['a', 'b']);
       const failure = yield* Effect.flip(Schema.decodeEffect(codec.schema)('a!'));
       expect(String(failure)).toContain('bang');

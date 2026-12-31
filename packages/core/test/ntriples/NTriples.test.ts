@@ -1,13 +1,13 @@
 import { describe, expect, it } from '@effect/vitest';
 import { Dataset, Isomorphism, Term, Vocab } from '@thomasfosterau/effect-rdf';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { Lexical, NQuads, NTriples } from '../../src/ntriples/index.ts';
 
-const ex = (s: string) => Term.namedNode(`http://example.org/${s}`);
+const ex = (text: string) => Term.namedNode(`http://example.org/${text}`);
 
 describe('NTriples', () => {
   it.effect('parses RDF 1.2 features', () =>
@@ -48,12 +48,11 @@ describe('NTriples', () => {
     Effect.gen(function* () {
       const text =
         '<http://a/s> <http://a/p> "caf\\u00E9" .\r\n<http://a/s> <http://a/p> "\u{1F600}" .\n';
-      const chunks = Array.from(text);
+      const chunks = globalThis.Array.from(text);
       const quads = yield* Stream.runCollect(NTriples.parseStream(Stream.fromIterable(chunks)));
-      expect(quads.map((q) => (Term.isLiteral(q.object) ? q.object.value : q.object.key))).toEqual([
-        'café',
-        '\u{1F600}',
-      ]);
+      expect(
+        quads.map((quad) => (Term.isLiteral(quad.object) ? quad.object.value : quad.object.key)),
+      ).toEqual(['café', '\u{1F600}']);
       const error = yield* Effect.flip(
         Stream.runCollect(NTriples.parseStream(Stream.make('<http://a/s> <http://a/p>\n', 'x'))),
       );
@@ -159,7 +158,7 @@ describe('blank node label encoding', () => {
   it('never maps two labels to one', () => {
     const labels = ['ab c', 'xab_20_c', 'x_ab_20_c', 'a/b', 'xa_2f_b', 'x_a_2f_b', '', 'x', 'x_'];
     const encoded = labels.map(Lexical.blankNodeLabel);
-    expect(Arr.dedupe(encoded)).toHaveLength(labels.length);
+    expect(Array.dedupe(encoded)).toHaveLength(labels.length);
     expect(encoded.every(Lexical.isBlankNodeLabel)).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
@@ -44,14 +44,14 @@ const suitePath = (iri: string): Option.Option<string> =>
   iri.startsWith(suiteBase) ? Option.some(iri.slice(suiteBase.length)) : Option.none();
 
 const loadShExC = (iri: string): Effect.Effect<ShExJ.Schema, ShExImportError> => {
-  const candidates = Arr.fromOption(
+  const candidates = Array.fromOption(
     Option.map(suitePath(iri), (rel) => (/\.[a-z]+$/.test(rel) ? rel : `${rel}.shex`)),
   );
-  const file = candidates.find((c) => exists(c));
+  const file = candidates.find((candidate) => exists(candidate));
   if (file === undefined)
     return Effect.fail(new ShExImportError({ iri, message: 'not found in the test suite' }));
   return ShExC.parse(readText(file), { baseIri: suiteBase + file }).pipe(
-    Effect.mapError((e) => new ShExImportError({ iri, message: e.message })),
+    Effect.mapError((error) => new ShExImportError({ iri, message: error.message })),
   );
 };
 
@@ -110,6 +110,7 @@ const runEntry = (entry: Entry) =>
         SemAct.testExtension((line) => prints.push(line)),
       ),
     );
+
     return { report, prints };
   });
 
@@ -125,18 +126,22 @@ describe.skipIf(!hasShexTest)('shexTest validation', () => {
       }
       const { report } = exit.value;
       const reasons = report.results
-        .filter((r) => r.status === 'nonconformant')
-        .map((r) => `${r.node.key}@${ShapeMap.formatShape(r.shape)}: ${r.reason}`)
+        .filter((result) => result.status === 'nonconformant')
+        .map(
+          (result) => `${result.node.key}@${ShapeMap.formatShape(result.shape)}: ${result.reason}`,
+        )
         .join('\n');
       expect(report.conformant ? 'conformant' : 'nonconformant', reasons).toBe(entry.status);
       // Test extension output (compared as a multiset: evaluation order is unspecified).
       const expectedPrints = entry['tst:parms']?.prints;
       if (expectedPrints !== undefined && entry.status === 'conformant') {
-        const expected = Arr.sort(
-          expectedPrints.map((p) => (Predicate.isString(p) ? p : p.line)),
+        const expected = Array.sort(
+          expectedPrints.map((expectedPrint) =>
+            Predicate.isString(expectedPrint) ? expectedPrint : expectedPrint.line,
+          ),
           Order.String,
         );
-        assert.deepStrictEqual(Arr.sort(exit.value.prints, Order.String), expected);
+        assert.deepStrictEqual(Array.sort(exit.value.prints, Order.String), expected);
       }
     });
   });

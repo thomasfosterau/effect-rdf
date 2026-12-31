@@ -67,10 +67,15 @@ export const load = Effect.fn('effect-rdf-domain/Cli.load')(function* (file: str
   );
   const text = yield* fs
     .readFileString(file)
-    .pipe(Effect.mapError((e) => new CliError({ message: `Cannot read ${file}: ${e.message}` })));
+    .pipe(
+      Effect.mapError(
+        (error) => new CliError({ message: `Cannot read ${file}: ${error.message}` }),
+      ),
+    );
   const { dataset } = yield* parse(text).pipe(
-    Effect.mapError((e) => new CliError({ message: `Cannot parse ${file}: ${e.message}` })),
+    Effect.mapError((error) => new CliError({ message: `Cannot parse ${file}: ${error.message}` })),
   );
+
   return dataset satisfies Dataset.Dataset;
 });
 
@@ -108,13 +113,15 @@ export const command = Command.make('effect-domain-scaffold', config, (flags) =>
       classes: flags.classes,
       source: paths.basename(flags.ontology),
       ...Option.match(flags.from, { onNone: () => ({}), onSome: (from) => ({ from }) }),
-    }).pipe(Effect.mapError((e) => new CliError({ message: e.message })));
+    }).pipe(Effect.mapError((error) => new CliError({ message: error.message })));
     yield* Option.match(flags.out, {
       onNone: () => Console.log(code.trimEnd()),
       onSome: (out) =>
         FileSystem.FileSystem.pipe(
           Effect.flatMap((fs) => fs.writeFileString(out, code)),
-          Effect.mapError((e) => new CliError({ message: `Cannot write ${out}: ${e.message}` })),
+          Effect.mapError(
+            (error) => new CliError({ message: `Cannot write ${out}: ${error.message}` }),
+          ),
         ),
     });
   }),

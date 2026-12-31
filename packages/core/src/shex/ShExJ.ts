@@ -14,7 +14,7 @@ import * as Iri from '../Iri.ts';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Result from 'effect/Result';
-import * as S from 'effect/Schema';
+import * as Schema from 'effect/Schema';
 import { ShExJError } from './ShExError.ts';
 import * as Json from '../internal/json.ts';
 import * as Predicate from 'effect/Predicate';
@@ -31,13 +31,7 @@ import * as Predicate from 'effect/Predicate';
  */
 export type Label = string;
 
-/**
- * A ShEx schema.
- *
- * @since 0.1.0
- * @category models
- */
-export interface Schema {
+interface ShexSchema {
   readonly type: 'Schema';
   readonly '@context'?: string;
   readonly imports?: ReadonlyArray<string>;
@@ -45,6 +39,16 @@ export interface Schema {
   readonly start?: ShapeExprOrRef;
   readonly shapes?: ReadonlyArray<ShapeDecl>;
 }
+
+export type {
+  /**
+   * A ShEx schema.
+   *
+   * @since 0.1.0
+   * @category models
+   */
+  ShexSchema as Schema,
+};
 
 /**
  * A labelled shape expression declaration.
@@ -363,44 +367,49 @@ export interface Annotation {
 // Schemas
 // -----------------------------------------------------------------------------
 
-const opt = S.optionalKey;
-const Int = S.Int;
-const atLeast2 = <S extends S.Top>(s: S) => S.Array(s).check(S.isMinLength(2));
-const atLeast1 = <S extends S.Top>(s: S) => S.Array(s).check(S.isMinLength(1));
+const opt = Schema.optionalKey;
+const Int = Schema.Int;
+const atLeast2 = <S extends Schema.Top>(value: S) =>
+  Schema.Array(value).check(Schema.isMinLength(2));
+const atLeast1 = <S extends Schema.Top>(value: S) =>
+  Schema.Array(value).check(Schema.isMinLength(1));
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const SemActSchema: S.Codec<SemAct> = S.Struct({
-  type: S.Literal('SemAct'),
-  name: S.String,
-  code: opt(S.String),
+export const SemActSchema: Schema.Codec<SemAct> = Schema.Struct({
+  type: Schema.Literal('SemAct'),
+  name: Schema.String,
+  code: opt(Schema.String),
 });
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const ObjectLiteralSchema: S.Codec<ObjectLiteral> = S.Struct({
-  value: S.String,
-  language: opt(S.String),
-  type: opt(S.String),
+export const ObjectLiteralSchema: Schema.Codec<ObjectLiteral> = Schema.Struct({
+  value: Schema.String,
+  language: opt(Schema.String),
+  type: opt(Schema.String),
 });
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const ObjectValueSchema: S.Codec<ObjectValue> = S.Union([S.String, ObjectLiteralSchema]);
+export const ObjectValueSchema: Schema.Codec<ObjectValue> = Schema.Union([
+  Schema.String,
+  ObjectLiteralSchema,
+]);
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const AnnotationSchema: S.Codec<Annotation> = S.Struct({
-  type: S.Literal('Annotation'),
-  predicate: S.String,
+export const AnnotationSchema: Schema.Codec<Annotation> = Schema.Struct({
+  type: Schema.Literal('Annotation'),
+  predicate: Schema.String,
   object: ObjectValueSchema,
 });
 
@@ -408,75 +417,76 @@ export const AnnotationSchema: S.Codec<Annotation> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const WildcardSchema: S.Codec<Wildcard> = S.Struct({
-  type: S.Literal('Wildcard'),
+export const WildcardSchema: Schema.Codec<Wildcard> = Schema.Struct({
+  type: Schema.Literal('Wildcard'),
 });
 
-const stem = <T extends string>(type: T) => S.Struct({ type: S.Literal(type), stem: S.String });
+const stem = <T extends string>(type: T) =>
+  Schema.Struct({ type: Schema.Literal(type), stem: Schema.String });
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const IriStemSchema: S.Codec<IriStem> = stem('IriStem');
+export const IriStemSchema: Schema.Codec<IriStem> = stem('IriStem');
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const LiteralStemSchema: S.Codec<LiteralStem> = stem('LiteralStem');
+export const LiteralStemSchema: Schema.Codec<LiteralStem> = stem('LiteralStem');
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const LanguageStemSchema: S.Codec<LanguageStem> = stem('LanguageStem');
+export const LanguageStemSchema: Schema.Codec<LanguageStem> = stem('LanguageStem');
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const IriStemRangeSchema: S.Codec<IriStemRange> = S.Struct({
-  type: S.Literal('IriStemRange'),
-  stem: S.Union([S.String, WildcardSchema]),
-  exclusions: S.Array(S.Union([S.String, IriStemSchema])),
-});
-
-/**
- * @since 0.1.0
- * @category schemas
- */
-export const LiteralStemRangeSchema: S.Codec<LiteralStemRange> = S.Struct({
-  type: S.Literal('LiteralStemRange'),
-  stem: S.Union([S.String, WildcardSchema]),
-  exclusions: S.Array(S.Union([S.String, LiteralStemSchema])),
+export const IriStemRangeSchema: Schema.Codec<IriStemRange> = Schema.Struct({
+  type: Schema.Literal('IriStemRange'),
+  stem: Schema.Union([Schema.String, WildcardSchema]),
+  exclusions: Schema.Array(Schema.Union([Schema.String, IriStemSchema])),
 });
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const LanguageSchema: S.Codec<Language> = S.Struct({
-  type: S.Literal('Language'),
-  languageTag: S.String,
+export const LiteralStemRangeSchema: Schema.Codec<LiteralStemRange> = Schema.Struct({
+  type: Schema.Literal('LiteralStemRange'),
+  stem: Schema.Union([Schema.String, WildcardSchema]),
+  exclusions: Schema.Array(Schema.Union([Schema.String, LiteralStemSchema])),
 });
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const LanguageStemRangeSchema: S.Codec<LanguageStemRange> = S.Struct({
-  type: S.Literal('LanguageStemRange'),
-  stem: S.Union([S.String, WildcardSchema]),
-  exclusions: S.Array(S.Union([S.String, LanguageStemSchema])),
+export const LanguageSchema: Schema.Codec<Language> = Schema.Struct({
+  type: Schema.Literal('Language'),
+  languageTag: Schema.String,
 });
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const ValueSetValueSchema: S.Codec<ValueSetValue> = S.Union([
-  S.String,
+export const LanguageStemRangeSchema: Schema.Codec<LanguageStemRange> = Schema.Struct({
+  type: Schema.Literal('LanguageStemRange'),
+  stem: Schema.Union([Schema.String, WildcardSchema]),
+  exclusions: Schema.Array(Schema.Union([Schema.String, LanguageStemSchema])),
+});
+
+/**
+ * @since 0.1.0
+ * @category schemas
+ */
+export const ValueSetValueSchema: Schema.Codec<ValueSetValue> = Schema.Union([
+  Schema.String,
   IriStemSchema,
   IriStemRangeSchema,
   LiteralStemSchema,
@@ -487,33 +497,33 @@ export const ValueSetValueSchema: S.Codec<ValueSetValue> = S.Union([
   ObjectLiteralSchema,
 ]);
 
-const shapeExprOrRef: S.Codec<ShapeExprOrRef> = S.suspend(
-  (): S.Codec<ShapeExprOrRef> => ShapeExprOrRefSchema,
+const shapeExprOrRef: Schema.Codec<ShapeExprOrRef> = Schema.suspend(
+  (): Schema.Codec<ShapeExprOrRef> => ShapeExprOrRefSchema,
 );
-const tripleExprOrRef: S.Codec<TripleExprOrRef> = S.suspend(
-  (): S.Codec<TripleExprOrRef> => TripleExprOrRefSchema,
+const tripleExprOrRef: Schema.Codec<TripleExprOrRef> = Schema.suspend(
+  (): Schema.Codec<TripleExprOrRef> => TripleExprOrRefSchema,
 );
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const NodeConstraintSchema: S.Codec<NodeConstraint> = S.Struct({
-  type: S.Literal('NodeConstraint'),
-  nodeKind: opt(S.Literals(['iri', 'bnode', 'nonliteral', 'literal'])),
-  datatype: opt(S.String),
+export const NodeConstraintSchema: Schema.Codec<NodeConstraint> = Schema.Struct({
+  type: Schema.Literal('NodeConstraint'),
+  nodeKind: opt(Schema.Literals(['iri', 'bnode', 'nonliteral', 'literal'])),
+  datatype: opt(Schema.String),
   length: opt(Int),
   minlength: opt(Int),
   maxlength: opt(Int),
-  pattern: opt(S.String),
-  flags: opt(S.String),
-  mininclusive: opt(S.Finite),
-  minexclusive: opt(S.Finite),
-  maxinclusive: opt(S.Finite),
-  maxexclusive: opt(S.Finite),
+  pattern: opt(Schema.String),
+  flags: opt(Schema.String),
+  mininclusive: opt(Schema.Finite),
+  minexclusive: opt(Schema.Finite),
+  maxinclusive: opt(Schema.Finite),
+  maxexclusive: opt(Schema.Finite),
   totaldigits: opt(Int),
   fractiondigits: opt(Int),
-  values: opt(S.Array(ValueSetValueSchema)),
+  values: opt(Schema.Array(ValueSetValueSchema)),
   semActs: opt(atLeast1(SemActSchema)),
   annotations: opt(atLeast1(AnnotationSchema)),
 });
@@ -522,16 +532,16 @@ export const NodeConstraintSchema: S.Codec<NodeConstraint> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const ShapeExternalSchema: S.Codec<ShapeExternal> = S.Struct({
-  type: S.Literal('ShapeExternal'),
+export const ShapeExternalSchema: Schema.Codec<ShapeExternal> = Schema.Struct({
+  type: Schema.Literal('ShapeExternal'),
 });
 
 /**
  * @since 0.1.0
  * @category schemas
  */
-export const ShapeOrSchema: S.Codec<ShapeOr> = S.Struct({
-  type: S.Literal('ShapeOr'),
+export const ShapeOrSchema: Schema.Codec<ShapeOr> = Schema.Struct({
+  type: Schema.Literal('ShapeOr'),
   shapeExprs: atLeast2(shapeExprOrRef),
 });
 
@@ -539,8 +549,8 @@ export const ShapeOrSchema: S.Codec<ShapeOr> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const ShapeAndSchema: S.Codec<ShapeAnd> = S.Struct({
-  type: S.Literal('ShapeAnd'),
+export const ShapeAndSchema: Schema.Codec<ShapeAnd> = Schema.Struct({
+  type: Schema.Literal('ShapeAnd'),
   shapeExprs: atLeast2(shapeExprOrRef),
 });
 
@@ -548,8 +558,8 @@ export const ShapeAndSchema: S.Codec<ShapeAnd> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const ShapeNotSchema: S.Codec<ShapeNot> = S.Struct({
-  type: S.Literal('ShapeNot'),
+export const ShapeNotSchema: Schema.Codec<ShapeNot> = Schema.Struct({
+  type: Schema.Literal('ShapeNot'),
   shapeExpr: shapeExprOrRef,
 });
 
@@ -557,11 +567,11 @@ export const ShapeNotSchema: S.Codec<ShapeNot> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const ShapeSchema: S.Codec<Shape> = S.Struct({
-  type: S.Literal('Shape'),
-  closed: opt(S.Boolean),
+export const ShapeSchema: Schema.Codec<Shape> = Schema.Struct({
+  type: Schema.Literal('Shape'),
+  closed: opt(Schema.Boolean),
   extends: opt(atLeast1(shapeExprOrRef)),
-  extra: opt(atLeast1(S.String)),
+  extra: opt(atLeast1(Schema.String)),
   expression: opt(tripleExprOrRef),
   semActs: opt(atLeast1(SemActSchema)),
   annotations: opt(atLeast1(AnnotationSchema)),
@@ -571,7 +581,7 @@ export const ShapeSchema: S.Codec<Shape> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const ShapeExprSchema: S.Codec<ShapeExpr> = S.Union([
+export const ShapeExprSchema: Schema.Codec<ShapeExpr> = Schema.Union([
   ShapeOrSchema,
   ShapeAndSchema,
   ShapeNotSchema,
@@ -584,7 +594,10 @@ export const ShapeExprSchema: S.Codec<ShapeExpr> = S.Union([
  * @since 0.1.0
  * @category schemas
  */
-export const ShapeExprOrRefSchema: S.Codec<ShapeExprOrRef> = S.Union([S.String, ShapeExprSchema]);
+export const ShapeExprOrRefSchema: Schema.Codec<ShapeExprOrRef> = Schema.Union([
+  Schema.String,
+  ShapeExprSchema,
+]);
 
 const cardinalityFields = {
   min: opt(Int),
@@ -595,11 +608,11 @@ const cardinalityFields = {
  * @since 0.1.0
  * @category schemas
  */
-export const TripleConstraintSchema: S.Codec<TripleConstraint> = S.Struct({
-  type: S.Literal('TripleConstraint'),
-  id: opt(S.String),
-  inverse: opt(S.Boolean),
-  predicate: S.String,
+export const TripleConstraintSchema: Schema.Codec<TripleConstraint> = Schema.Struct({
+  type: Schema.Literal('TripleConstraint'),
+  id: opt(Schema.String),
+  inverse: opt(Schema.Boolean),
+  predicate: Schema.String,
   valueExpr: opt(shapeExprOrRef),
   ...cardinalityFields,
   semActs: opt(atLeast1(SemActSchema)),
@@ -610,9 +623,9 @@ export const TripleConstraintSchema: S.Codec<TripleConstraint> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const EachOfSchema: S.Codec<EachOf> = S.Struct({
-  type: S.Literal('EachOf'),
-  id: opt(S.String),
+export const EachOfSchema: Schema.Codec<EachOf> = Schema.Struct({
+  type: Schema.Literal('EachOf'),
+  id: opt(Schema.String),
   expressions: atLeast1(tripleExprOrRef),
   ...cardinalityFields,
   semActs: opt(atLeast1(SemActSchema)),
@@ -623,9 +636,9 @@ export const EachOfSchema: S.Codec<EachOf> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const OneOfSchema: S.Codec<OneOf> = S.Struct({
-  type: S.Literal('OneOf'),
-  id: opt(S.String),
+export const OneOfSchema: Schema.Codec<OneOf> = Schema.Struct({
+  type: Schema.Literal('OneOf'),
+  id: opt(Schema.String),
   expressions: atLeast1(tripleExprOrRef),
   ...cardinalityFields,
   semActs: opt(atLeast1(SemActSchema)),
@@ -636,7 +649,7 @@ export const OneOfSchema: S.Codec<OneOf> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const TripleExprSchema: S.Codec<TripleExpr> = S.Union([
+export const TripleExprSchema: Schema.Codec<TripleExpr> = Schema.Union([
   EachOfSchema,
   OneOfSchema,
   TripleConstraintSchema,
@@ -646,8 +659,8 @@ export const TripleExprSchema: S.Codec<TripleExpr> = S.Union([
  * @since 0.1.0
  * @category schemas
  */
-export const TripleExprOrRefSchema: S.Codec<TripleExprOrRef> = S.Union([
-  S.String,
+export const TripleExprOrRefSchema: Schema.Codec<TripleExprOrRef> = Schema.Union([
+  Schema.String,
   TripleExprSchema,
 ]);
 
@@ -655,10 +668,10 @@ export const TripleExprOrRefSchema: S.Codec<TripleExprOrRef> = S.Union([
  * @since 0.1.0
  * @category schemas
  */
-export const ShapeDeclSchema: S.Codec<ShapeDecl> = S.Struct({
-  type: S.Literal('ShapeDecl'),
-  id: S.String,
-  abstract: opt(S.Boolean),
+export const ShapeDeclSchema: Schema.Codec<ShapeDecl> = Schema.Struct({
+  type: Schema.Literal('ShapeDecl'),
+  id: Schema.String,
+  abstract: opt(Schema.Boolean),
   restricts: opt(atLeast1(ShapeExprOrRefSchema)),
   shapeExpr: ShapeExprOrRefSchema,
 });
@@ -669,10 +682,10 @@ export const ShapeDeclSchema: S.Codec<ShapeDecl> = S.Struct({
  * @since 0.1.0
  * @category schemas
  */
-export const SchemaSchema: S.Codec<Schema> = S.Struct({
-  type: S.Literal('Schema'),
-  '@context': opt(S.String),
-  imports: opt(atLeast1(S.String)),
+export const SchemaSchema: Schema.Codec<ShexSchema> = Schema.Struct({
+  type: Schema.Literal('Schema'),
+  '@context': opt(Schema.String),
+  imports: opt(atLeast1(Schema.String)),
   startActs: opt(atLeast1(SemActSchema)),
   start: opt(ShapeExprOrRefSchema),
   shapes: opt(atLeast1(ShapeDeclSchema)),
@@ -696,9 +709,9 @@ export const context = 'http://www.w3.org/ns/shex.jsonld';
  * @since 0.1.0
  * @category decoding
  */
-export const decode = (input: unknown): Effect.Effect<Schema, ShExJError> =>
-  S.decodeUnknownEffect(SchemaSchema)(input).pipe(
-    Effect.mapError((e) => new ShExJError({ message: e.message })),
+export const decode = (input: unknown): Effect.Effect<ShexSchema, ShExJError> =>
+  Schema.decodeUnknownEffect(SchemaSchema)(input).pipe(
+    Effect.mapError((error) => new ShExJError({ message: error.message })),
   );
 
 /**
@@ -707,9 +720,9 @@ export const decode = (input: unknown): Effect.Effect<Schema, ShExJError> =>
  * @since 0.1.0
  * @category decoding
  */
-export const parse = (input: string): Effect.Effect<Schema, ShExJError> =>
+export const parse = (input: string): Effect.Effect<ShexSchema, ShExJError> =>
   Result.match(Json.parse(input), {
-    onFailure: (e) => Effect.fail(new ShExJError({ message: `invalid JSON: ${e}` })),
+    onFailure: (error) => Effect.fail(new ShExJError({ message: `invalid JSON: ${error}` })),
     onSuccess: decode,
   });
 
@@ -719,7 +732,7 @@ export const parse = (input: string): Effect.Effect<Schema, ShExJError> =>
  * @since 0.1.0
  * @category encoding
  */
-export const toJson = (schema: Schema): unknown => {
+export const toJson = (schema: ShexSchema): unknown => {
   const { '@context': _, ...rest } = schema;
   return { '@context': context, ...rest };
 };
@@ -730,62 +743,74 @@ export const toJson = (schema: Schema): unknown => {
  * @since 0.1.0
  * @category encoding
  */
-export const stringify = (schema: Schema, space: number | string = 2): string =>
-  S.encodeSync(S.fromJsonString(S.Unknown, { space }))(toJson(schema));
+export const stringify = (schema: ShexSchema, space: number | string = 2): string =>
+  Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space }))(toJson(schema));
 
 // -----------------------------------------------------------------------------
 // IRI mapping
 // -----------------------------------------------------------------------------
 
 /**
- * Applies `f` to every IRI in a schema (labels, predicates, datatypes, value
+ * Applies `transform` to every IRI in a schema (labels, predicates, datatypes, value
  * set IRIs and stems, imports, semantic action names and annotations). Blank
  * node labels are left untouched.
  *
  * @since 0.1.0
  * @category combinators
  */
-export const mapIris = (schema: Schema, f: (iri: string) => string): Schema => {
-  const label = (l: string) => (isBlankLabel(l) ? l : f(l));
-  const objectValue = (v: ObjectValue): ObjectValue =>
-    Predicate.isString(v) ? f(v) : v.type === undefined ? v : { ...v, type: f(v.type) };
-  const semActs = (acts: ReadonlyArray<SemAct>) => acts.map((a) => ({ ...a, name: f(a.name) }));
+export const mapIris = (schema: ShexSchema, transform: (iri: string) => string): ShexSchema => {
+  const label = (line: string) => (isBlankLabel(line) ? line : transform(line));
+  const objectValue = (innerObjectValue: ObjectValue): ObjectValue =>
+    Predicate.isString(innerObjectValue)
+      ? transform(innerObjectValue)
+      : innerObjectValue.type === undefined
+        ? innerObjectValue
+        : { ...innerObjectValue, type: transform(innerObjectValue.type) };
+  const semActs = (acts: ReadonlyArray<SemAct>) =>
+    acts.map((act) => ({ ...act, name: transform(act.name) }));
   const annotations = (as: ReadonlyArray<Annotation>) =>
-    as.map((a) => ({ ...a, predicate: f(a.predicate), object: objectValue(a.object) }));
+    as.map((annotation) => ({
+      ...annotation,
+      predicate: transform(annotation.predicate),
+      object: objectValue(annotation.object),
+    }));
   const withMeta = <
     T extends {
       readonly semActs?: ReadonlyArray<SemAct>;
       readonly annotations?: ReadonlyArray<Annotation>;
     },
   >(
-    t: T,
+    target: T,
   ): T => {
-    let out: T = { ...t };
-    if (t.semActs !== undefined) out = { ...out, semActs: semActs(t.semActs) };
-    if (t.annotations !== undefined) out = { ...out, annotations: annotations(t.annotations) };
+    let out: T = { ...target };
+    if (target.semActs !== undefined) out = { ...out, semActs: semActs(target.semActs) };
+    if (target.annotations !== undefined)
+      out = { ...out, annotations: annotations(target.annotations) };
     return out;
   };
-  const value = (v: ValueSetValue): ValueSetValue => {
-    if (Predicate.isString(v)) return f(v);
-    if ('value' in v) return objectValue(v);
-    return Match.value(v).pipe(
+  const value = (valueSetValue: ValueSetValue): ValueSetValue => {
+    if (Predicate.isString(valueSetValue)) return transform(valueSetValue);
+    if ('value' in valueSetValue) return objectValue(valueSetValue);
+    return Match.value(valueSetValue).pipe(
       Match.discriminator('type')('IriStem', (member): ValueSetValue => ({
         ...member,
-        stem: f(member.stem),
+        stem: transform(member.stem),
       })),
       Match.discriminator('type')('IriStemRange', (member): ValueSetValue => ({
         ...member,
-        stem: Predicate.isString(member.stem) ? f(member.stem) : member.stem,
-        exclusions: member.exclusions.map((e) =>
-          Predicate.isString(e) ? f(e) : { ...e, stem: f(e.stem) },
+        stem: Predicate.isString(member.stem) ? transform(member.stem) : member.stem,
+        exclusions: member.exclusions.map((exclusion) =>
+          Predicate.isString(exclusion)
+            ? transform(exclusion)
+            : { ...exclusion, stem: transform(exclusion.stem) },
         ),
       })),
       Match.orElse((member): ValueSetValue => member),
     );
   };
-  const shapeExpr = (e: ShapeExprOrRef): ShapeExprOrRef => {
-    if (Predicate.isString(e)) return label(e);
-    return Match.value(e).pipe(
+  const shapeExpr = (entry: ShapeExprOrRef): ShapeExprOrRef => {
+    if (Predicate.isString(entry)) return label(entry);
+    return Match.value(entry).pipe(
       Match.discriminator('type')('ShapeOr', 'ShapeAnd', (expr): ShapeExprOrRef => ({
         ...expr,
         shapeExprs: expr.shapeExprs.map(shapeExpr),
@@ -797,40 +822,40 @@ export const mapIris = (schema: Schema, f: (iri: string) => string): Schema => {
       Match.discriminator('type')('ShapeExternal', (expr): ShapeExprOrRef => expr),
       Match.discriminator('type')('NodeConstraint', (expr): ShapeExprOrRef => {
         const out: any = withMeta(expr);
-        if (expr.datatype !== undefined) out.datatype = f(expr.datatype);
+        if (expr.datatype !== undefined) out.datatype = transform(expr.datatype);
         if (expr.values !== undefined) out.values = expr.values.map(value);
         return out;
       }),
       Match.discriminator('type')('Shape', (expr): ShapeExprOrRef => {
         const out: any = withMeta(expr);
         if (expr.extends !== undefined) out.extends = expr.extends.map(shapeExpr);
-        if (expr.extra !== undefined) out.extra = expr.extra.map(f);
+        if (expr.extra !== undefined) out.extra = expr.extra.map(transform);
         if (expr.expression !== undefined) out.expression = tripleExpr(expr.expression);
         return out;
       }),
       Match.exhaustive,
     );
   };
-  const tripleExpr = (t: TripleExprOrRef): TripleExprOrRef => {
-    if (Predicate.isString(t)) return label(t);
-    const out: any = withMeta(t);
-    if (t.id !== undefined) out.id = label(t.id);
-    if (t.type === 'TripleConstraint') {
-      out.predicate = f(t.predicate);
-      if (t.valueExpr !== undefined) out.valueExpr = shapeExpr(t.valueExpr);
+  const tripleExpr = (target: TripleExprOrRef): TripleExprOrRef => {
+    if (Predicate.isString(target)) return label(target);
+    const out: any = withMeta(target);
+    if (target.id !== undefined) out.id = label(target.id);
+    if (target.type === 'TripleConstraint') {
+      out.predicate = transform(target.predicate);
+      if (target.valueExpr !== undefined) out.valueExpr = shapeExpr(target.valueExpr);
     } else {
-      out.expressions = t.expressions.map(tripleExpr);
+      out.expressions = target.expressions.map(tripleExpr);
     }
     return out;
   };
   const out: any = { ...schema };
-  if (schema.imports !== undefined) out.imports = schema.imports.map(f);
+  if (schema.imports !== undefined) out.imports = schema.imports.map(transform);
   if (schema.startActs !== undefined) out.startActs = semActs(schema.startActs);
   if (schema.start !== undefined) out.start = shapeExpr(schema.start);
   if (schema.shapes !== undefined)
-    out.shapes = schema.shapes.map((d) => {
-      const decl: any = { ...d, id: label(d.id), shapeExpr: shapeExpr(d.shapeExpr) };
-      if (d.restricts !== undefined) decl.restricts = d.restricts.map(shapeExpr);
+    out.shapes = schema.shapes.map((shape) => {
+      const decl: any = { ...shape, id: label(shape.id), shapeExpr: shapeExpr(shape.shapeExpr) };
+      if (shape.restricts !== undefined) decl.restricts = shape.restricts.map(shapeExpr);
       return decl;
     });
   return out;
@@ -843,7 +868,7 @@ export const mapIris = (schema: Schema, f: (iri: string) => string): Schema => {
  * @since 0.1.0
  * @category combinators
  */
-export const resolveIris = (schema: Schema, base: string): Schema =>
+export const resolveIris = (schema: ShexSchema, base: string): ShexSchema =>
   mapIris(schema, (iri) => (Iri.isAbsolute(iri) ? iri : Iri.resolve(iri, base)));
 
 // -----------------------------------------------------------------------------
@@ -864,8 +889,8 @@ export const isBlankLabel = (label: Label): boolean => label.startsWith('_:');
  * @since 0.1.0
  * @category guards
  */
-export const isObjectLiteral = (v: unknown): v is ObjectLiteral =>
-  Predicate.hasProperty(v, 'value');
+export const isObjectLiteral = (value: unknown): value is ObjectLiteral =>
+  Predicate.hasProperty(value, 'value');
 
 /**
  * Inclusive repetition bounds of a triple expression; `max` may be
@@ -886,8 +911,8 @@ export interface Bounds {
  * @since 0.1.0
  * @category utils
  */
-export const cardinality = (c: Cardinality): Bounds => {
-  const min = c.min ?? 1;
-  const max = c.max === undefined ? 1 : c.max === -1 ? Infinity : c.max;
+export const cardinality = (current: Cardinality): Bounds => {
+  const min = current.min ?? 1;
+  const max = current.max === undefined ? 1 : current.max === -1 ? Infinity : current.max;
   return { min, max };
 };

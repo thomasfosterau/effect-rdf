@@ -14,6 +14,7 @@ describe('round trip (property)', () => {
         const input = ds;
         const text = yield* TriG.serialize(input);
         const back = yield* TriG.parse(text);
+
         return Isomorphism.isomorphic(back.dataset, input);
       }),
     { arbitrary: { runs: 50 } },

@@ -22,24 +22,24 @@ const PARTS =
 export const removeBase = (baseIri: Option.Option<string>, iri: string): string => {
   if (Option.isNone(baseIri)) return iri;
   const base = baseIri.value;
-  const b = PARTS.exec(base);
-  if (b === null) return iri;
+  const match = PARTS.exec(base);
+  if (match === null) return iri;
   let root = '';
   if (base !== '') {
-    if (b[1] === undefined) return iri;
-    root = `${b[1]}:${b[2] !== undefined ? `//${b[2]}` : ''}`;
+    if (match[1] === undefined) return iri;
+    root = `${match[1]}:${match[2] !== undefined ? `//${match[2]}` : ''}`;
   }
   if (!iri.startsWith(root)) return iri;
   const restStart = iri.charAt(root.length);
   if (root !== '' && restStart !== '' && !'/?#'.includes(restStart)) return iri;
   const rel = PARTS.exec(iri.slice(root.length));
   if (rel === null) return iri;
-  const baseSegments = Iri.removeDotSegments(b[3] ?? '').split('/');
+  const baseSegments = Iri.removeDotSegments(match[3] ?? '').split('/');
   const iriSegments = Iri.removeDotSegments(rel[3] ?? '').split('/');
   const last = rel[5] !== undefined || rel[4] !== undefined ? 0 : 1;
   // The leading segments the two paths share, keeping at least `last` of the IRI's.
   const differs = baseSegments.findIndex(
-    (segment, i) => iriSegments.length - i <= last || segment !== iriSegments[i],
+    (segment, index) => iriSegments.length - index <= last || segment !== iriSegments[index],
   );
   const common = differs === -1 ? baseSegments.length : differs;
   const baseRest = baseSegments.length - common;

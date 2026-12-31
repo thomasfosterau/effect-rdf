@@ -7,7 +7,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Order from 'effect/Order';
 import * as RdfXml from '../../src/rdfxml/RdfXml.ts';
@@ -18,29 +18,29 @@ const suites =
 
 const walk = (dir: string): Array<string> =>
   fs.existsSync(dir)
-    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const p = path.join(dir, e.name);
-        return e.isDirectory() ? walk(p) : [p];
+    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((dirent) => {
+        const joinText = path.join(dir, dirent.name);
+        return dirent.isDirectory() ? walk(joinText) : [joinText];
       })
     : [];
 
 const suite = walk(suites)
-  .filter((f) => f.endsWith('.rdf') || f.endsWith('.srx'))
-  .map((f) => fs.readFileSync(f, 'utf8'));
+  .filter((field) => field.endsWith('.rdf') || field.endsWith('.srx'))
+  .map((field) => fs.readFileSync(field, 'utf8'));
 
-const description = (i: number) => `
-  <rdf:Description rdf:about="http://example.org/s${i}" ex:label="thing ${i}">
+const description = (index: number) => `
+  <rdf:Description rdf:about="http://example.org/s${index}" ex:label="thing ${index}">
     <rdf:type rdf:resource="http://example.org/Thing"/>
-    <ex:name xml:lang="en">Thing &amp; number ${i}</ex:name>
-    <ex:n rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">${i}</ex:n>
+    <ex:name xml:lang="en">Thing &amp; number ${index}</ex:name>
+    <ex:n rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">${index}</ex:n>
     <ex:knows>
-      <ex:Person rdf:nodeID="b${i}"><ex:name>Someone &lt;${i}&gt;</ex:name></ex:Person>
+      <ex:Person rdf:nodeID="b${index}"><ex:name>Someone &lt;${index}&gt;</ex:name></ex:Person>
     </ex:knows>
     <!-- a comment -->
     <ex:xml rdf:parseType="Literal"><b xmlns="http://www.w3.org/1999/xhtml">bold</b> text</ex:xml>
   </rdf:Description>`;
 const big = `<?xml version="1.0" encoding="UTF-8"?>
-<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:ex="http://example.org/">${Array.from({ length: 20_000 }, (_, i) => description(i)).join('')}
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:ex="http://example.org/">${globalThis.Array.from({ length: 20_000 }, (_, index) => description(index)).join('')}
 </rdf:RDF>`;
 
 // A quarter of the document: trunk's serializer overflowed the stack on all of it.
@@ -51,28 +51,28 @@ const bigQuads = Effect.runSync(RdfXml.parseQuads(big, { blankNodePrefix: 'b' })
 
 const bench = (name: string, size: number, unit: string, run: () => void) => {
   // Warm up, then sample.
-  Arr.makeBy(3, run);
-  const samples = Arr.makeBy(9, () => {
-    const t = performance.now();
+  Array.makeBy(3, run);
+  const samples = Array.makeBy(9, () => {
+    const nowValue = performance.now();
     run();
-    return performance.now() - t;
+    return performance.now() - nowValue;
   });
-  const sorted = Arr.sort(samples, Order.Number);
+  const sorted = Array.sort(samples, Order.Number);
   const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
   console.log(
     `${name}: ${unit}, median ${median.toFixed(1)} ms (${(size / median).toFixed(1)}/ms)`,
   );
 };
 
-const bytes = (docs: ReadonlyArray<string>) => docs.reduce((n, d) => n + d.length, 0);
+const bytes = (docs: ReadonlyArray<string>) => docs.reduce((total, doc) => total + doc.length, 0);
 
 bench(
   'XML suite',
   bytes(suite),
   `${suite.length} docs, ${(bytes(suite) / 1e6).toFixed(2)} MB`,
   () =>
-    suite.forEach((d) => {
-      Xml.parseResult(d);
+    suite.forEach((digits) => {
+      Xml.parseResult(digits);
     }),
 );
 bench('XML synthetic', big.length, `${(big.length / 1e6).toFixed(2)} MB`, () => {

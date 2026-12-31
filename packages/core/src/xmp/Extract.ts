@@ -8,7 +8,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import * as Option from 'effect/Option';
@@ -46,22 +46,23 @@ const fail = (message: string): never => {
 };
 
 const ascii = (text: string): Uint8Array =>
-  Uint8Array.from(Arr.map(Arr.fromIterable(text), (c) => c.charCodeAt(0)));
+  Uint8Array.from(Array.map(Array.fromIterable(text), (character) => character.charCodeAt(0)));
 
 const startsWith = (bytes: Uint8Array, prefix: Uint8Array): boolean =>
-  bytes.length >= prefix.length && Arr.every(Arr.fromIterable(prefix), (b, i) => bytes[i] === b);
+  bytes.length >= prefix.length &&
+  Array.every(Array.fromIterable(prefix), (bound, index) => bytes[index] === bound);
 
 const utf8 = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const latin1 = (bytes: Uint8Array): string => new TextDecoder('windows-1252').decode(bytes);
 
 const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-const catchExtract = <A>(f: () => A): Result.Result<A, XmpExtractError> =>
+const catchExtract = <A>(transform: () => A): Result.Result<A, XmpExtractError> =>
   Result.try({
-    try: f,
-    catch: (e) => {
-      if (e instanceof XmpExtractError) return e;
-      throw e;
+    try: transform,
+    catch: (entry) => {
+      if (entry instanceof XmpExtractError) return entry;
+      throw entry;
     },
   });
 
@@ -84,8 +85,8 @@ const isStandalone = (marker: number) =>
 /** The segments before the image data (SOS) or the end of the image (EOI). */
 const jpegSegments = (bytes: Uint8Array): ReadonlyArray<Segment> => {
   const data = view(bytes);
-  return Arr.getSomes(
-    Arr.unfold(2, (pos): Option.Option<readonly [Option.Option<Segment>, number]> => {
+  return Array.getSomes(
+    Array.unfold(2, (pos): Option.Option<readonly [Option.Option<Segment>, number]> => {
       if (pos + 2 > bytes.length) return Option.none();
       if (data.getUint8(pos) !== 0xff) return fail(`Expected a JPEG marker at offset ${pos}`);
       const marker = data.getUint8(pos + 1);
@@ -124,12 +125,12 @@ const extensionChunk = (payload: Uint8Array): Chunk => {
 /** Reassembles the Extended XMP whose GUID the standard packet names. */
 const extended = (standard: string, chunks: ReadonlyArray<Chunk>): Option.Option<string> =>
   Option.map(
-    Arr.findFirst(chunks, (c) => standard.includes(c.guid)),
+    Array.findFirst(chunks, (chunk) => standard.includes(chunk.guid)),
     ({ guid, length }) => {
       const whole = new Uint8Array(length);
-      Arr.filter(chunks, (c) => c.guid === guid).forEach((c) => {
-        if (c.offset + c.data.length > length) fail('Extended XMP chunk out of bounds');
-        whole.set(c.data, c.offset);
+      Array.filter(chunks, (chunk) => chunk.guid === guid).forEach((chunk) => {
+        if (chunk.offset + chunk.data.length > length) fail('Extended XMP chunk out of bounds');
+        whole.set(chunk.data, chunk.offset);
       });
       return utf8(whole);
     },
@@ -147,18 +148,18 @@ export const jpegResult = (
 ): Result.Result<Option.Option<JpegXmp>, XmpExtractError> =>
   catchExtract(() => {
     if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return fail('Not a JPEG file');
-    const app1 = Arr.map(
-      Arr.filter(jpegSegments(bytes), (s) => s.marker === APP1),
-      (s) => s.data,
+    const app1 = Array.map(
+      Array.filter(jpegSegments(bytes), (jpegSegment) => jpegSegment.marker === APP1),
+      (jpegSegment) => jpegSegment.data,
     );
-    const chunks = Arr.map(
-      Arr.filter(app1, (d) => startsWith(d, EXTENSION)),
+    const chunks = Array.map(
+      Array.filter(app1, (data) => startsWith(data, EXTENSION)),
       extensionChunk,
     );
     return Option.map(
-      Arr.findFirst(app1, (d) => startsWith(d, STANDARD)),
-      (d) => {
-        const standard = utf8(d.subarray(STANDARD.length));
+      Array.findFirst(app1, (data) => startsWith(data, STANDARD)),
+      (data) => {
+        const standard = utf8(data.subarray(STANDARD.length));
         return { standard, extended: extended(standard, chunks) };
       },
     );
@@ -187,7 +188,7 @@ interface PngChunk {
 
 const pngChunks = (bytes: Uint8Array): ReadonlyArray<PngChunk> => {
   const data = view(bytes);
-  return Arr.unfold(PNG_SIGNATURE.length, (pos): Option.Option<readonly [PngChunk, number]> => {
+  return Array.unfold(PNG_SIGNATURE.length, (pos): Option.Option<readonly [PngChunk, number]> => {
     if (pos >= bytes.length) return Option.none();
     if (pos + 12 > bytes.length) return fail(`Truncated PNG chunk at offset ${pos}`);
     const length = data.getUint32(pos);
@@ -223,9 +224,9 @@ const xmpChunk = (chunk: Uint8Array): Option.Option<XmpChunk> => {
 const pngXmpChunk = (bytes: Uint8Array): Option.Option<XmpChunk> => {
   if (!startsWith(bytes, PNG_SIGNATURE)) return fail('Not a PNG file');
   return Option.firstSomeOf(
-    Arr.map(
-      Arr.filter(pngChunks(bytes), (c) => c.type === 'iTXt'),
-      (c) => xmpChunk(c.data),
+    Array.map(
+      Array.filter(pngChunks(bytes), (pngChunk) => pngChunk.type === 'iTXt'),
+      (pngChunk) => xmpChunk(pngChunk.data),
     ),
   );
 };
@@ -256,7 +257,7 @@ export interface PngOptions {
 
 const concatChunks = (chunks: ReadonlyArray<Uint8Array>, total: number): Uint8Array => {
   const out = new Uint8Array(total);
-  Arr.reduce(chunks, 0, (offset, chunk) => {
+  Array.reduce(chunks, 0, (offset, chunk) => {
     out.set(chunk, offset);
     return offset + chunk.length;
   });
@@ -281,7 +282,7 @@ const inflate = (data: Uint8Array, max: number): Effect.Effect<Uint8Array, XmpEx
     onError: () => new XmpExtractError({ message: 'Malformed compressed iTXt chunk' }),
   }).pipe(
     Stream.runFoldEffect(
-      () => ({ chunks: Arr.empty<Uint8Array>(), total: 0 }),
+      () => ({ chunks: Array.empty<Uint8Array>(), total: 0 }),
       (acc, chunk) => {
         const total = acc.total + chunk.length;
         return total > max
@@ -290,7 +291,7 @@ const inflate = (data: Uint8Array, max: number): Effect.Effect<Uint8Array, XmpEx
                 message: `Compressed XMP iTXt chunk inflates to more than ${max} bytes`,
               }),
             )
-          : Effect.succeed({ chunks: Arr.append(acc.chunks, chunk), total });
+          : Effect.succeed({ chunks: Array.append(acc.chunks, chunk), total });
       },
     ),
     Effect.map(({ chunks, total }) => concatChunks(chunks, total)),

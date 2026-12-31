@@ -5,10 +5,10 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
-import * as R from 'effect/Record';
+import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import type * as Schema from 'effect/Schema';
 import * as Correspondence from '@thomasfosterau/effect-domain/Correspondence';
@@ -33,7 +33,7 @@ const correspondenceQuads = (
   correspondences: ReadonlyArray<Correspondence.Correspondence>,
   kind: 'class' | 'property',
 ): ReadonlyArray<Term.Quad> =>
-  Arr.map(correspondences, (correspondence) =>
+  Array.map(correspondences, (correspondence) =>
     Term.quad(
       term,
       Term.namedNode(Correspondence.predicate(correspondence, kind)),
@@ -43,7 +43,9 @@ const correspondenceQuads = (
 
 /** The one value `values` all share, if they are not empty and agree. */
 const shared = <A>(values: ReadonlyArray<A>, equals: (a: A, b: A) => boolean): Option.Option<A> =>
-  Option.filter(Arr.head(values), (first) => Arr.every(values, (value) => equals(value, first)));
+  Option.filter(Array.head(values), (first) =>
+    Array.every(values, (value) => equals(value, first)),
+  );
 
 /**
  * The RDFS vocabulary of `encoding`'s ontology, in the namespaces it was made
@@ -86,24 +88,24 @@ export const publish = <Types extends Type.Any>(
 ): Dataset.Dataset => {
   const { types } = encoding.ontology;
   const classOf = (type: Type.Any) => Term.namedNode(`${encoding.options.vocabulary}${type.name}`);
-  const typeOf = (name: string) => Arr.findFirst(types, (type) => type.name === name);
+  const typeOf = (name: string) => Array.findFirst(types, (type) => type.name === name);
 
-  const classQuads = Arr.flatMap(types, (type) => {
+  const classQuads = Array.flatMap(types, (type) => {
     const node = classOf(type);
     return [
       Term.quad(node, rdf.type, rdfs.Class),
       Term.quad(node, rdfs.label, Term.literal(type.name)),
-      ...Arr.map(type.supertypes, (supertype) =>
+      ...Array.map(type.supertypes, (supertype) =>
         Term.quad(node, rdfs.subClassOf, classOf(supertype)),
       ),
       ...correspondenceQuads(node, type.correspondences, 'class'),
     ];
   });
 
-  const declared = Arr.flatMap(types, (type): ReadonlyArray<Declared> => {
+  const declared = Array.flatMap(types, (type): ReadonlyArray<Declared> => {
     const exposed: Schema.Struct.Fields = FieldRole.exposedFields(type);
-    return Arr.filterMap(R.toEntries(type.declared), ([name, schema]) =>
-      R.has(exposed, name)
+    return Array.filterMap(Record.toEntries(type.declared), ([name, schema]) =>
+      Record.has(exposed, name)
         ? Option.match(
             Option.filter(encoding.predicateOf(type, name), (predicate) =>
               predicate.value.startsWith(encoding.options.vocabulary),
@@ -116,39 +118,42 @@ export const publish = <Types extends Type.Any>(
         : Result.failVoid,
     );
   });
-  const sorted = Arr.sortWith(declared, (field) => field.predicate.value, Order.String);
-  const byPredicate = Arr.isReadonlyArrayNonEmpty(sorted)
-    ? Arr.groupWith(sorted, (a, b) => a.predicate.equals(b.predicate))
+  const sorted = Array.sortWith(declared, (field) => field.predicate.value, Order.String);
+  const byPredicate = Array.isReadonlyArrayNonEmpty(sorted)
+    ? Array.groupWith(sorted, (left, right) => left.predicate.equals(right.predicate))
     : [];
 
-  const propertyQuads = Arr.flatMap(byPredicate, (group) => {
+  const propertyQuads = Array.flatMap(byPredicate, (group) => {
     const [first] = group;
     const node = first.predicate;
     // A type that narrows a field it inherits declares it again; the domain is the most general.
-    const declaring = Arr.dedupe(Arr.map(group, (field) => field.type));
-    const roots = Arr.filter(declaring, (type) =>
-      Arr.every(declaring, (other) => other === type || !Arr.contains(type.ancestors, other.name)),
+    const declaring = Array.dedupe(Array.map(group, (field) => field.type));
+    const roots = Array.filter(declaring, (type) =>
+      Array.every(
+        declaring,
+        (other) => other === type || !Array.contains(type.ancestors, other.name),
+      ),
     );
-    const domain = roots.length === 1 ? Arr.head(roots) : Option.none();
-    const ranges = Arr.map(group, (field) =>
+    const domain = roots.length === 1 ? Array.head(roots) : Option.none();
+    const ranges = Array.map(group, (field) =>
       Option.map(Relationship.declarationOf(field.schema), (declaration) => declaration.range),
     );
-    const range = Arr.every(ranges, Option.isSome)
+    const range = Array.every(ranges, Option.isSome)
       ? Option.flatMap(
-          shared(Arr.getSomes(ranges), (a, b) => a === b),
+          shared(Array.getSomes(ranges), (left, right) => left === right),
           typeOf,
         )
       : Option.none();
-    const correspondences = Arr.dedupeWith(
-      Arr.flatMap(group, (field) => Correspondence.ofField(field.schema)),
-      (a: Correspondence.Correspondence, b: Correspondence.Correspondence) =>
-        a.strength === b.strength && a.iri === b.iri,
+    const correspondences = Array.dedupeWith(
+      Array.flatMap(group, (field) => Correspondence.ofField(field.schema)),
+      (left: Correspondence.Correspondence, right: Correspondence.Correspondence) =>
+        left.strength === right.strength && left.iri === right.iri,
     );
     return [
       Term.quad(node, rdf.type, rdf.Property),
       Term.quad(node, rdfs.label, Term.literal(first.name)),
-      ...Arr.map(Arr.fromOption(domain), (type) => Term.quad(node, rdfs.domain, classOf(type))),
-      ...Arr.map(Arr.fromOption(range), (type) => Term.quad(node, rdfs.range, classOf(type))),
+      ...Array.map(Array.fromOption(domain), (type) => Term.quad(node, rdfs.domain, classOf(type))),
+      ...Array.map(Array.fromOption(range), (type) => Term.quad(node, rdfs.range, classOf(type))),
       ...correspondenceQuads(node, correspondences, 'property'),
     ];
   });

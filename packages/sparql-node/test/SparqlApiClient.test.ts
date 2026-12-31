@@ -14,7 +14,7 @@ import { Bindings, SparqlServer, Testing } from '@thomasfosterau/effect-rdf/spar
 import * as SparqlApiBuilder from '../src/SparqlApiBuilder.ts';
 import * as SparqlApiClient from '../src/SparqlApiClient.ts';
 
-const ex = (s: string) => Term.namedNode(`http://example.org/${s}`);
+const ex = (text: string) => Term.namedNode(`http://example.org/${text}`);
 const data = Dataset.make(
   Term.quad(ex('alice'), ex('name'), Term.literal('Alice')),
   Term.quad(ex('bob'), ex('name'), Term.literal('Bob')),
@@ -44,7 +44,7 @@ const names = (events: ReadonlyArray<{ readonly _tag: string }>) =>
   );
 
 servers.forEach(([server, makeHttpClient]) => {
-  const withClient = <A, E>(f: (client: SparqlApiClient.Client) => Effect.Effect<A, E>) =>
+  const withClient = <A, E>(transform: (client: SparqlApiClient.Client) => Effect.Effect<A, E>) =>
     Effect.gen(function* () {
       const services = yield* Layer.build(SparqlServer.layerMemoryServices(data));
       const http = yield* Effect.provideContext(makeHttpClient, services);
@@ -54,7 +54,7 @@ servers.forEach(([server, makeHttpClient]) => {
         ),
       );
       const client = yield* Effect.provideContext(SparqlApiClient.SparqlApiClient, context);
-      return yield* f(client);
+      return yield* transform(client);
     }).pipe(Effect.scoped);
 
   describe(`SparqlApiClient (${server})`, () => {

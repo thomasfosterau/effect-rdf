@@ -1,5 +1,5 @@
 import { assert, describe, expect, it, layer } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as FileSystem from 'effect/FileSystem';
@@ -35,18 +35,21 @@ const serializer = Serialization.makeSerializer({
   format,
   serialize: (quads) =>
     Effect.succeed(
-      Array.from(quads, (q) => (Term.isLiteral(q.object) ? q.object.value : '')).join(''),
+      globalThis.Array.from(quads, (quad) =>
+        Term.isLiteral(quad.object) ? quad.object.value : '',
+      ).join(''),
     ),
 });
 
-const objectText = (q: Term.Quad): string => (Term.isLiteral(q.object) ? q.object.value : '');
+const objectText = (quad: Term.Quad): string =>
+  Term.isLiteral(quad.object) ? quad.object.value : '';
 
 const encoder = new TextEncoder();
-const bytes = (s: string): Uint8Array => encoder.encode(s);
+const bytes = (state: string): Uint8Array => encoder.encode(state);
 const chunks = (all: Uint8Array, ...cuts: ReadonlyArray<number>): ReadonlyArray<Uint8Array> =>
   [0, ...cuts, all.length]
     .slice(0, -1)
-    .map((start, i) => all.subarray(start, [...cuts, all.length][i]));
+    .map((start, index) => all.subarray(start, [...cuts, all.length][index]));
 
 const decoded = (input: ReadonlyArray<Uint8Array>, charset?: string) =>
   Stream.runCollect(
@@ -55,19 +58,21 @@ const decoded = (input: ReadonlyArray<Uint8Array>, charset?: string) =>
       Stream.fromIterable(input),
       charset === undefined ? {} : { charset },
     ),
-  ).pipe(Effect.map((quads) => Array.from(quads, objectText).join('')));
+  ).pipe(Effect.map((quads) => globalThis.Array.from(quads, objectText).join('')));
 
 describe('Serialization bytes', () => {
   it.effect('decodes multi-byte UTF-8 split across every chunk boundary', () =>
     Effect.gen(function* () {
       const source = 'aé€😀\nz';
       const all = bytes(source);
-      const cuts = Array.from({ length: all.length - 1 }, (_, i) => i + 1);
+      const cuts = globalThis.Array.from({ length: all.length - 1 }, (_, index) => index + 1);
       const results = yield* Effect.forEach(cuts, (cut) => decoded(chunks(all, cut)), {
         concurrency: 1,
       });
-      expect(results.filter((r) => r !== source)).toStrictEqual([]);
-      expect(yield* decoded(Array.from(all, (b) => Uint8Array.of(b)))).toBe(source);
+      expect(results.filter((result) => result !== source)).toStrictEqual([]);
+      expect(yield* decoded(globalThis.Array.from(all, (index) => Uint8Array.of(index)))).toBe(
+        source,
+      );
     }),
   );
 
@@ -112,7 +117,7 @@ describe('Serialization bytes', () => {
   it.effect('parseBytesDocument and serializeBytes', () =>
     Effect.gen(function* () {
       const result = yield* Serialization.parseBytesDocument(parser, bytes('﻿doc'));
-      expect(Array.from(result.dataset, objectText)).toStrictEqual(['doc']);
+      expect(globalThis.Array.from(result.dataset, objectText)).toStrictEqual(['doc']);
       const error = yield* Effect.flip(
         Serialization.parseBytesDocument(parser, Uint8Array.of(0xe2)),
       );
@@ -137,7 +142,7 @@ const withFormats = Effect.provideService(Serialization.Formats, {
   serializers: [serializer],
 });
 const firstQuad = (result: Serialization.ParseResult): Option.Option<Term.Quad> =>
-  Arr.head(Arr.fromIterable(result.dataset));
+  Array.head(Array.fromIterable(result.dataset));
 
 layer(Layer.mergeAll(fileSystem, Path.layer))('Serialization files', (withFiles) => {
   withFiles.effect('writes and reads a file, choosing the syntax by extension', () =>
@@ -146,7 +151,7 @@ layer(Layer.mergeAll(fileSystem, Path.layer))('Serialization files', (withFiles)
       const result = yield* Serialization.readFile('/data/a.txt');
       expect(Option.map(firstQuad(result), objectText)).toStrictEqual(Option.some('saved'));
       // Relative IRIs resolve against the file's URL.
-      expect(Option.map(firstQuad(result), (q) => q.subject.key)).toStrictEqual(
+      expect(Option.map(firstQuad(result), (quad) => quad.subject.key)).toStrictEqual(
         Option.some('<file:///data/a.txt>'),
       );
       expect(result.baseIri).toEqual(Option.some('file:///data/a.txt'));
@@ -157,7 +162,7 @@ layer(Layer.mergeAll(fileSystem, Path.layer))('Serialization files', (withFiles)
     Effect.gen(function* () {
       MutableHashMap.set(files, '/x.bin', bytes('raw'));
       const explicit = yield* Serialization.readFile('/x.bin', { parser, baseIri: 'urn:b' });
-      expect(Option.map(firstQuad(explicit), (q) => q.subject.key)).toStrictEqual(
+      expect(Option.map(firstQuad(explicit), (quad) => quad.subject.key)).toStrictEqual(
         Option.some('<urn:b>'),
       );
       const byType = yield* Serialization.readFile('/x.bin', { mediaType: 'text/x-test' }).pipe(

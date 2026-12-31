@@ -6,7 +6,7 @@
  * @since 0.1.0
  */
 import { Dataset, Term, Vocab } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
@@ -94,7 +94,7 @@ export const makeResult = (fields: {
  */
 export const make = (results: ReadonlyArray<ValidationResult>): ValidationReport => ({
   _tag: 'ValidationReport',
-  conforms: Arr.isReadonlyArrayEmpty(results),
+  conforms: Array.isReadonlyArrayEmpty(results),
   results,
 });
 
@@ -102,8 +102,8 @@ export const make = (results: ReadonlyArray<ValidationResult>): ValidationReport
  * @since 0.1.0
  * @category guards
  */
-export const isValidationReport = (u: unknown): u is ValidationReport =>
-  Predicate.isTagged(u, 'ValidationReport');
+export const isValidationReport = (input: unknown): input is ValidationReport =>
+  Predicate.isTagged(input, 'ValidationReport');
 
 // The structural shape of the report model, which `ValidationReportSchema` links to as its JSON
 // codec: `Schema.toCodecJson` derives the terms' JSON through their own declarations.
@@ -190,7 +190,7 @@ export const withSeverity = (
   self: ValidationReport,
   severity: Term.NamedNode,
 ): ReadonlyArray<ValidationResult> =>
-  self.results.filter((r) => r.severity.value === severity.value);
+  self.results.filter((result) => result.severity.value === severity.value);
 
 /**
  * The `sh:Violation` results.
@@ -209,7 +209,7 @@ export const violations = (self: ValidationReport): ReadonlyArray<ValidationResu
  * @category queries
  */
 export const hasNoViolations = (self: ValidationReport): boolean =>
-  Arr.isReadonlyArrayEmpty(violations(self));
+  Array.isReadonlyArrayEmpty(violations(self));
 
 /**
  * A human-readable, multi-line summary of a report.
@@ -220,11 +220,11 @@ export const hasNoViolations = (self: ValidationReport): boolean =>
 export const format = (self: ValidationReport): string => {
   if (self.conforms) return 'Conforms';
   const lines = [`Does not conform (${self.results.length} result(s))`];
-  const go = (indent: string) => (r: ValidationResult) => {
-    lines.push(`${indent}- ${formatResult(r)}`);
-    Arr.forEach(r.details, go(`${indent}  `));
+  const go = (indent: string) => (validationResult: ValidationResult) => {
+    lines.push(`${indent}- ${formatResult(validationResult)}`);
+    Array.forEach(validationResult.details, go(`${indent}  `));
   };
-  Arr.forEach(self.results, go(''));
+  Array.forEach(self.results, go(''));
   return lines.join('\n');
 };
 
@@ -236,19 +236,24 @@ export const format = (self: ValidationReport): string => {
  * @since 0.1.0
  * @category formatting
  */
-export const formatResult = (r: ValidationResult): string => {
-  const severity = Option.getOrElse(sh.localName(r.severity), () => r.severity.key);
-  const component = Term.isNamedNode(r.sourceConstraintComponent)
+export const formatResult = (validationResult: ValidationResult): string => {
+  const severity = Option.getOrElse(
+    sh.localName(validationResult.severity),
+    () => validationResult.severity.key,
+  );
+  const component = Term.isNamedNode(validationResult.sourceConstraintComponent)
     ? Option.getOrElse(
-        sh.localName(r.sourceConstraintComponent),
-        () => r.sourceConstraintComponent.key,
+        sh.localName(validationResult.sourceConstraintComponent),
+        () => validationResult.sourceConstraintComponent.key,
       )
-    : r.sourceConstraintComponent.key;
-  const parts = [`[${severity}] ${component} on ${r.focusNode.key}`];
-  if (Option.isSome(r.resultPath)) parts.push(`path ${Path.toSparql(r.resultPath.value)}`);
-  if (Option.isSome(r.value)) parts.push(`value ${r.value.value.key}`);
-  parts.push(`(shape ${r.sourceShape.key})`);
-  const message = r.messages[0];
+    : validationResult.sourceConstraintComponent.key;
+  const parts = [`[${severity}] ${component} on ${validationResult.focusNode.key}`];
+  if (Option.isSome(validationResult.resultPath))
+    parts.push(`path ${Path.toSparql(validationResult.resultPath.value)}`);
+  if (Option.isSome(validationResult.value))
+    parts.push(`value ${validationResult.value.value.key}`);
+  parts.push(`(shape ${validationResult.sourceShape.key})`);
+  const message = validationResult.messages[0];
   return parts.join(' ') + (message === undefined ? '' : `: ${message.value}`);
 };
 
@@ -296,30 +301,35 @@ export const toRdf = (self: ValidationReport, options: ToDatasetOptions = {}): R
   const includeDetails = options.details !== false;
   const includeMessages = options.messages !== false;
   const quads: Array<Term.Quad> = [];
-  const add = (s: Term.Subject, p: Term.NamedNode, o: Term.Object) =>
-    quads.push(Term.quad(s, p, o, graph));
-  const writeResult = (r: ValidationResult): Term.BlankNode => {
+  const add = (subject: Term.Subject, namedNode: Term.NamedNode, value: Term.Object) =>
+    quads.push(Term.quad(subject, namedNode, value, graph));
+  const writeResult = (validationResult: ValidationResult): Term.BlankNode => {
     const node = Term.blankNode();
     add(node, rdf.type, sh.ValidationResult);
-    add(node, sh.focusNode, r.focusNode);
-    if (Option.isSome(r.resultPath)) {
-      const encoded = Path.toRdf(r.resultPath.value, graph);
+    add(node, sh.focusNode, validationResult.focusNode);
+    if (Option.isSome(validationResult.resultPath)) {
+      const encoded = Path.toRdf(validationResult.resultPath.value, graph);
       quads.push(...encoded.quads);
       add(node, sh.resultPath, encoded.node);
     }
-    if (Option.isSome(r.value)) add(node, sh.value, r.value.value);
-    add(node, sh.sourceShape, r.sourceShape);
-    add(node, sh.sourceConstraintComponent, r.sourceConstraintComponent);
-    if (Option.isSome(r.sourceConstraint)) add(node, sh.sourceConstraint, r.sourceConstraint.value);
-    add(node, sh.resultSeverity, r.severity);
-    if (includeMessages) Arr.forEach(r.messages, (m) => add(node, sh.resultMessage, m));
-    if (includeDetails) Arr.forEach(r.details, (d) => add(node, sh.detail, writeResult(d)));
+    if (Option.isSome(validationResult.value)) add(node, sh.value, validationResult.value.value);
+    add(node, sh.sourceShape, validationResult.sourceShape);
+    add(node, sh.sourceConstraintComponent, validationResult.sourceConstraintComponent);
+    if (Option.isSome(validationResult.sourceConstraint))
+      add(node, sh.sourceConstraint, validationResult.sourceConstraint.value);
+    add(node, sh.resultSeverity, validationResult.severity);
+    if (includeMessages)
+      Array.forEach(validationResult.messages, (message) => add(node, sh.resultMessage, message));
+    if (includeDetails)
+      Array.forEach(validationResult.details, (detail) =>
+        add(node, sh.detail, writeResult(detail)),
+      );
     return node;
   };
   const report = Term.blankNode();
   add(report, rdf.type, sh.ValidationReport);
   add(report, sh.conforms, Term.literal(String(self.conforms), xsd.boolean));
-  Arr.forEach(self.results, (r) => add(report, sh.result, writeResult(r)));
+  Array.forEach(self.results, (result) => add(report, sh.result, writeResult(result)));
   return { node: report, dataset: Dataset.fromIterable(quads) };
 };
 
@@ -358,40 +368,45 @@ export const fromDataset = (
 ): Result.Result<ValidationReport, ReportSyntaxError> => {
   const err = (message: string) => Result.fail(new ReportSyntaxError({ message }));
   const node = Option.match(Option.fromUndefinedOr(reportNode), {
-    onSome: (n): Result.Result<Term.Resource, string> => Result.succeed(n),
+    onSome: (value): Result.Result<Term.Resource, string> => Result.succeed(value),
     onNone: () => {
       const reports = Dataset.subjectsOf(dataset, rdf.type, sh.ValidationReport);
       return Result.fromOption(
-        Option.filter(Arr.head(reports), () => reports.length === 1),
+        Option.filter(Array.head(reports), () => reports.length === 1),
         () => `expected exactly one sh:ValidationReport, found ${reports.length}`,
       ).pipe(
-        Result.flatMap((n) =>
-          Term.isResource(n) ? Result.succeed(n) : Result.fail('invalid report node'),
+        Result.flatMap((subject) =>
+          Term.isResource(subject) ? Result.succeed(subject) : Result.fail('invalid report node'),
         ),
       );
     },
   });
   if (Result.isFailure(node)) return err(node.failure);
-  const one = (s: Term.Subject, p: Term.NamedNode) => Arr.head(Dataset.objectsOf(dataset, s, p));
+  const one = (subject: Term.Subject, namedNode: Term.NamedNode) =>
+    Array.head(Dataset.objectsOf(dataset, subject, namedNode));
   const conformsNode = Option.filter(one(node.success, sh.conforms), Term.isLiteral);
   if (Option.isNone(conformsNode)) return err('the report has no sh:conforms literal');
   const readResults = (
     nodes: ReadonlyArray<Term.GroundTerm>,
     depth: number,
   ): Result.Result<ReadonlyArray<ValidationResult>, string> =>
-    Result.all(Arr.map(nodes, (r) => readResult(r, depth)));
+    Result.all(Array.map(nodes, (groundTerm) => readResult(groundTerm, depth)));
   const readResult = (
-    r: Term.GroundTerm,
+    groundTerm: Term.GroundTerm,
     depth: number,
   ): Result.Result<ValidationResult, string> => {
-    if (Term.isLiteral(r) || depth > 64) return Result.fail(`invalid result node ${r.key}`);
+    if (Term.isLiteral(groundTerm) || depth > 64)
+      return Result.fail(`invalid result node ${groundTerm.key}`);
     const required = <A extends Term.GroundTerm>(
-      p: Term.NamedNode,
+      namedNode: Term.NamedNode,
       refinement: (t: Term.GroundTerm) => t is A,
       message: string,
     ): Result.Result<A, string> =>
-      Result.fromOption(Option.filter(one(r, p), refinement), () => `result ${r.key} ${message}`);
-    const pathNode = one(r, sh.resultPath);
+      Result.fromOption(
+        Option.filter(one(groundTerm, namedNode), refinement),
+        () => `result ${groundTerm.key} ${message}`,
+      );
+    const pathNode = one(groundTerm, sh.resultPath);
     return Result.gen(function* () {
       const focusNode = yield* required(sh.focusNode, Term.isGroundTerm, 'has no sh:focusNode');
       const sourceShape = yield* required(
@@ -414,19 +429,23 @@ export const fromDataset = (
         : Option.some(
             yield* Result.mapError(
               Path.fromRdf(dataset, pathNode.value),
-              () => `result ${r.key} has an invalid sh:resultPath`,
+              () => `result ${groundTerm.key} has an invalid sh:resultPath`,
             ),
           );
-      const details = yield* readResults(Dataset.objectsOf(dataset, r, sh.detail), depth + 1);
+      const details = yield* readResults(
+        Dataset.objectsOf(dataset, groundTerm, sh.detail),
+        depth + 1,
+      );
+
       return makeResult({
         focusNode,
         sourceShape,
         sourceConstraintComponent: component,
         severity,
         resultPath,
-        value: one(r, sh.value),
-        sourceConstraint: Option.filter(one(r, sh.sourceConstraint), Term.isResource),
-        messages: Dataset.objectsOf(dataset, r, sh.resultMessage).filter(Term.isLiteral),
+        value: one(groundTerm, sh.value),
+        sourceConstraint: Option.filter(one(groundTerm, sh.sourceConstraint), Term.isResource),
+        messages: Dataset.objectsOf(dataset, groundTerm, sh.resultMessage).filter(Term.isLiteral),
         details,
       });
     });

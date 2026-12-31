@@ -5,10 +5,12 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 
 /** Steps `f` from `initial` until it returns none. */
-export const iterate = <S>(initial: S, f: (s: S) => Option.Option<S>): void => {
-  Arr.unfold(initial, (s) => Option.map(f(s), (next) => [undefined, next] as const));
+export const iterate = <S>(initial: S, transform: (s: S) => Option.Option<S>): void => {
+  Array.unfold(initial, (state) =>
+    Option.map(transform(state), (next) => [undefined, next] as const),
+  );
 };

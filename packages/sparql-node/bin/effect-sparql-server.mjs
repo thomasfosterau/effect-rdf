@@ -16,9 +16,9 @@ const { version } = createRequire(import.meta.url)('../package.json');
 NodeRuntime.runMain(
   Cli.run(process.argv.slice(2), { version }).pipe(
     // Usage errors: `effect/cli` has printed the help; say what was wrong.
-    Effect.catchTag('CliError', (e) =>
+    Effect.catchTag('CliError', (entry) =>
       Effect.sync(() => {
-        if (e.message !== '') process.stderr.write(`${e.message}\n`);
+        if (entry.message !== '') process.stderr.write(`${entry.message}\n`);
         process.exitCode = 2;
       }),
     ),

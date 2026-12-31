@@ -27,7 +27,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
@@ -59,14 +59,14 @@ class Failure {
   }
 }
 
-const guard = <A>(f: () => A): Effect.Effect<A, UnrepresentableError> =>
+const guard = <A>(transform: () => A): Effect.Effect<A, UnrepresentableError> =>
   Effect.suspend(() =>
-    Result.match(Result.try(f), {
+    Result.match(Result.try(transform), {
       onSuccess: Effect.succeed,
-      onFailure: (e) =>
-        e instanceof Failure
-          ? Effect.fail(new UnrepresentableError({ message: e.message }))
-          : Effect.die(e),
+      onFailure: (entry) =>
+        entry instanceof Failure
+          ? Effect.fail(new UnrepresentableError({ message: entry.message }))
+          : Effect.die(entry),
     }),
   );
 
@@ -88,29 +88,30 @@ interface Conversion {
 
 // Plain refinements rather than `Match`: `toQuadsUnsafe` runs it for every term it converts.
 const rdfTerm = (
-  t: Model.N3Term,
+  n3Term: Model.N3Term,
   graph: Term.Graph,
   conversion: Conversion,
 ): Term.NamedNode | Term.BlankNode | Term.Literal => {
-  if (t instanceof Model.Collection) {
-    const items = t.items;
-    if (!Arr.isReadonlyArrayNonEmpty(items)) return rdf.nil;
-    const nodes = Arr.map(items, () => conversion.fresh());
+  if (n3Term instanceof Model.Collection) {
+    const items = n3Term.items;
+    if (!Array.isReadonlyArrayNonEmpty(items)) return rdf.nil;
+    const nodes = Array.map(items, () => conversion.fresh());
     const head = nodes[0];
-    items.forEach((item, i) => {
-      const node = nodes[i] ?? head;
+    items.forEach((item, index) => {
+      const node = nodes[index] ?? head;
       conversion.out.push(new Term.Quad(node, rdf.first, rdfTerm(item, graph, conversion), graph));
-      conversion.out.push(new Term.Quad(node, rdf.rest, nodes[i + 1] ?? rdf.nil, graph));
+      conversion.out.push(new Term.Quad(node, rdf.rest, nodes[index + 1] ?? rdf.nil, graph));
     });
     return head;
   }
-  if (t instanceof Model.Formula) {
-    const g = conversion.fresh();
-    conversion.statements(t, g);
-    return g;
+  if (n3Term instanceof Model.Formula) {
+    const blankNode = conversion.fresh();
+    conversion.statements(n3Term, blankNode);
+    return blankNode;
   }
-  if (Guards.isVariable(t)) throw new Failure(`Variable ${t.key} cannot be represented in RDF`);
-  return t;
+  if (Guards.isVariable(n3Term))
+    throw new Failure(`Variable ${n3Term.key} cannot be represented in RDF`);
+  return n3Term;
 };
 
 /**
@@ -125,7 +126,9 @@ export const toQuadsUnsafe = (
   options?: ToDatasetOptions,
 ): Array<Term.Quad> => {
   const prefix = options?.blankNodePrefix ?? '';
-  const reserved = MutableHashSet.fromIterable(Model.blankNodes(self).map((b) => b.value));
+  const reserved = MutableHashSet.fromIterable(
+    Model.blankNodes(self).map((blankNode) => blankNode.value),
+  );
   let counter = 0;
   let label = '';
   const fresh = (): Term.BlankNode => {
@@ -135,13 +138,17 @@ export const toQuadsUnsafe = (
     return new Term.BlankNode(label);
   };
   const out: Array<Term.Quad> = [];
-  const conversion: Conversion = { fresh, out, statements: (f, g) => statements(f, g) };
-  const term = (t: Model.N3Term, graph: Term.Graph) => rdfTerm(t, graph, conversion);
-  const statements = (f: Model.Formula, graph: Term.Graph) => {
-    f.statements.forEach((s) => {
-      const subject = term(s.subject, graph);
-      const predicate = term(s.predicate, graph);
-      const object = term(s.object, graph);
+  const conversion: Conversion = {
+    fresh,
+    out,
+    statements: (formula, graph) => statements(formula, graph),
+  };
+  const term = (n3Term: Model.N3Term, graph: Term.Graph) => rdfTerm(n3Term, graph, conversion);
+  const statements = (formula: Model.Formula, graph: Term.Graph) => {
+    formula.statements.forEach((statement) => {
+      const subject = term(statement.subject, graph);
+      const predicate = term(statement.predicate, graph);
+      const object = term(statement.object, graph);
       if (Guards.isLiteral(subject)) {
         throw new Failure(`Literal ${subject.key} cannot be the subject of an RDF triple`);
       }
@@ -196,29 +203,29 @@ interface Graph {
 
 /** @internal */
 export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
-  const all = Arr.sort(quads, Term.compareQuads);
+  const all = Array.sort(quads, Term.compareQuads);
   const graphs = new Map<string, Graph>();
   // Occurrences of blank nodes as subject/object, per graph and in total.
   const occurrences = new Map<string, Map<string, number>>();
-  const note = (t: Term.Term, graph: string) => {
-    if (Guards.isTriple(t)) {
-      throw new Failure(`Triple term ${t.key} cannot be represented in N3`);
+  const note = (term: Term.Term, graph: string) => {
+    if (Guards.isTriple(term)) {
+      throw new Failure(`Triple term ${term.key} cannot be represented in N3`);
     }
-    if (!Guards.isBlankNode(t)) return;
-    let m = occurrences.get(t.value);
-    if (m === undefined) {
-      m = new Map();
-      occurrences.set(t.value, m);
+    if (!Guards.isBlankNode(term)) return;
+    let lookup = occurrences.get(term.value);
+    if (lookup === undefined) {
+      lookup = new Map();
+      occurrences.set(term.value, lookup);
     }
-    Lists.increment(m, graph);
+    Lists.increment(lookup, graph);
   };
-  all.forEach((q) => {
-    const g = q.graph.key;
-    const graph = graphs.get(g);
-    if (graph === undefined) graphs.set(g, { name: q.graph, quads: [q] });
-    else graph.quads.push(q);
-    note(q.subject, g);
-    note(q.object, g);
+  all.forEach((quad) => {
+    const key = quad.graph.key;
+    const graph = graphs.get(key);
+    if (graph === undefined) graphs.set(key, { name: quad.graph, quads: [quad] });
+    else graph.quads.push(quad);
+    note(quad.subject, key);
+    note(quad.object, key);
   });
   const formulaGraphs = MutableHashSet.empty<string>();
   graphs.forEach(({ name }, key) => {
@@ -237,19 +244,27 @@ export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
   const buildGraph = (key: string): Model.Formula => {
     const graphQuads = graphs.get(key)?.quads ?? [];
     const lists = foldLists(graphQuads, key);
-    const term = (t: Term.Subject | Term.Object): Model.N3Term => {
+    const term = (target: Term.Subject | Term.Object): Model.N3Term => {
       // `note` has rejected triple terms
-      if (Guards.isTriple(t)) throw new Failure(`Triple term ${t.key} cannot be represented in N3`);
-      if (!Guards.isBlankNode(t)) return t;
-      const list = lists.heads.get(t.value);
+      if (Guards.isTriple(target))
+        throw new Failure(`Triple term ${target.key} cannot be represented in N3`);
+      if (!Guards.isBlankNode(target)) return target;
+      const list = lists.heads.get(target.value);
       if (list !== undefined) return new Model.Collection(list.map(term));
-      if (MutableHashSet.has(formulaGraphs, t.value)) return formulaOf(t.value);
-      return t;
+      if (MutableHashSet.has(formulaGraphs, target.value)) return formulaOf(target.value);
+      return target;
     };
     return new Model.Formula(
       graphQuads
-        .filter((q) => !lists.consumed.has(q))
-        .map((q) => new Model.Statement(term(q.subject), q.predicate, term(q.object))),
+        .filter((graphQuad) => !lists.consumed.has(graphQuad))
+        .map(
+          (graphQuad) =>
+            new Model.Statement(
+              term(graphQuad.subject),
+              graphQuad.predicate,
+              term(graphQuad.object),
+            ),
+        ),
     );
   };
 
@@ -260,10 +275,10 @@ export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
       throw new Failure(`Graph _:${label} contains a reference to itself`);
     }
     MutableHashSet.add(building, label);
-    const f = buildGraph(`_:${label}`);
+    const graph = buildGraph(`_:${label}`);
     MutableHashSet.remove(building, label);
-    formulas.set(label, f);
-    return f;
+    formulas.set(label, graph);
+    return graph;
   };
 
   const foldLists = (graphQuads: ReadonlyArray<Term.Quad>, graphKey: string) => {
@@ -272,16 +287,17 @@ export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
     const other = new Map<string, number>();
     const asObject = new Map<string, number>();
     const restTargets = MutableHashSet.empty<string>();
-    graphQuads.forEach((q) => {
-      if (Guards.isBlankNode(q.subject)) {
-        const s = q.subject.value;
-        if (q.predicate.value === rdf.first.value) Lists.append(first, s, q);
-        else if (q.predicate.value === rdf.rest.value) Lists.append(rest, s, q);
-        else Lists.increment(other, s);
+    graphQuads.forEach((graphQuad) => {
+      if (Guards.isBlankNode(graphQuad.subject)) {
+        const value = graphQuad.subject.value;
+        if (graphQuad.predicate.value === rdf.first.value) Lists.append(first, value, graphQuad);
+        else if (graphQuad.predicate.value === rdf.rest.value) Lists.append(rest, value, graphQuad);
+        else Lists.increment(other, value);
       }
-      if (Guards.isBlankNode(q.object)) {
-        Lists.increment(asObject, q.object.value);
-        if (q.predicate.value === rdf.rest.value) MutableHashSet.add(restTargets, q.object.value);
+      if (Guards.isBlankNode(graphQuad.object)) {
+        Lists.increment(asObject, graphQuad.object.value);
+        if (graphQuad.predicate.value === rdf.rest.value)
+          MutableHashSet.add(restTargets, graphQuad.object.value);
       }
     });
     const local = (label: string) => {
@@ -299,7 +315,11 @@ export const fromQuadsUnsafe = (quads: Iterable<Term.Quad>): Model.Formula => {
       !local(label) ||
       (!isHead && (Lists.count(other, label) > 0 || Lists.count(asObject, label) !== 1))
         ? Option.none()
-        : Option.zipWith(Lists.single(first, label), Lists.single(rest, label), (f, r) => [f, r]);
+        : Option.zipWith(
+            Lists.single(first, label),
+            Lists.single(rest, label),
+            (firstQuad, secondQuad) => [firstQuad, secondQuad],
+          );
     const heads = new Map<string, Array<Term.Object>>();
     const consumed = new WeakSet<Term.Quad>();
     first.forEach((_, label) => {

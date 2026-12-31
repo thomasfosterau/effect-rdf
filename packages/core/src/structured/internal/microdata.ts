@@ -3,10 +3,10 @@
  * 2021 editor's draft), with `itemprop-reverse`, over an HTML tree.
  */
 import * as Html from '@thomasfosterau/effect-xml/Html';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
-import * as R from 'effect/Record';
+import * as Record from 'effect/Record';
 import * as Iri from '../../Iri.ts';
 import * as Term from '../../Term.ts';
 
@@ -87,7 +87,7 @@ const DOUBLE = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[+-]?INF|NaN)$
 const tokens = (value: Option.Option<string>): ReadonlyArray<string> =>
   Option.match(value, {
     onNone: () => [],
-    onSome: (v) => Arr.dedupe(v.split(/[\t\n\f\r ]+/u).filter((t) => t !== '')),
+    onSome: (text) => Array.dedupe(text.split(/[\t\n\f\r ]+/u).filter((part) => part !== '')),
   });
 
 const has = (element: Html.HtmlElement, name: string): boolean =>
@@ -115,7 +115,7 @@ const languageOf = (element: Html.HtmlElement, inherited: string): string =>
     Option.orElse(element.attribute('xml:lang'), () => element.attribute('lang')),
     {
       onNone: () => inherited,
-      onSome: (l) => l.trim(),
+      onSome: (line) => line.trim(),
     },
   );
 
@@ -125,7 +125,7 @@ const indexOf = (root: Html.HtmlElement): Index => {
   const order = new Map<Html.HtmlElement, number>();
   const topLevel: Array<Html.HtmlElement> = [];
   const stack: Array<readonly [Html.HtmlElement, string]> = [[root, '']];
-  while (Arr.isReadonlyArrayNonEmpty(stack)) {
+  while (Array.isReadonlyArrayNonEmpty(stack)) {
     const [element, inherited] = stack.pop() ?? [root, ''];
     const lang = languageOf(element, inherited);
     order.set(element, order.size);
@@ -135,8 +135,8 @@ const indexOf = (root: Html.HtmlElement): Index => {
     if (has(element, 'itemscope') && !has(element, 'itemprop') && !has(element, 'itemprop-reverse'))
       topLevel.push(element);
     const children = element.elements;
-    for (let i = children.length - 1; i >= 0; i--) {
-      const child = children[i];
+    for (let index = children.length - 1; index >= 0; index--) {
+      const child = children[index];
       if (child !== undefined) stack.push([child, lang]);
     }
   }
@@ -155,16 +155,19 @@ const propertiesOf = (index: Index, item: Html.HtmlElement): ReadonlyArray<Html.
   }
   const seen = new Set<Html.HtmlElement>();
   const results: Array<Html.HtmlElement> = [];
-  while (Arr.isReadonlyArrayNonEmpty(pending)) {
+  while (Array.isReadonlyArrayNonEmpty(pending)) {
     const current = pending.pop() ?? item;
     if (current === item || seen.has(current)) continue;
     seen.add(current);
     if (!has(current, 'itemscope')) pending.push(...current.elements);
     if (has(current, 'itemprop') || has(current, 'itemprop-reverse')) results.push(current);
   }
-  return Arr.sort(
+  return Array.sort(
     results,
-    Order.mapInput(Order.Number, (e: Html.HtmlElement) => index.order.get(e) ?? 0),
+    Order.mapInput(
+      Order.Number,
+      (htmlElement: Html.HtmlElement) => index.order.get(htmlElement) ?? 0,
+    ),
   );
 };
 
@@ -195,7 +198,7 @@ class Converter {
   ): Option.Option<string> {
     const first = types[0];
     if (first === undefined) return inherited;
-    const prefix = R.keys(this.#registry).find((p) => first.startsWith(p));
+    const prefix = Record.keys(this.#registry).find((key) => first.startsWith(key));
     if (prefix !== undefined) return Option.some(prefix);
     const cut = Math.max(first.lastIndexOf('#'), first.lastIndexOf('/'));
     return Option.some(first.slice(0, cut + 1));
@@ -210,7 +213,7 @@ class Converter {
             `#${encodeURIComponent(name.replace(LONE_SURROGATES, '\uFFFD'))}`,
             this.#base,
           ),
-        onSome: (v) => `${v}${name}`,
+        onSome: (value) => `${value}${name}`,
       }),
     );
   }
@@ -227,8 +230,8 @@ class Converter {
       ];
     if (entry === undefined) return [];
     return [
-      ...Arr.ensure(entry.subPropertyOf ?? []),
-      ...Arr.ensure(entry.equivalentProperty ?? []),
+      ...Array.ensure(entry.subPropertyOf ?? []),
+      ...Array.ensure(entry.equivalentProperty ?? []),
     ].map(Term.namedNode);
   }
 
@@ -294,14 +297,14 @@ class Converter {
     const value = isItem ? this.item(element, vocabulary) : this.value(element);
     for (const name of names) {
       const predicate = this.predicate(name, vocabulary);
-      for (const p of [predicate, ...this.implied(predicate, vocabulary)])
-        this.statements.push({ subject, predicate: p, object: value });
+      for (const namedNode of [predicate, ...this.implied(predicate, vocabulary)])
+        this.statements.push({ subject, predicate: namedNode, object: value });
     }
     if (Term.isLiteral(value)) return;
     for (const name of reverse) {
       const predicate = this.predicate(name, vocabulary);
-      for (const p of [predicate, ...this.implied(predicate, vocabulary)])
-        this.statements.push({ subject: value, predicate: p, object: subject });
+      for (const namedNode of [predicate, ...this.implied(predicate, vocabulary)])
+        this.statements.push({ subject: value, predicate: namedNode, object: subject });
     }
   }
 }
@@ -377,10 +380,10 @@ export const toJson = (root: Html.HtmlElement, base: string): JsonDocument => {
     const types = tokens(item.attribute('itemtype'));
     const id = item.attribute('itemid');
     return {
-      ...(Arr.isReadonlyArrayNonEmpty(types) && { type: types }),
-      ...(Arr.isReadonlyArrayNonEmpty(types) &&
+      ...(Array.isReadonlyArrayNonEmpty(types) && { type: types }),
+      ...(Array.isReadonlyArrayNonEmpty(types) &&
         Option.isSome(id) && { id: Iri.resolve(id.value.trim(), base) }),
-      properties: R.fromEntries(properties),
+      properties: Record.fromEntries(properties),
     };
   };
   return { items: facts.topLevel.map((item) => object(item, new Set([item]))) };

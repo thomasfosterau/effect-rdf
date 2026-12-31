@@ -20,8 +20,10 @@ import * as TermSchema from '../../src/sparql/TermSchema.ts';
 import * as Translate from '../../src/sparql/Translate.ts';
 
 /** The lexical value of a bound term (`None` when unbound or a triple term). */
-const lex = (t: Option.Option<Term.GroundTerm>): Option.Option<string> =>
-  Option.flatMap(t, (x) => (Term.isTriple(x) ? Option.none() : Option.some(x.value)));
+const lex = (option: Option.Option<Term.GroundTerm>): Option.Option<string> =>
+  Option.flatMap(option, (groundTerm) =>
+    Term.isTriple(groundTerm) ? Option.none() : Option.some(groundTerm.value),
+  );
 
 const ex = Namespace.make('http://example.org/');
 const foaf = Namespace.make('http://xmlns.com/foaf/0.1/');
@@ -48,11 +50,11 @@ layer(TestLayer)('Engine', (test) => {
         'PREFIX foaf: <http://xmlns.com/foaf/0.1/> SELECT ?name WHERE { ?p foaf:name ?name } ORDER BY ?name',
       );
       const rows = yield* Stream.runCollect(result.bindings);
-      expect(rows.map((b) => lex(Bindings.get(b, 'name')))).toEqual([
+      expect(rows.map((row) => lex(Bindings.get(row, 'name')))).toEqual([
         Option.some('Alice'),
         Option.some('Bob'),
       ]);
-      expect(result.variables.map((v) => v.value)).toEqual(['name']);
+      expect(result.variables.map((variable) => variable.value)).toEqual(['name']);
     }),
   );
 
@@ -67,7 +69,7 @@ layer(TestLayer)('Engine', (test) => {
           'PREFIX foaf: <http://xmlns.com/foaf/0.1/> CONSTRUCT { ?b foaf:knownBy ?a } WHERE { ?a foaf:knows ?b }',
         ),
       );
-      expect(quads.map((q) => q.toString())).toEqual([
+      expect(quads.map((quad) => quad.toString())).toEqual([
         '<http://example.org/bob> <http://xmlns.com/foaf/0.1/knownBy> <http://example.org/alice> .',
       ]);
     }),
@@ -113,7 +115,9 @@ layer(TestLayer)('Engine', (test) => {
   test.effect('streams lazily: LIMIT stops evaluation early', () =>
     Effect.gen(function* () {
       const big = Dataset.fromIterable(
-        Array.from({ length: 20_000 }, (_, i) => Term.quad(ex(`s${i}`), ex('p'), Xsd.integer(i))),
+        Array.from({ length: 20_000 }, (_, index) =>
+          Term.quad(ex(`s${index}`), ex('p'), Xsd.integer(index)),
+        ),
       );
       let matched = 0;
       const base = yield* Store.makeMemory(big);
@@ -151,7 +155,7 @@ layer(TestLayer)('Engine', (test) => {
         'SELECT ?name WHERE { ?p <http://xmlns.com/foaf/0.1/name> ?name }',
       );
       const rows = yield* Stream.runCollect(result.bindings);
-      expect(rows.map((r) => lex(Bindings.get(r, 'name')))).toEqual([Option.some('native')]);
+      expect(rows.map((row) => lex(Bindings.get(row, 'name')))).toEqual([Option.some('native')]);
       expect(seen).toContain('Project');
       expect(seen).toContain('Bgp');
     }),
@@ -164,7 +168,8 @@ const selectPrebound = (query: string, bindings: Record<string, Term.GroundTerm>
     const result = yield* engine.select(`PREFIX foaf: <http://xmlns.com/foaf/0.1/>\n${query}`, {
       bindings: Bindings.make(bindings),
     });
-    return (yield* Stream.runCollect(result.bindings)).map((b) => b.toString());
+
+    return (yield* Stream.runCollect(result.bindings)).map((other) => other.toString());
   });
 
 layer(TestLayer)('Pre-binding', (test) => {
@@ -228,7 +233,7 @@ layer(TestLayer)('Pre-binding', (test) => {
       const rows = yield* Stream.runCollect(
         engine.evaluate(op, { bindings: Bindings.make({ s: ex('alice'), p: foaf('age') }) }),
       );
-      expect(rows.map((r) => lex(Bindings.get(r, 'o')))).toEqual([Option.some('30')]);
+      expect(rows.map((row) => lex(Bindings.get(row, 'o')))).toEqual([Option.some('30')]);
     }),
   );
 
@@ -247,11 +252,11 @@ layer(TestLayer)('Pre-binding', (test) => {
 });
 
 layer(TestLayer)('QueryBuilder', (test) => {
-  const v = Q.vars('person', 'name', 'email', 'p', 'age');
+  const varsResult = Q.vars('person', 'name', 'email', 'p', 'age');
   const query = Q.select('person', 'name', Q.maybe('email'))
-    .where(Q.triple(v.person, foaf('name'), v.name))
-    .optional(Q.triple(v.person, foaf('mbox'), v.email))
-    .orderBy(Q.desc(v.name));
+    .where(Q.triple(varsResult.person, foaf('name'), varsResult.name))
+    .optional(Q.triple(varsResult.person, foaf('mbox'), varsResult.email))
+    .orderBy(Q.desc(varsResult.name));
 
   test('builds ASTs that print as SPARQL', () => {
     const text = query.toString();
@@ -284,8 +289,11 @@ layer(TestLayer)('QueryBuilder', (test) => {
   test.effect('decodes rows with schemas', () =>
     Effect.gen(function* () {
       const people = Q.select('name', 'age')
-        .where(Q.triple(v.p, foaf('name'), v.name), Q.triple(v.p, foaf('age'), v.age))
-        .filter(Q.gt(v.age, 26));
+        .where(
+          Q.triple(varsResult.p, foaf('name'), varsResult.name),
+          Q.triple(varsResult.p, foaf('age'), varsResult.age),
+        )
+        .filter(Q.gt(varsResult.age, 26));
       const decoded = yield* Stream.runCollect(
         Q.decode(people, Schema.Struct({ name: TermSchema.string, age: TermSchema.integer })),
       );
@@ -295,10 +303,10 @@ layer(TestLayer)('QueryBuilder', (test) => {
 
   test.effect('supports aggregates and grouping', () =>
     Effect.gen(function* () {
-      const q = Q.select(Q.as(Q.count(), 'n'), Q.as(Q.sum(v.age), 'total')).where(
-        Q.triple(v.p, foaf('age'), v.age),
+      const builder = Q.select(Q.as(Q.count(), 'n'), Q.as(Q.sum(varsResult.age), 'total')).where(
+        Q.triple(varsResult.p, foaf('age'), varsResult.age),
       );
-      const [row] = yield* Q.executeAll(q);
+      const [row] = yield* Q.executeAll(builder);
       expect(lex(Option.fromUndefinedOr(row?.n))).toEqual(Option.some('2'));
       expect(lex(Option.fromUndefinedOr(row?.total))).toEqual(Option.some('55'));
     }),
@@ -325,7 +333,9 @@ describe('Results formats', () => {
         assert(Predicate.isTagged(parsed, 'ResultSet'), 'expected a result set');
         const back = parsed;
         expect(back.variables).toEqual(set.variables);
-        expect(back.bindings.map((b) => b.key)).toEqual(set.bindings.map((b) => b.key));
+        expect(back.bindings.map((binding) => binding.key)).toEqual(
+          set.bindings.map((binding) => binding.key),
+        );
         const bool = yield* codec.parse(codec.serializeString({ _tag: 'Ask', value: true }));
         expect(bool).toEqual({ _tag: 'Boolean', value: true });
       }),
@@ -349,7 +359,7 @@ describe('Results formats', () => {
     expect(
       Option.map(
         Results.negotiate('text/csv;q=0.5, application/sparql-results+xml'),
-        (c) => c.format.name,
+        (resultsCodec) => resultsCodec.format.name,
       ),
     ).toEqual(Option.some('SPARQL Results XML'));
   });
@@ -389,7 +399,7 @@ layer(FederatedLayer)('SERVICE with a variable endpoint', (test) => {
         'SELECT ?p ?title { ?p <http://example.org/endpoint> ?e SERVICE ?e { ?x ?y ?title } } ORDER BY ?p',
       );
       const rows = yield* Stream.runCollect(result.bindings);
-      expect(rows.map((b) => lex(Bindings.get(b, 'title')))).toEqual([
+      expect(rows.map((row) => lex(Bindings.get(row, 'title')))).toEqual([
         Option.some('from http://one.example/sparql'),
         Option.some('from http://two.example/sparql'),
       ]);

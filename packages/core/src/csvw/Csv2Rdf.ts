@@ -7,7 +7,7 @@
  * @since 0.1.0
  */
 import { Dataset, Term, Xsd } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
@@ -48,14 +48,22 @@ const xsdInteger = Term.namedNode(`${Vocab.XSD}integer`);
 
 type Quads = Array<Term.Quad>;
 
-const emit = (out: Quads, s: Term.Subject, p: Term.NamedNode, o: Term.Object): void => {
-  out.push(Term.quad(s, p, o));
+const emit = (
+  out: Quads,
+  subject: Term.Subject,
+  namedNode: Term.NamedNode,
+  options: Term.Object,
+): void => {
+  out.push(Term.quad(subject, namedNode, options));
 };
 
 /** The RDF literal of a cell value (Interpreting datatypes). */
 const literalOf = (value: Datatype.Value): Term.Literal =>
   Option.match(
-    Option.filter(value.language, (l) => l !== 'und' && value.datatype === `${Vocab.XSD}string`),
+    Option.filter(
+      value.language,
+      (line) => line !== 'und' && value.datatype === `${Vocab.XSD}string`,
+    ),
     {
       onSome: (language) => Term.literal(value.lexical, language),
       onNone: () => Term.literal(value.lexical, Term.namedNode(value.datatype)),
@@ -83,20 +91,20 @@ const jsonLiteral = (value: Schema.Json): Option.Option<Term.Literal> => {
 
 /** The literal of a value object (`{"@value": …, "@language"|"@type": …}`). */
 const valueObjectLiteral = (value: Schema.JsonObject): Term.Literal => {
-  const v = value['@value'] ?? '';
-  const lexical = Predicate.isString(v) ? v : Json.describe(v);
+  const valueEntry = value['@value'] ?? '';
+  const lexical = Predicate.isString(valueEntry) ? valueEntry : Json.describe(valueEntry);
   const language = value['@language'];
   const type = value['@type'];
   if (Predicate.isString(language)) return Term.literal(lexical, language);
   if (Predicate.isString(type)) return Term.literal(lexical, Term.namedNode(Vocab.expand(type)));
-  return Option.getOrElse(jsonLiteral(v), () => Term.literal(lexical));
+  return Option.getOrElse(jsonLiteral(valueEntry), () => Term.literal(lexical));
 };
 
 const typesOf = (node: Schema.JsonObject): ReadonlyArray<string> =>
-  Arr.filter(
+  Array.filter(
     Option.match(Json.get(node, '@type'), {
       onNone: () => [],
-      onSome: (t) => (Json.isArray(t) ? t : [t]),
+      onSome: (target) => (Json.isArray(target) ? target : [target]),
     }),
     Predicate.isString,
   );
@@ -112,12 +120,12 @@ const nodeToRdf = (
   const id = value['@id'];
   const node = Predicate.isString(id) ? nodeOf(id) : Term.blankNode();
   emit(out, subject, predicate, node);
-  Arr.forEach(typesOf(value), (t) =>
-    emit(out, node, rdfType, Term.namedNode(Url.resolve(Vocab.expand(t), base))),
+  Array.forEach(typesOf(value), (text) =>
+    emit(out, node, rdfType, Term.namedNode(Url.resolve(Vocab.expand(text), base))),
   );
-  Arr.forEach(
-    Arr.filter(Json.entries(value), ([k]) => !k.startsWith('@')),
-    ([k, v]) => commonToRdf(out, node, k, v, base),
+  Array.forEach(
+    Array.filter(Json.entries(value), ([key]) => !key.startsWith('@')),
+    ([key, innerValue]) => commonToRdf(out, node, key, innerValue, base),
   );
 };
 
@@ -130,11 +138,12 @@ const commonToRdf = (
   base: string,
 ): void => {
   const predicate = Term.namedNode(Url.resolve(Vocab.expand(property), base));
-  if (Json.isArray(value)) Arr.forEach(value, (v) => commonToRdf(out, subject, property, v, base));
+  if (Json.isArray(value))
+    Array.forEach(value, (innerValue) => commonToRdf(out, subject, property, innerValue, base));
   else if (Json.isObject(value) && Json.has(value, '@value'))
     emit(out, subject, predicate, valueObjectLiteral(value));
   else if (Json.isObject(value)) nodeToRdf(out, subject, predicate, value, base);
-  else Option.map(jsonLiteral(value), (l) => emit(out, subject, predicate, l));
+  else Option.map(jsonLiteral(value), (literal) => emit(out, subject, predicate, literal));
 };
 
 const annotationsToRdf = (
@@ -144,8 +153,8 @@ const annotationsToRdf = (
   common: Readonly<Record<string, Schema.Json>>,
   base: string,
 ): void => {
-  Arr.forEach(notes, (note) => commonToRdf(out, subject, 'notes', note, base));
-  Arr.forEach(Record.toEntries(common), ([property, value]) =>
+  Array.forEach(notes, (note) => commonToRdf(out, subject, 'notes', note, base));
+  Array.forEach(Record.toEntries(common), ([property, value]) =>
     commonToRdf(out, subject, property, value, base),
   );
 };
@@ -155,7 +164,7 @@ const annotationsToRdf = (
 // -----------------------------------------------------------------------------
 
 const listOf = (out: Quads, values: ReadonlyArray<Datatype.Value>): Term.Object =>
-  Arr.reduceRight(values, listEnd, (rest, value) => {
+  Array.reduceRight(values, listEnd, (rest, value) => {
     const node = Term.blankNode();
     emit(out, node, rdfFirst, literalOf(value));
     emit(out, node, rdfRest, rest);
@@ -171,14 +180,14 @@ const rowToRdf = (
   rowNode: Option.Option<Term.BlankNode>,
 ): void => {
   const defaultSubject = Term.blankNode();
-  Arr.forEach(row.cells, (cell) => {
+  Array.forEach(row.cells, (cell) => {
     const column = table.columns[cell.column];
     if (column === undefined || column.isSuppressed) return;
     const subject = Option.match(cell.aboutUrl, {
       onNone: (): Term.Subject => defaultSubject,
       onSome: nodeOf,
     });
-    Option.map(rowNode, (r) => emit(out, r, csvw('describes'), subject));
+    Option.map(rowNode, (blankNode) => emit(out, blankNode, csvw('describes'), subject));
     const predicate = Term.namedNode(
       Option.getOrElse(cell.propertyUrl, () => `${Url.withoutFragment(table.url)}#${column.name}`),
     );
@@ -191,7 +200,7 @@ const rowToRdf = (
           List: ({ values }) =>
             cell.ordered
               ? emit(out, subject, predicate, listOf(out, values))
-              : Arr.forEach(values, (value) => emit(out, subject, predicate, literalOf(value))),
+              : Array.forEach(values, (value) => emit(out, subject, predicate, literalOf(value))),
         }),
     });
   });
@@ -211,15 +220,15 @@ export const toDataset = (group: Table.TableGroup, options: Options = {}): Datas
     onSome: nodeOf,
   });
   const base = Option.getOrElse(
-    Option.map(Arr.head(group.tables), (t) => t.url),
+    Option.map(Array.head(group.tables), (table) => table.url),
     () => '',
   );
   if (standard) {
     emit(out, groupNode, rdfType, csvw('TableGroup'));
     annotationsToRdf(out, groupNode, group.notes, group.common, base);
   }
-  Arr.forEach(
-    Arr.filter(group.tables, (t) => !t.isSuppressed),
+  Array.forEach(
+    Array.filter(group.tables, (table) => !table.isSuppressed),
     (table) => {
       const tableNode = Option.match(table.id, {
         onNone: (): Term.Subject => Term.blankNode(),
@@ -231,19 +240,21 @@ export const toDataset = (group: Table.TableGroup, options: Options = {}): Datas
         emit(out, tableNode, csvw('url'), Term.namedNode(table.url));
         annotationsToRdf(out, tableNode, table.notes, table.common, table.url);
       }
-      Arr.forEach(table.rows, (row) => {
+      Array.forEach(table.rows, (row) => {
         const rowNode = standard ? Option.some(Term.blankNode()) : Option.none();
-        Option.map(rowNode, (r) => {
-          emit(out, tableNode, csvw('row'), r);
-          emit(out, r, rdfType, csvw('Row'));
-          emit(out, r, csvw('rownum'), Term.literal(String(row.number), xsdInteger));
+        Option.map(rowNode, (blankNode) => {
+          emit(out, tableNode, csvw('row'), blankNode);
+          emit(out, blankNode, rdfType, csvw('Row'));
+          emit(out, blankNode, csvw('rownum'), Term.literal(String(row.number), xsdInteger));
           emit(
             out,
-            r,
+            blankNode,
             csvw('url'),
             Term.namedNode(`${Url.withoutFragment(table.url)}#row=${row.sourceNumber}`),
           );
-          Arr.forEach(row.titles, (title) => emit(out, r, csvw('title'), literalOf(title)));
+          Array.forEach(row.titles, (title) =>
+            emit(out, blankNode, csvw('title'), literalOf(title)),
+          );
         });
         rowToRdf(out, table, row, rowNode);
       });

@@ -19,5 +19,5 @@ export const optional = <K extends string, A>(
 ): { readonly [P in K]?: A } =>
   Option.match(value, {
     onNone: (): { readonly [P in K]?: A } => ({}),
-    onSome: (v): { readonly [P in K]?: A } => Record.singleton(key, v),
+    onSome: (innerValue): { readonly [P in K]?: A } => Record.singleton(key, innerValue),
   });

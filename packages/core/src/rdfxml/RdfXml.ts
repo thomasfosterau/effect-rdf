@@ -15,7 +15,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as MutableHashMap from 'effect/MutableHashMap';
@@ -175,28 +175,28 @@ interface NodeAttributes {
  * Adds an attribute that is not a syntax attribute of its element to `props`
  * (`rdf:version` aside, which `context` reads).
  */
-const propertyAttr = (a: Attr, parser: RdfXmlParser, props: Array<Attr>): void => {
-  if (a.iri === RDF_VERSION) return;
-  if (isForbiddenPropertyAttribute(a.iri)) {
-    parser.fail(`${a.attribute.name} is not allowed as a property attribute`, a.attribute);
+const propertyAttr = (attr: Attr, parser: RdfXmlParser, props: Array<Attr>): void => {
+  if (attr.iri === RDF_VERSION) return;
+  if (isForbiddenPropertyAttribute(attr.iri)) {
+    parser.fail(`${attr.attribute.name} is not allowed as a property attribute`, attr.attribute);
   }
-  props.push(a);
+  props.push(attr);
 };
 
 /** Gathers an attribute of a node element (run for every one, so a chain of comparisons). */
-const nodeAttribute = (a: Attr, parser: RdfXmlParser, attrs: NodeAttributes): void => {
-  const iri = a.iri;
+const nodeAttribute = (attr: Attr, parser: RdfXmlParser, attrs: NodeAttributes): void => {
+  const iri = attr.iri;
   if (iri !== RDF_ID && iri !== RDF_NODE_ID && iri !== RDF_ABOUT) {
-    propertyAttr(a, parser, attrs.props);
+    propertyAttr(attr, parser, attrs.props);
     return;
   }
   if (Option.isSome(attrs.idAttr)) {
     parser.fail(
-      `rdf:${attrs.idAttr.value.attribute.localName} and rdf:${a.attribute.localName} cannot be used together`,
-      a.attribute,
+      `rdf:${attrs.idAttr.value.attribute.localName} and rdf:${attr.attribute.localName} cannot be used together`,
+      attr.attribute,
     );
   }
-  attrs.idAttr = Option.some(a);
+  attrs.idAttr = Option.some(attr);
 };
 
 /** The syntax attributes of a property element, gathered by `propertyAttribute`. */
@@ -211,19 +211,22 @@ interface PropertyAttributes {
 }
 
 /** Gathers an attribute of a property element (run for every one, so a chain of comparisons). */
-const propertyAttribute = (a: Attr, parser: RdfXmlParser, attrs: PropertyAttributes): void => {
-  const iri = a.iri;
-  if (iri === RDF_ID) attrs.id = Option.some(a);
+const propertyAttribute = (attr: Attr, parser: RdfXmlParser, attrs: PropertyAttributes): void => {
+  const iri = attr.iri;
+  if (iri === RDF_ID) attrs.id = Option.some(attr);
   else if (iri === RDF_ANNOTATION || iri === RDF_ANNOTATION_NODE_ID) {
     if (Option.isSome(attrs.annotation)) {
-      parser.fail('rdf:annotation and rdf:annotationNodeID cannot be used together', a.attribute);
+      parser.fail(
+        'rdf:annotation and rdf:annotationNodeID cannot be used together',
+        attr.attribute,
+      );
     }
-    attrs.annotation = Option.some(a);
-  } else if (iri === RDF_PARSE_TYPE) attrs.parseType = Option.some(a);
-  else if (iri === RDF_RESOURCE) attrs.resource = Option.some(a);
-  else if (iri === RDF_NODE_ID) attrs.nodeId = Option.some(a);
-  else if (iri === RDF_DATATYPE) attrs.datatype = Option.some(a);
-  else propertyAttr(a, parser, attrs.props);
+    attrs.annotation = Option.some(attr);
+  } else if (iri === RDF_PARSE_TYPE) attrs.parseType = Option.some(attr);
+  else if (iri === RDF_RESOURCE) attrs.resource = Option.some(attr);
+  else if (iri === RDF_NODE_ID) attrs.nodeId = Option.some(attr);
+  else if (iri === RDF_DATATYPE) attrs.datatype = Option.some(attr);
+  else propertyAttr(attr, parser, attrs.props);
 };
 
 const isRdfRoot = (root: Xml.Element): boolean =>
@@ -254,10 +257,10 @@ class RdfXmlParser {
     }
   }
 
-  emit(s: Term.Subject, p: Term.NamedNode, o: Term.Object): Term.Triple {
-    const t = new Term.Triple(s, p, o);
-    this.sink.push(t);
-    return t;
+  emit(subject: Term.Subject, namedNode: Term.NamedNode, options: Term.Object): Term.Triple {
+    const triple = new Term.Triple(subject, namedNode, options);
+    this.sink.push(triple);
+    return triple;
   }
 
   fresh(): Term.BlankNode {
@@ -331,28 +334,28 @@ class RdfXmlParser {
 
   /** Computes the evaluation context of an element. */
   context(el: Xml.Element, parent: Context): Context {
-    if (Arr.isReadonlyArrayEmpty(el.attributes)) return parent;
+    if (Array.isReadonlyArrayEmpty(el.attributes)) return parent;
     let base = parent.base;
     let language = parent.language;
     let direction = parent.direction;
     let version = parent.version;
     let dir = Option.none<Xml.Attribute>();
-    el.attributes.forEach((a) => {
-      if (Option.contains(a.namespace, Xml.XML_NAMESPACE)) {
-        if (a.localName === 'base') base = Option.some(resolveIn(a.value, base));
-        else if (a.localName === 'lang') {
-          if (a.value !== '' && !isLangTag(a.value)) {
-            this.fail(`Invalid xml:lang value "${a.value}"`, a);
+    el.attributes.forEach((attribute) => {
+      if (Option.contains(attribute.namespace, Xml.XML_NAMESPACE)) {
+        if (attribute.localName === 'base') base = Option.some(resolveIn(attribute.value, base));
+        else if (attribute.localName === 'lang') {
+          if (attribute.value !== '' && !isLangTag(attribute.value)) {
+            this.fail(`Invalid xml:lang value "${attribute.value}"`, attribute);
           }
-          language = a.value;
+          language = attribute.value;
         }
-      } else if (Option.contains(a.namespace, ITS) && a.localName === 'dir') {
-        dir = Option.some(a);
+      } else if (Option.contains(attribute.namespace, ITS) && attribute.localName === 'dir') {
+        dir = Option.some(attribute);
       } else if (
-        (Option.contains(a.namespace, RDF) || Option.isNone(a.namespace)) &&
-        a.localName === 'version'
+        (Option.contains(attribute.namespace, RDF) || Option.isNone(attribute.namespace)) &&
+        attribute.localName === 'version'
       ) {
-        version = Option.some(a.value);
+        version = Option.some(attribute.value);
       }
     });
     if (Option.isSome(dir) && isRdf12(version)) {
@@ -369,23 +372,30 @@ class RdfXmlParser {
   /** The RDF-relevant attributes of an element, with their IRIs. */
   attributes(el: Xml.Element): Array<Attr> {
     const out: Array<Attr> = [];
-    el.attributes.forEach((a) => {
-      if (Option.contains(a.namespace, Xml.XML_NAMESPACE)) return;
-      if (a.prefix.toLowerCase().startsWith('xml')) return;
-      if (Option.isNone(a.namespace)) {
-        if (a.localName.toLowerCase().startsWith('xml')) return;
-        if (!MutableHashSet.has(UNQUALIFIED_RDF_ATTRIBUTES, a.localName)) {
-          this.fail(`Unqualified attribute "${a.localName}" is not allowed`, a);
+    el.attributes.forEach((attribute) => {
+      if (Option.contains(attribute.namespace, Xml.XML_NAMESPACE)) return;
+      if (attribute.prefix.toLowerCase().startsWith('xml')) return;
+      if (Option.isNone(attribute.namespace)) {
+        if (attribute.localName.toLowerCase().startsWith('xml')) return;
+        if (!MutableHashSet.has(UNQUALIFIED_RDF_ATTRIBUTES, attribute.localName)) {
+          this.fail(`Unqualified attribute "${attribute.localName}" is not allowed`, attribute);
         }
-        out.push({ iri: this.qualified(RDF, a.localName), value: a.value, attribute: a });
+        out.push({
+          iri: this.qualified(RDF, attribute.localName),
+          value: attribute.value,
+          attribute,
+        });
         return;
       }
-      if (Option.contains(a.namespace, ITS) && (a.localName === 'dir' || a.localName === 'version'))
+      if (
+        Option.contains(attribute.namespace, ITS) &&
+        (attribute.localName === 'dir' || attribute.localName === 'version')
+      )
         return;
       out.push({
-        iri: this.qualified(a.namespace.value, a.localName),
-        value: a.value,
-        attribute: a,
+        iri: this.qualified(attribute.namespace.value, attribute.localName),
+        value: attribute.value,
+        attribute,
       });
     });
     return out;
@@ -408,18 +418,19 @@ class RdfXmlParser {
   /** The context of the node elements in an `rdf:RDF` root, after checking its attributes. */
   rdfRoot(root: Xml.Element, ctx: Context): Context {
     const rootCtx = this.context(root, ctx);
-    this.attributes(root).forEach((a) => {
-      if (a.iri !== RDF_VERSION) this.fail(`Unexpected attribute on rdf:RDF`, a.attribute);
+    this.attributes(root).forEach((attribute) => {
+      if (attribute.iri !== RDF_VERSION)
+        this.fail(`Unexpected attribute on rdf:RDF`, attribute.attribute);
     });
     return rootCtx;
   }
 
   nodeElementList(children: ReadonlyArray<Xml.Node>, ctx: Context): Array<Term.Subject> {
     const subjects: Array<Term.Subject> = [];
-    children.forEach((c) => {
-      if (isElement(c)) subjects.push(this.nodeElement(c, ctx));
-      else if (isText(c) && !Xml.isWhitespace(c.value)) {
-        this.fail('Unexpected text where node elements are expected', c);
+    children.forEach((child) => {
+      if (isElement(child)) subjects.push(this.nodeElement(child, ctx));
+      else if (isText(child) && !Xml.isWhitespace(child.value)) {
+        this.fail('Unexpected text where node elements are expected', child);
       }
     });
     return subjects;
@@ -430,8 +441,8 @@ class RdfXmlParser {
     const iri = this.elementIri(el);
     if (isForbiddenNodeElement(iri)) this.fail(`<${el.name}> is not allowed as a node element`, el);
     const attrs: NodeAttributes = { idAttr: Option.none(), props: [] };
-    this.attributes(el).forEach((a) => nodeAttribute(a, this, attrs));
-    const s: Term.Subject = Option.match(attrs.idAttr, {
+    this.attributes(el).forEach((attribute) => nodeAttribute(attribute, this, attrs));
+    const match: Term.Subject = Option.match(attrs.idAttr, {
       onNone: () => this.fresh(),
       onSome: (idAttr) => {
         const local = idAttr.iri.slice(RDF.length);
@@ -442,26 +453,26 @@ class RdfXmlParser {
             : this.iri(idAttr.value, ctx);
       },
     });
-    if (iri !== RDF_DESCRIPTION) this.emit(s, rdfType, this.named(iri));
-    attrs.props.forEach((a) => {
+    if (iri !== RDF_DESCRIPTION) this.emit(match, rdfType, this.named(iri));
+    attrs.props.forEach((prop) => {
       this.emit(
-        s,
-        this.named(a.iri),
-        a.iri === RDF_TYPE ? this.iri(a.value, ctx) : this.literal(a.value, ctx),
+        match,
+        this.named(prop.iri),
+        prop.iri === RDF_TYPE ? this.iri(prop.value, ctx) : this.literal(prop.value, ctx),
       );
     });
-    this.propertyEltList(el, s, ctx);
-    return s;
+    this.propertyEltList(el, match, ctx);
+    return match;
   }
 
   propertyEltList(el: Xml.Element, subject: Term.Subject, ctx: Context): void {
     let li = 1;
-    el.children.forEach((c) => {
-      if (isElement(c)) {
-        const name = this.elementIri(c);
-        this.propertyElt(c, name === RDF_LI ? rdf(`_${li++}`) : name, subject, ctx);
-      } else if (isText(c) && !Xml.isWhitespace(c.value)) {
-        this.fail('Unexpected text where property elements are expected', c);
+    el.children.forEach((child) => {
+      if (isElement(child)) {
+        const name = this.elementIri(child);
+        this.propertyElt(child, name === RDF_LI ? rdf(`_${li++}`) : name, subject, ctx);
+      } else if (isText(child) && !Xml.isWhitespace(child.value)) {
+        this.fail('Unexpected text where property elements are expected', child);
       }
     });
   }
@@ -481,15 +492,15 @@ class RdfXmlParser {
       datatype: Option.none(),
       props: [],
     };
-    this.attributes(el).forEach((a) => propertyAttribute(a, this, attrs));
+    this.attributes(el).forEach((attribute) => propertyAttribute(attribute, this, attrs));
     const { id, annotation, parseType, resource, nodeId, datatype, props } = attrs;
     const elements: Array<Xml.Element> = [];
     let text = '';
     let hasText = false;
-    el.children.forEach((c) => {
-      if (isElement(c)) elements.push(c);
-      else if (isText(c)) {
-        text += c.value;
+    el.children.forEach((child) => {
+      if (isElement(child)) elements.push(child);
+      else if (isText(child)) {
+        text += child.value;
         hasText = true;
       }
     });
@@ -498,40 +509,40 @@ class RdfXmlParser {
       const statement = this.emit(subject, predicate, object);
       this.reify(statement, id, annotation, ctx);
     };
-    const firstProp = Arr.head(props);
+    const firstProp = Array.head(props);
 
     if (Option.isSome(parseType)) {
       this.reject([resource, nodeId, datatype, firstProp], 'cannot be used with rdf:parseType');
       Match.value(parseType.value.value).pipe(
         Match.when('Resource', () => {
-          const n = this.fresh();
-          finish(n);
-          this.propertyEltList(el, n, ctx);
+          const blankNode = this.fresh();
+          finish(blankNode);
+          this.propertyEltList(el, blankNode, ctx);
         }),
         Match.when('Collection', () => {
           const items = this.nodeElementList(el.children, ctx);
-          if (!Arr.isArrayNonEmpty(items)) {
+          if (!Array.isArrayNonEmpty(items)) {
             finish(rdfNil);
             return;
           }
-          const cells = Arr.map(items, () => this.fresh());
-          finish(Arr.headNonEmpty(cells));
-          Arr.zip(cells, items).forEach(([cell, item], i) => {
+          const cells = Array.map(items, () => this.fresh());
+          finish(Array.headNonEmpty(cells));
+          Array.zip(cells, items).forEach(([cell, item], index) => {
             this.emit(cell, rdfFirst, item);
-            this.emit(cell, rdfRest, cells[i + 1] ?? rdfNil);
+            this.emit(cell, rdfRest, cells[index + 1] ?? rdfNil);
           });
         }),
         Match.when('Triple', () => {
           const saved = this.sink;
           this.sink = [];
           if (
-            !Arr.isArrayNonEmpty(elements) ||
+            !Array.isArrayNonEmpty(elements) ||
             elements.length !== 1 ||
             (hasText && !Xml.isWhitespace(text))
           ) {
             this.fail('rdf:parseType="Triple" must contain exactly one node element', el);
           }
-          this.nodeElement(Arr.headNonEmpty(elements), ctx);
+          this.nodeElement(Array.headNonEmpty(elements), ctx);
           const triples = this.sink;
           this.sink = saved;
           if (!isRdf12(ctx.version)) {
@@ -539,13 +550,13 @@ class RdfXmlParser {
             // one the property element is ignored.
             return;
           }
-          if (!Arr.isArrayNonEmpty(triples) || triples.length !== 1) {
+          if (!Array.isArrayNonEmpty(triples) || triples.length !== 1) {
             this.fail(
               `rdf:parseType="Triple" content must describe exactly one triple, found ${triples.length}`,
               el,
             );
           }
-          finish(Arr.headNonEmpty(triples));
+          finish(Array.headNonEmpty(triples));
         }),
         Match.orElse(() => {
           finish(new Term.Literal(Xml.canonicalize(el.children), rdfXmlLiteral));
@@ -554,7 +565,7 @@ class RdfXmlParser {
       return;
     }
 
-    if (Arr.isArrayNonEmpty(elements)) {
+    if (Array.isArrayNonEmpty(elements)) {
       if (elements.length > 1)
         this.fail('A property element can contain only one node element', el);
       if (!Xml.isWhitespace(text))
@@ -563,7 +574,7 @@ class RdfXmlParser {
         [resource, nodeId, datatype, firstProp],
         'is not allowed on a property element with content',
       );
-      finish(this.nodeElement(Arr.headNonEmpty(elements), ctx));
+      finish(this.nodeElement(Array.headNonEmpty(elements), ctx));
       return;
     }
 
@@ -586,23 +597,23 @@ class RdfXmlParser {
       finish(Term.literal('', this.named(resolveIn(datatype.value.value, ctx.base))));
       return;
     }
-    if (Option.isNone(resource) && Option.isNone(nodeId) && Arr.isReadonlyArrayEmpty(props)) {
+    if (Option.isNone(resource) && Option.isNone(nodeId) && Array.isReadonlyArrayEmpty(props)) {
       finish(this.literal('', ctx));
       return;
     }
-    const r: Term.NamedNode | Term.BlankNode = Option.isSome(resource)
+    const node: Term.NamedNode | Term.BlankNode = Option.isSome(resource)
       ? this.iri(resource.value.value, ctx)
       : Option.isSome(nodeId)
         ? this.blank(nodeId.value.value, nodeId.value.attribute)
         : this.fresh();
-    props.forEach((a) => {
+    props.forEach((prop) => {
       this.emit(
-        r,
-        this.named(a.iri),
-        a.iri === RDF_TYPE ? this.iri(a.value, ctx) : this.literal(a.value, ctx),
+        node,
+        this.named(prop.iri),
+        prop.iri === RDF_TYPE ? this.iri(prop.value, ctx) : this.literal(prop.value, ctx),
       );
     });
-    finish(r);
+    finish(node);
   }
 
   reify(
@@ -612,11 +623,11 @@ class RdfXmlParser {
     ctx: Context,
   ) {
     if (Option.isSome(id)) {
-      const i = this.idIri(id.value.value, ctx, id.value.attribute);
-      this.emit(i, rdfType, rdfStatement);
-      this.emit(i, rdfSubject, statement.subject);
-      this.emit(i, rdfPredicate, statement.predicate);
-      this.emit(i, rdfObject, statement.object);
+      const namedNode = this.idIri(id.value.value, ctx, id.value.attribute);
+      this.emit(namedNode, rdfType, rdfStatement);
+      this.emit(namedNode, rdfSubject, statement.subject);
+      this.emit(namedNode, rdfPredicate, statement.predicate);
+      this.emit(namedNode, rdfObject, statement.object);
     }
     if (Option.isSome(annotation)) {
       const { iri, value, attribute } = annotation.value;
@@ -645,9 +656,9 @@ const parseTriples = (
         parser.document(doc, Option.fromUndefinedOr(options?.baseIri));
         return parser.sink;
       },
-      catch: (e) => {
-        if (e instanceof ParseFailure) return toParseError(e.message, e.position);
-        throw e;
+      catch: (entry) => {
+        if (entry instanceof ParseFailure) return toParseError(entry.message, entry.position);
+        throw entry;
       },
     }),
   );
@@ -668,9 +679,13 @@ const declarePrefixes = (
 ): void => {
   nodes.forEach((node) => {
     if (!isElement(node)) return;
-    node.namespaceDeclarations.forEach((d) => {
-      if (d.prefix !== '' && d.namespace !== '' && !prefixes.some(([p]) => p === d.prefix)) {
-        prefixes.push([d.prefix, d.namespace]);
+    node.namespaceDeclarations.forEach((namespaceDeclaration) => {
+      if (
+        namespaceDeclaration.prefix !== '' &&
+        namespaceDeclaration.namespace !== '' &&
+        !prefixes.some(([path]) => path === namespaceDeclaration.prefix)
+      ) {
+        prefixes.push([namespaceDeclaration.prefix, namespaceDeclaration.namespace]);
       }
     });
     if (depth < maxDepth) declarePrefixes(prefixes, node.children, depth + 1, maxDepth);
@@ -756,8 +771,8 @@ class RootStream {
 
   /** Runs a conversion step unless one has failed, keeping its failure. */
   private guard(step: () => void): void {
-    if (Arr.isReadonlyArrayNonEmpty(this.failures)) return;
-    const outcome = Result.try({ try: step, catch: (e) => e });
+    if (Array.isReadonlyArrayNonEmpty(this.failures)) return;
+    const outcome = Result.try({ try: step, catch: (entry) => entry });
     if (Result.isSuccess(outcome)) return;
     if (!(outcome.failure instanceof ParseFailure)) throw outcome.failure;
     this.failures.push(outcome.failure);
@@ -792,14 +807,17 @@ const toQuadsResult = (
 ): QuadsResult => {
   const graph = options?.graph ?? Term.defaultGraph;
   const xmlBase = doc.root.attributes.find(
-    (a) => Option.contains(a.namespace, Xml.XML_NAMESPACE) && a.localName === 'base',
+    (attribute) =>
+      Option.contains(attribute.namespace, Xml.XML_NAMESPACE) && attribute.localName === 'base',
   );
   const baseIri =
     xmlBase === undefined
       ? Option.fromUndefinedOr(options?.baseIri)
       : Option.some(Iri.resolve(xmlBase.value, options?.baseIri));
   return {
-    quads: triples.map((t) => new Term.Quad(t.subject, t.predicate, t.object, graph)),
+    quads: triples.map(
+      (triple) => new Term.Quad(triple.subject, triple.predicate, triple.object, graph),
+    ),
     prefixes,
     baseIri,
   };
@@ -865,10 +883,10 @@ export const parseQuads = (
         stream.finish(doc);
         return toQuadsResult(parser.sink, doc, PrefixMap.make(stream.prefixes), options);
       },
-      catch: (e) => {
-        if (e instanceof XmlParser.Failure) return toParseError(e.message, e.position);
-        if (e instanceof ParseFailure) return toParseError(e.message, e.position);
-        throw e;
+      catch: (entry) => {
+        if (entry instanceof XmlParser.Failure) return toParseError(entry.message, entry.position);
+        if (entry instanceof ParseFailure) return toParseError(entry.message, entry.position);
+        throw entry;
       },
     }),
   );
@@ -1035,8 +1053,8 @@ class Writer {
     if (!Xml.isValidText(iri)) this.fail(`The ${what} <${iri}> contains invalid XML characters`);
     const { byNamespace, used, declared } = this.namespaces;
     // Prefer the longest configured namespace that leaves an NCName.
-    const configured = Arr.reduce(
-      Arr.fromIterable(MutableHashMap.keys(byNamespace)),
+    const configured = Array.reduce(
+      Array.fromIterable(MutableHashMap.keys(byNamespace)),
       Option.none<readonly [string, string]>(),
       (best, ns) =>
         iri.startsWith(ns) &&
@@ -1051,8 +1069,8 @@ class Writer {
     );
     MutableHashSet.add(declared, ns);
     const prefix = Option.getOrElse(MutableHashMap.get(byNamespace, ns), () => {
-      const [generated, n] = freshName(used, this.namespaces.counter, (i) => `ns${i}`);
-      this.namespaces.counter = n;
+      const [generated, count] = freshName(used, this.namespaces.counter, (index) => `ns${index}`);
+      this.namespaces.counter = count;
       MutableHashSet.add(used, generated);
       MutableHashMap.set(byNamespace, ns, generated);
       // A new namespace may be a better choice for the IRIs already named
@@ -1086,8 +1104,12 @@ class Writer {
 
   private freshLabel(): string {
     // `b0`, `b1`, …: `freshName` counts on from the one before the next
-    const [label, n] = freshName(this.usedLabels, this.labelCounter - 1, (i) => `b${i}`);
-    this.labelCounter = n + 1;
+    const [label, count] = freshName(
+      this.usedLabels,
+      this.labelCounter - 1,
+      (index) => `b${index}`,
+    );
+    this.labelCounter = count + 1;
     return label;
   }
 
@@ -1112,20 +1134,22 @@ const text = (value: string, writer: Writer): string => {
 };
 
 const sortByPredicateObject = (ts: ReadonlyArray<Term.Triple>) =>
-  Arr.sort(
+  Array.sort(
     ts,
     Order.combine(
-      Order.mapInput(Term.Order, (t: Term.Triple) => t.predicate),
-      Order.mapInput(Term.Order, (t: Term.Triple) => t.object),
+      Order.mapInput(Term.Order, (triple: Term.Triple) => triple.predicate),
+      Order.mapInput(Term.Order, (triple: Term.Triple) => triple.object),
     ),
   );
 
 /** Whether `t` gives its subject an `rdf:type` that can be the name of a typed node element. */
-const isTypeTriple = (t: Term.Triple): t is Term.Triple & { readonly object: Term.NamedNode } =>
-  t.predicate.value === RDF_TYPE &&
-  Term.isNamedNode(t.object) &&
-  !isForbiddenNodeElement(t.object.value) &&
-  Option.isSome(splitIri(t.object.value));
+const isTypeTriple = (
+  triple: Term.Triple,
+): triple is Term.Triple & { readonly object: Term.NamedNode } =>
+  triple.predicate.value === RDF_TYPE &&
+  Term.isNamedNode(triple.object) &&
+  !isForbiddenNodeElement(triple.object.value) &&
+  Option.isSome(splitIri(triple.object.value));
 
 const serializeGraph = (triples: ReadonlyArray<Term.Triple>, options: SerializeOptions): string => {
   const writer = new Writer(options, options.prefixes ?? PrefixMap.empty);
@@ -1139,27 +1163,27 @@ const serializeGraph = (triples: ReadonlyArray<Term.Triple>, options: SerializeO
     return Option.isSome(count) ? count.value : 0;
   };
   const inTripleTerm = MutableHashSet.empty<string>();
-  const markTripleTerm = (t: Term.Term): void => {
-    if (Term.isBlankNode(t)) MutableHashSet.add(inTripleTerm, t.value);
-    else if (Term.isTriple(t)) {
-      markTripleTerm(t.subject);
-      markTripleTerm(t.object);
+  const markTripleTerm = (term: Term.Term): void => {
+    if (Term.isBlankNode(term)) MutableHashSet.add(inTripleTerm, term.value);
+    else if (Term.isTriple(term)) {
+      markTripleTerm(term.subject);
+      markTripleTerm(term.object);
     }
   };
-  triples.forEach((t) => {
-    if (Term.isTriple(t.subject)) {
+  triples.forEach((triple) => {
+    if (Term.isTriple(triple.subject)) {
       writer.fail('RDF/XML cannot represent triple terms in the subject position');
     }
-    const subject = t.subject;
+    const subject = triple.subject;
     const key = subject.key;
     const entry = MutableHashMap.get(graph.bySubject, key);
-    if (Option.isSome(entry)) entry.value.triples.push(t);
-    else MutableHashMap.set(graph.bySubject, key, { subject, triples: [t] });
-    const o = t.object;
-    if (Term.isBlankNode(o)) {
-      MutableHashMap.set(graph.references, o.value, referenceCount(o.value) + 1);
-    } else if (Term.isTriple(o)) {
-      markTripleTerm(o);
+    if (Option.isSome(entry)) entry.value.triples.push(triple);
+    else MutableHashMap.set(graph.bySubject, key, { subject, triples: [triple] });
+    const value = triple.object;
+    if (Term.isBlankNode(value)) {
+      MutableHashMap.set(graph.references, value.value, referenceCount(value.value) + 1);
+    } else if (Term.isTriple(value)) {
+      markTripleTerm(value);
     }
   });
 
@@ -1176,31 +1200,31 @@ const serializeGraph = (triples: ReadonlyArray<Term.Triple>, options: SerializeO
     const visit = (subjectKey: string): void => {
       const entry = MutableHashMap.get(graph.bySubject, subjectKey);
       if (Option.isNone(entry)) return;
-      entry.value.triples.forEach((t) => {
-        const o = t.object;
+      entry.value.triples.forEach((triple) => {
+        const value = triple.object;
         if (
-          Term.isBlankNode(o) &&
-          MutableHashSet.has(nested, o.value) &&
-          !MutableHashSet.has(reachable, o.value)
+          Term.isBlankNode(value) &&
+          MutableHashSet.has(nested, value.value) &&
+          !MutableHashSet.has(reachable, value.value)
         ) {
-          MutableHashSet.add(reachable, o.value);
-          visit(o.key);
+          MutableHashSet.add(reachable, value.value);
+          visit(value.key);
         }
       });
     };
     MutableHashMap.forEach(graph.bySubject, (entry, key) => {
-      const s = entry.subject;
-      if (!Term.isBlankNode(s) || !MutableHashSet.has(nested, s.value)) visit(key);
+      const subject = entry.subject;
+      if (!Term.isBlankNode(subject) || !MutableHashSet.has(nested, subject.value)) visit(key);
     });
     MutableHashMap.forEach(graph.bySubject, (entry) => {
-      const s = entry.subject;
+      const subject = entry.subject;
       if (
-        Term.isBlankNode(s) &&
-        MutableHashSet.has(nested, s.value) &&
-        !MutableHashSet.has(reachable, s.value)
+        Term.isBlankNode(subject) &&
+        MutableHashSet.has(nested, subject.value) &&
+        !MutableHashSet.has(reachable, subject.value)
       ) {
-        MutableHashSet.remove(nested, s.value);
-        visit(s.key);
+        MutableHashSet.remove(nested, subject.value);
+        visit(subject.key);
       }
     });
   }
@@ -1215,9 +1239,9 @@ const serializeGraph = (triples: ReadonlyArray<Term.Triple>, options: SerializeO
       onSome: (entry) => sortByPredicateObject(entry.triples),
     });
     const typeTriple = typed
-      ? Arr.findFirst(sorted, (t) =>
-          isTypeTriple(t) && Xml.isValidText(t.object.value)
-            ? Option.some([t, t.object.value] as const)
+      ? Array.findFirst(sorted, (triple) =>
+          isTypeTriple(triple) && Xml.isValidText(triple.object.value)
+            ? Option.some([triple, triple.object.value] as const)
             : Option.none(),
         )
       : Option.none();
@@ -1227,7 +1251,7 @@ const serializeGraph = (triples: ReadonlyArray<Term.Triple>, options: SerializeO
     });
     const ts = Option.match(typeTriple, {
       onNone: () => sorted,
-      onSome: ([typeT]) => sorted.filter((t) => t !== typeT),
+      onSome: ([typeT]) => sorted.filter((triple) => triple !== typeT),
     });
     const attrs = Term.isNamedNode(subject)
       ? ` rdf:about="${writer.iriRef(subject.value)}"`
@@ -1236,121 +1260,126 @@ const serializeGraph = (triples: ReadonlyArray<Term.Triple>, options: SerializeO
           (referenceCount(subject.value) > 0 || MutableHashSet.has(inTripleTerm, subject.value))
         ? ` rdf:nodeID="${writer.blankLabel(subject)}"`
         : '';
-    if (Arr.isReadonlyArrayEmpty(ts)) {
+    if (Array.isReadonlyArrayEmpty(ts)) {
       lines.push(`${pad}<${element}${attrs}/>`);
       return;
     }
     lines.push(`${pad}<${element}${attrs}>`);
-    ts.forEach((t) => property(t, depth + 1, lines));
+    ts.forEach((triple) => property(triple, depth + 1, lines));
     lines.push(`${pad}</${element}>`);
   };
-  const property = (t: Term.Triple, depth: number, lines: Array<string>) => {
+  const property = (triple: Term.Triple, depth: number, lines: Array<string>) => {
     const pad = indentUnit.repeat(depth);
-    const p = t.predicate.value;
-    if (isForbiddenPropertyElement(p) || p === RDF_LI) {
-      writer.fail(`The predicate <${p}> cannot be used as an RDF/XML property element`);
+    const value = triple.predicate.value;
+    if (isForbiddenPropertyElement(value) || value === RDF_LI) {
+      writer.fail(`The predicate <${value}> cannot be used as an RDF/XML property element`);
     }
-    const name = writer.qname(p, 'predicate');
-    propertyObject(t.object, pad, name, depth, lines);
+    const name = writer.qname(value, 'predicate');
+    propertyObject(triple.object, pad, name, depth, lines);
   };
 
   // Built once per serialisation, not per triple.
   const propertyObject = Match.fn(
-    (o: Term.Object, _pad: string, _name: string, _depth: number, _lines: Array<string>) => o,
+    (value: Term.Object, _pad: string, _name: string, _depth: number, _lines: Array<string>) =>
+      value,
   ).pipe(
     Match.withReturnType<void>(),
-    Match.tag('NamedNode', (o, _o, pad, name, _depth, lines) => {
-      lines.push(`${pad}<${name} rdf:resource="${writer.iriRef(o.value)}"/>`);
+    Match.tag('NamedNode', (namedNode, _o, pad, name, _depth, lines) => {
+      lines.push(`${pad}<${name} rdf:resource="${writer.iriRef(namedNode.value)}"/>`);
     }),
-    Match.tag('BlankNode', (o, _o, pad, name, depth, lines) => {
-      if (MutableHashSet.has(nested, o.value) && !MutableHashSet.has(inTripleTerm, o.value)) {
-        const described = Option.match(MutableHashMap.get(graph.bySubject, o.key), {
+    Match.tag('BlankNode', (blankNode, _o, pad, name, depth, lines) => {
+      if (
+        MutableHashSet.has(nested, blankNode.value) &&
+        !MutableHashSet.has(inTripleTerm, blankNode.value)
+      ) {
+        const described = Option.match(MutableHashMap.get(graph.bySubject, blankNode.key), {
           onNone: (): ReadonlyArray<Term.Triple> => [],
           onSome: (entry) => entry.triples,
         });
-        if (Arr.isReadonlyArrayEmpty(described)) {
+        if (Array.isReadonlyArrayEmpty(described)) {
           lines.push(`${pad}<${name} rdf:parseType="Resource"/>`);
           return;
         }
         if (!(typed && described.some(isTypeTriple))) {
           lines.push(`${pad}<${name} rdf:parseType="Resource">`);
-          sortByPredicateObject(described).forEach((x) => property(x, depth + 1, lines));
+          sortByPredicateObject(described).forEach((triple) => property(triple, depth + 1, lines));
           lines.push(`${pad}</${name}>`);
           return;
         }
         lines.push(`${pad}<${name}>`);
-        node(o, depth + 1, true, lines);
+        node(blankNode, depth + 1, true, lines);
         lines.push(`${pad}</${name}>`);
         return;
       }
-      lines.push(`${pad}<${name} rdf:nodeID="${writer.blankLabel(o)}"/>`);
+      lines.push(`${pad}<${name} rdf:nodeID="${writer.blankLabel(blankNode)}"/>`);
     }),
-    Match.tag('Literal', (o, _o, pad, name, _depth, lines) => {
+    Match.tag('Literal', (literal, _o, pad, name, _depth, lines) => {
       let attrs = '';
-      if (o.language !== '') {
-        attrs += ` xml:lang="${escapeAttr(o.language)}"`;
-        if (Option.isSome(o.direction)) {
+      if (literal.language !== '') {
+        attrs += ` xml:lang="${escapeAttr(literal.language)}"`;
+        if (Option.isSome(literal.direction)) {
           writer.needsVersion = true;
           writer.needsIts = true;
-          attrs += ` its:dir="${o.direction.value}"`;
+          attrs += ` its:dir="${literal.direction.value}"`;
         }
-      } else if (o.datatype.value !== XSD_STRING) {
-        attrs += ` rdf:datatype="${writer.iriRef(o.datatype.value)}"`;
+      } else if (literal.datatype.value !== XSD_STRING) {
+        attrs += ` rdf:datatype="${writer.iriRef(literal.datatype.value)}"`;
       }
-      if (o.value === '') lines.push(`${pad}<${name}${attrs}/>`);
-      else lines.push(`${pad}<${name}${attrs}>${text(o.value, writer)}</${name}>`);
+      if (literal.value === '') lines.push(`${pad}<${name}${attrs}/>`);
+      else lines.push(`${pad}<${name}${attrs}>${text(literal.value, writer)}</${name}>`);
     }),
-    Match.tag('Triple', (o, _o, pad, name, depth, lines) => {
+    Match.tag('Triple', (triple, _o, pad, name, depth, lines) => {
       writer.needsVersion = true;
       lines.push(`${pad}<${name} rdf:parseType="Triple">`);
-      tripleTerm(o, depth + 1, lines);
+      tripleTerm(triple, depth + 1, lines);
       lines.push(`${pad}</${name}>`);
     }),
     Match.exhaustive,
   );
 
-  const tripleTerm = (t: Term.Triple, depth: number, lines: Array<string>) => {
+  const tripleTerm = (triple: Term.Triple, depth: number, lines: Array<string>) => {
     const pad = indentUnit.repeat(depth);
-    const s = t.subject;
-    const attrs = Term.isNamedNode(s)
-      ? ` rdf:about="${writer.iriRef(s.value)}"`
-      : Term.isBlankNode(s)
-        ? ` rdf:nodeID="${writer.blankLabel(s)}"`
+    const subject = triple.subject;
+    const attrs = Term.isNamedNode(subject)
+      ? ` rdf:about="${writer.iriRef(subject.value)}"`
+      : Term.isBlankNode(subject)
+        ? ` rdf:nodeID="${writer.blankLabel(subject)}"`
         : writer.fail('RDF/XML cannot represent triple terms in the subject position');
     lines.push(`${pad}<rdf:Description${attrs}>`);
-    const o = t.object;
-    if (Term.isBlankNode(o)) {
-      const name = writer.qname(t.predicate.value, 'predicate');
-      if (isForbiddenPropertyElement(t.predicate.value) || t.predicate.value === RDF_LI) {
+    const value = triple.object;
+    if (Term.isBlankNode(value)) {
+      const name = writer.qname(triple.predicate.value, 'predicate');
+      if (isForbiddenPropertyElement(triple.predicate.value) || triple.predicate.value === RDF_LI) {
         writer.fail(
-          `The predicate <${t.predicate.value}> cannot be used as an RDF/XML property element`,
+          `The predicate <${triple.predicate.value}> cannot be used as an RDF/XML property element`,
         );
       }
-      lines.push(`${pad}${indentUnit}<${name} rdf:nodeID="${writer.blankLabel(o)}"/>`);
+      lines.push(`${pad}${indentUnit}<${name} rdf:nodeID="${writer.blankLabel(value)}"/>`);
     } else {
-      property(t, depth + 1, lines);
+      property(triple, depth + 1, lines);
     }
     lines.push(`${pad}</rdf:Description>`);
   };
 
-  const subjects = Arr.sort(
-    Arr.map(Arr.fromIterable(MutableHashMap.values(graph.bySubject)), (e) => e.subject),
+  const subjects = Array.sort(
+    Array.map(Array.fromIterable(MutableHashMap.values(graph.bySubject)), (value) => value.subject),
     // Not `Term.Order`, which puts blank nodes first: IRI subjects come first here, so named
     // descriptions lead the document and unnested blank nodes follow.
-    Order.make<Term.Term>((a, b) =>
-      a._tag === b._tag ? Term.compare(a, b) : Term.isNamedNode(a) ? -1 : 1,
+    Order.make<Term.Term>((left, right) =>
+      left._tag === right._tag ? Term.compare(left, right) : Term.isNamedNode(left) ? -1 : 1,
     ),
   );
-  subjects.forEach((s) => {
-    if (!Term.isBlankNode(s) || !MutableHashSet.has(nested, s.value)) node(s, 1, false, body);
+  subjects.forEach((subject) => {
+    if (!Term.isBlankNode(subject) || !MutableHashSet.has(nested, subject.value))
+      node(subject, 1, false, body);
   });
 
-  const nsEntries = Arr.sort(
-    Arr.filter(Arr.fromIterable(writer.namespaces.byNamespace), ([ns]) =>
+  const nsEntries = Array.sort(
+    Array.filter(Array.fromIterable(writer.namespaces.byNamespace), ([ns]) =>
       MutableHashSet.has(writer.namespaces.declared, ns),
     ),
-    Order.make<readonly [string, string]>((a, b) =>
-      a[1] === 'rdf' ? -1 : b[1] === 'rdf' ? 1 : a[1] < b[1] ? -1 : 1,
+    Order.make<readonly [string, string]>((left, right) =>
+      left[1] === 'rdf' ? -1 : right[1] === 'rdf' ? 1 : left[1] < right[1] ? -1 : 1,
     ),
   );
   const decls: Array<string> = [
@@ -1363,7 +1392,7 @@ const serializeGraph = (triples: ReadonlyArray<Term.Triple>, options: SerializeO
   const declaration =
     (options.xmlDeclaration ?? true) ? ['<?xml version="1.0" encoding="utf-8"?>'] : [];
   // Not `push(...body)`, which passes every line as an argument and overflows the stack
-  const out = Arr.isReadonlyArrayEmpty(body)
+  const out = Array.isReadonlyArrayEmpty(body)
     ? [...declaration, `<rdf:RDF ${decls.join(sep)}/>`]
     : [...declaration, `<rdf:RDF ${decls.join(sep)}>`, ...body, '</rdf:RDF>'];
   return `${out.join('\n')}\n`;
@@ -1382,8 +1411,8 @@ export const serialize = (
   options?: SerializeOptions,
 ): Effect.Effect<string, Serialization.RdfSerializeError> =>
   Effect.suspend(() => {
-    const all = Arr.fromIterable(quads);
-    const named = Arr.findFirst(all, (q) => !Term.isDefaultGraph(q.graph));
+    const all = Array.fromIterable(quads);
+    const named = Array.findFirst(all, (quad) => !Term.isDefaultGraph(quad.graph));
     if (Option.isSome(named)) {
       return Effect.fail(
         new Serialization.RdfSerializeError({
@@ -1392,14 +1421,17 @@ export const serialize = (
         }),
       );
     }
-    const triples = all.map((q) => q.triple);
+    const triples = all.map((quad) => quad.triple);
     return Effect.try({
       try: () => serializeGraph(triples, options ?? {}),
-      catch: (e) => {
-        if (e instanceof SerializeFailure) {
-          return new Serialization.RdfSerializeError({ format: FORMAT_NAME, message: e.message });
+      catch: (entry) => {
+        if (entry instanceof SerializeFailure) {
+          return new Serialization.RdfSerializeError({
+            format: FORMAT_NAME,
+            message: entry.message,
+          });
         }
-        throw e;
+        throw entry;
       },
     });
   }).pipe(Serialization.withSerializeSpan(trace));

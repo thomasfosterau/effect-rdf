@@ -38,8 +38,8 @@ const result: Results.SelectResult = {
 
 const chunked = (text: string, size: number): Stream.Stream<string> =>
   Stream.fromIterable(
-    Array.from({ length: Math.ceil(text.length / size) }, (_, i) =>
-      text.slice(i * size, (i + 1) * size),
+    Array.from({ length: Math.ceil(text.length / size) }, (_, index) =>
+      text.slice(index * size, (index + 1) * size),
     ),
   );
 
@@ -51,7 +51,7 @@ const collect = (mediaType: string, text: string, size: number) =>
   );
 
 const solutions = (events: ReadonlyArray<ResultsStream.ResultEvent>) =>
-  events.flatMap((e) => (Predicate.isTagged(e, 'Solution') ? [e.bindings] : []));
+  events.flatMap((event) => (Predicate.isTagged(event, 'Solution') ? [event.bindings] : []));
 
 describe('ResultsStream', () => {
   [Results.Json, Results.Xml, Results.Tsv].forEach((codec) => {
@@ -65,13 +65,13 @@ describe('ResultsStream', () => {
             expect(events[0]).toEqual({ _tag: 'Variables', variables: ['s', 'o'] });
             const got = solutions(events);
             expect(got).toHaveLength(rows.length);
-            got.forEach((b, i) => expect(b.key).toBe(rows[i]?.key));
+            got.forEach((bindings, index) => expect(bindings.key).toBe(rows[index]?.key));
           }),
           { concurrency: 1, discard: true },
         );
         const ask = codec.serializeString({ _tag: 'Ask', value: true });
         const events = yield* collect(codec.format.mediaType, ask, 2);
-        expect(events.find((e) => Predicate.isTagged(e, 'Boolean'))).toEqual({
+        expect(events.find((event) => Predicate.isTagged(event, 'Boolean'))).toEqual({
           _tag: 'Boolean',
           value: true,
         });
@@ -85,7 +85,7 @@ describe('ResultsStream', () => {
         'x,y\r\nhttp://example.org/a,"multi\r\nline ""quoted"""\r\n_:b,42\r\n,plain\r\nhttp://example.org/c,';
       const whole = yield* Results.Csv.parse(text);
       const expected = Predicate.isTagged(whole, 'ResultSet')
-        ? whole.bindings.map((b) => b.key)
+        ? whole.bindings.map((binding) => binding.key)
         : [];
       expect(expected).toHaveLength(4);
       yield* Effect.forEach(
@@ -93,7 +93,7 @@ describe('ResultsStream', () => {
         Effect.fnUntraced(function* (size) {
           const events = yield* collect('text/csv', text, size);
           expect(events[0]).toEqual({ _tag: 'Variables', variables: ['x', 'y'] });
-          expect(solutions(events).map((b) => b.key)).toEqual(expected);
+          expect(solutions(events).map((solution) => solution.key)).toEqual(expected);
         }),
         { concurrency: 1, discard: true },
       );
@@ -131,7 +131,7 @@ describe('ResultsStream', () => {
     const head =
       '<?xml version="1.0"?><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="x"/></head><results><result><binding name="x"><uri>http://a</uri></binding></result>';
     const first = xml.push(head);
-    expect(first.map((e) => e._tag)).toEqual(['Variables', 'Solution']);
+    expect(first.map((resultEvent) => resultEvent._tag)).toEqual(['Variables', 'Solution']);
     expect(xml.push('<result/><result><binding name="x"><literal>a</li')).toHaveLength(1);
     expect(xml.push('teral></binding></result></results></sparql>')).toHaveLength(1);
     expect(xml.end()).toEqual([]);
@@ -142,7 +142,7 @@ describe('ResultsStream', () => {
       const text =
         '{"results":{"bindings":[{"x":{"type":"literal","value":"v"}}],"distinct":false},"link":["a"],"head":{"vars":["x"],"link":[]}}';
       const events = yield* collect('application/sparql-results+json', text, 5);
-      expect(events.map((e) => e._tag)).toEqual(['Solution', 'Variables']);
+      expect(events.map((event) => event._tag)).toEqual(['Solution', 'Variables']);
       const bool = yield* collect('application/json', ' { "head" : { } , "boolean" : false } ', 3);
       expect(bool).toEqual([
         { _tag: 'Variables', variables: [] },

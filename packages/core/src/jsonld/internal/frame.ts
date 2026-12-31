@@ -3,7 +3,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
@@ -99,7 +99,7 @@ export const frame = (expanded: Json, expandedFrame: Json, options: FrameOptions
   const framed: Array<Json> = [];
   frameSubjects(
     state,
-    Arr.sort(Record.keys(state.subjects), compareStrings),
+    Array.sort(Record.keys(state.subjects), compareStrings),
     asArray(expandedFrame),
     framed,
     Option.none(),
@@ -135,19 +135,23 @@ const getFlag = (
 };
 
 const validateFrame = (frameValue: Json): void => {
-  if (!Array.isArray(frameValue) || frameValue.length !== 1 || !isObject(frameValue[0])) {
+  if (
+    !globalThis.Array.isArray(frameValue) ||
+    frameValue.length !== 1 ||
+    !isObject(frameValue[0])
+  ) {
     fail('invalid frame', 'a frame must be a single object');
   }
-  const f = frameValue[0];
-  if (hasOwn(f, '@id')) {
-    asArray(f['@id']).forEach((id) => {
+  const frameValueEntry = frameValue[0];
+  if (hasOwn(frameValueEntry, '@id')) {
+    asArray(frameValueEntry['@id']).forEach((id) => {
       if (!(isObject(id) || (isString(id) && isAbsoluteIri(id))) || isBlankNodeId(id)) {
         fail('invalid frame', `invalid @id ${stringifyJson(id)}`);
       }
     });
   }
-  if (hasOwn(f, '@type')) {
-    asArray(f['@type']).forEach((type) => {
+  if (hasOwn(frameValueEntry, '@type')) {
+    asArray(frameValueEntry['@type']).forEach((type) => {
       if (
         !(isObject(type) || (isString(type) && isAbsoluteIri(type)) || type === '@json') ||
         isBlankNodeId(type)
@@ -189,8 +193,8 @@ const addFrameOutput = (parent: Json, property: Option.Option<string>, output: J
  */
 const MAX_EMBED_DEPTH = 256;
 
-const isSubjectReference = (v: Json): boolean =>
-  isObject(v) && Record.keys(v).length === 1 && hasOwn(v, '@id');
+const isSubjectReference = (value: Json): boolean =>
+  isObject(value) && Record.keys(value).length === 1 && hasOwn(value, '@id');
 
 const frameSubjects = (
   state: State,
@@ -209,7 +213,7 @@ const frameSubjects = (
   };
   const link = getOrInit(state.link, state.graph, () => ({}));
   const matches = filterSubjects(state, subjects, pattern, flags);
-  Arr.sort(Record.keys(matches), compareStrings).forEach((id) => {
+  Array.sort(Record.keys(matches), compareStrings).forEach((id) => {
     const subject = matches[id];
     if (subject === undefined) return;
     if (Option.isNone(property)) state.uniqueEmbeds = { [state.graph]: {} };
@@ -260,7 +264,7 @@ const frameSubjects = (
       if (recurse) {
         frameSubjects(
           { ...state, graph: id, subjects: namedGraph, embedded: false },
-          Arr.sort(Record.keys(namedGraph), compareStrings),
+          Array.sort(Record.keys(namedGraph), compareStrings),
           [subframe],
           output,
           Option.some('@graph'),
@@ -276,7 +280,7 @@ const frameSubjects = (
         Option.some('@included'),
       );
     }
-    Arr.sort(Record.keys(subject), compareStrings).forEach((prop) => {
+    Array.sort(Record.keys(subject), compareStrings).forEach((prop) => {
       if (isKeyword(prop)) {
         output[prop] = clone(subject[prop]);
         if (prop === '@type') {
@@ -290,16 +294,16 @@ const frameSubjects = (
       const underProp = Option.some(prop);
       // Properties of a flattened subject hold arrays of values.
       const objects: Array<Json> = subject[prop];
-      objects.forEach((o) => {
+      objects.forEach((value) => {
         const subframe = hasOwn(pattern, prop) ? pattern[prop] : createImplicitFrame(flags);
-        if (isListObject(o)) {
+        if (isListObject(value)) {
           const first = hasOwn(pattern, prop) ? asArray(pattern[prop])[0] : undefined;
           const listFrame =
             isObject(first) && hasOwn(first, '@list') ? first['@list'] : createImplicitFrame(flags);
           const list: JsonObject = { '@list': [] };
           addFrameOutput(output, underProp, list);
           const listProperty = Option.some('@list');
-          asArray(o['@list']).forEach((oo) => {
+          asArray(value['@list']).forEach((oo) => {
             if (isSubjectReference(oo)) {
               frameSubjects(
                 { ...state, embedded: true },
@@ -312,15 +316,15 @@ const frameSubjects = (
               addFrameOutput(list, listProperty, clone(oo));
             }
           });
-        } else if (isSubjectReference(o)) {
-          frameSubjects({ ...state, embedded: true }, [o['@id']], subframe, output, underProp);
-        } else if (valueMatch(asArray(subframe)[0], o)) {
-          addFrameOutput(output, underProp, clone(o));
+        } else if (isSubjectReference(value)) {
+          frameSubjects({ ...state, embedded: true }, [value['@id']], subframe, output, underProp);
+        } else if (valueMatch(asArray(subframe)[0], value)) {
+          addFrameOutput(output, underProp, clone(value));
         }
       });
     });
     // defaults
-    Arr.sort(Record.keys(pattern), compareStrings).forEach((prop) => {
+    Array.sort(Record.keys(pattern), compareStrings).forEach((prop) => {
       if (prop === '@type') {
         const first = asArray(pattern[prop])[0];
         if (!isObject(first) || !hasOwn(first, '@default')) return;
@@ -338,16 +342,16 @@ const frameSubjects = (
     // reverse properties
     if (isObject(pattern['@reverse'])) {
       const reversePattern: JsonObject = pattern['@reverse'];
-      Arr.sort(Record.keys(reversePattern), compareStrings).forEach((reverseProp) => {
+      Array.sort(Record.keys(reversePattern), compareStrings).forEach((reverseProp) => {
         const subframe = reversePattern[reverseProp];
-        Record.keys(state.subjects).forEach((s) => {
-          const values = asArray(state.subjects[s]?.[reverseProp] ?? []);
-          if (values.some((v: Json) => isObject(v) && v['@id'] === id)) {
+        Record.keys(state.subjects).forEach((key) => {
+          const values = asArray(state.subjects[key]?.[reverseProp] ?? []);
+          if (values.some((value: Json) => isObject(value) && value['@id'] === id)) {
             const reverse: JsonObject = (output['@reverse'] ??= {});
             addValue(reverse, reverseProp, [], true);
             frameSubjects(
               { ...state, embedded: true },
-              [s],
+              [key],
               subframe,
               reverse[reverseProp],
               property,
@@ -367,19 +371,25 @@ const removeEmbed = (state: State, id: string): void => {
   if (embeds === undefined || embed === undefined) return;
   const parent = embed.parent;
   const subject = { '@id': id };
-  if (Array.isArray(parent)) {
-    parent.forEach((v, i) => {
-      if (isObject(v) && v['@id'] === id) parent[i] = subject;
+  if (globalThis.Array.isArray(parent)) {
+    parent.forEach((value, index) => {
+      if (isObject(value) && value['@id'] === id) parent[index] = subject;
     });
   } else if (isObject(parent) && Option.isSome(embed.property)) {
     const property = embed.property.value;
     const values = asArray(parent[property]);
-    parent[property] = values.map((v: Json) => (isObject(v) && v['@id'] === id ? subject : v));
+    parent[property] = values.map((value: Json) =>
+      isObject(value) && value['@id'] === id ? subject : value,
+    );
   }
   const removeDependents = (parentId: string): void => {
     Record.keys(embeds).forEach((next) => {
-      const e = embeds[next];
-      if (e !== undefined && isObject(e.parent) && e.parent['@id'] === parentId) {
+      const embedSite = embeds[next];
+      if (
+        embedSite !== undefined &&
+        isObject(embedSite.parent) &&
+        embedSite.parent['@id'] === parentId
+      ) {
         delete embeds[next];
         removeDependents(next);
       }
@@ -422,22 +432,22 @@ const filterSubject = (
     let matchThis = false;
     const nodeValues = hasOwn(subject, key) ? asArray(subject[key]) : [];
     const frameValues = asArray(pattern[key]);
-    const isEmpty = Arr.isReadonlyArrayEmpty(frameValues);
+    const isEmpty = Array.isReadonlyArrayEmpty(frameValues);
     if (key === '@id') {
-      if (Arr.isReadonlyArrayEmpty(frameValues) || isObject(frameValues[0])) matchThis = true;
+      if (Array.isReadonlyArrayEmpty(frameValues) || isObject(frameValues[0])) matchThis = true;
       else matchThis = frameValues.includes(nodeValues[0]);
       if (!flags.requireAll) return decide(matchThis);
     } else if (key === '@type') {
       wildcard = false;
       if (isEmpty) {
-        if (Arr.isReadonlyArrayNonEmpty(nodeValues)) return decide(false);
+        if (Array.isReadonlyArrayNonEmpty(nodeValues)) return decide(false);
         matchThis = true;
       } else if (frameValues.length === 1 && isEmptyObject(frameValues[0])) {
-        matchThis = Arr.isReadonlyArrayNonEmpty(nodeValues);
+        matchThis = Array.isReadonlyArrayNonEmpty(nodeValues);
       } else {
         frameValues.forEach((type) => {
           if (isObject(type) && hasOwn(type, '@default')) matchThis = true;
-          else matchThis = matchThis || nodeValues.some((t) => t === type);
+          else matchThis = matchThis || nodeValues.some((nodeValue) => nodeValue === type);
         });
         if (!flags.requireAll) return decide(matchThis);
       }
@@ -451,10 +461,10 @@ const filterSubject = (
         hasDefault = hasOwn(thisFrame, '@default');
       }
       wildcard = false;
-      if (Arr.isReadonlyArrayEmpty(nodeValues) && hasDefault) return false;
-      if (Arr.isReadonlyArrayNonEmpty(nodeValues) && isEmpty) return decide(false);
+      if (Array.isReadonlyArrayEmpty(nodeValues) && hasDefault) return false;
+      if (Array.isReadonlyArrayNonEmpty(nodeValues) && isEmpty) return decide(false);
       if (thisFrame === undefined) {
-        if (Arr.isReadonlyArrayNonEmpty(nodeValues)) return decide(false);
+        if (Array.isReadonlyArrayNonEmpty(nodeValues)) return decide(false);
         matchThis = true;
       } else if (isListObject(thisFrame)) {
         const listValue = asArray(thisFrame['@list'])[0];
@@ -471,7 +481,7 @@ const filterSubject = (
       } else if (isSubjectReference(thisFrame)) {
         matchThis = nodeValues.some((nv) => nodeMatch(state, thisFrame, nv, flags));
       } else if (isObject(thisFrame)) {
-        matchThis = Arr.isReadonlyArrayNonEmpty(nodeValues);
+        matchThis = Array.isReadonlyArrayNonEmpty(nodeValues);
       }
     }
     if (!matchThis && flags.requireAll) return decide(false);
@@ -487,7 +497,7 @@ const nodeMatch = (state: State, pattern: JsonObject, value: Json, flags: Flags)
   return node !== undefined && filterSubject(state, node, pattern, flags);
 };
 
-const lowerIfString = (s: Json) => (isString(s) ? s.toLowerCase() : s);
+const lowerIfString = (state: Json) => (isString(state) ? state.toLowerCase() : state);
 
 const valueMatch = (pattern: Json, value: Json): boolean => {
   if (!isObject(pattern)) return true;
@@ -497,18 +507,22 @@ const valueMatch = (pattern: Json, value: Json): boolean => {
   const v2 = hasOwn(pattern, '@value') ? asArray(pattern['@value']) : [];
   const t2 = hasOwn(pattern, '@type') ? asArray(pattern['@type']) : [];
   const l2 = hasOwn(pattern, '@language') ? asArray(pattern['@language']) : [];
-  if (Arr.isReadonlyArrayEmpty(v2) && Arr.isReadonlyArrayEmpty(t2) && Arr.isReadonlyArrayEmpty(l2))
+  if (
+    Array.isReadonlyArrayEmpty(v2) &&
+    Array.isReadonlyArrayEmpty(t2) &&
+    Array.isReadonlyArrayEmpty(l2)
+  )
     return true;
   if (!(v2.includes(v1) || isEmptyObject(v2[0]))) return false;
   if (!(
-    (t1 === undefined && Arr.isReadonlyArrayEmpty(t2)) ||
+    (t1 === undefined && Array.isReadonlyArrayEmpty(t2)) ||
     t2.includes(t1) ||
     (t1 !== undefined && isEmptyObject(t2[0]))
   )) {
     return false;
   }
   if (!(
-    (l1 === undefined && Arr.isReadonlyArrayEmpty(l2)) ||
+    (l1 === undefined && Array.isReadonlyArrayEmpty(l2)) ||
     l2.map(lowerIfString).includes(lowerIfString(l1)) ||
     (l1 !== undefined && isEmptyObject(l2[0]))
   )) {
@@ -522,7 +536,8 @@ const cleanupPreserve = (
   bnodesToClear: MutableHashSet.MutableHashSet<string>,
   seen: WeakSet<JsonObject>,
 ): Json => {
-  if (Array.isArray(input)) return input.map((v) => cleanupPreserve(v, bnodesToClear, seen));
+  if (globalThis.Array.isArray(input))
+    return input.map((value) => cleanupPreserve(value, bnodesToClear, seen));
   if (isObject(input)) {
     if (hasOwn(input, '@preserve')) return input['@preserve'][0];
     if (isValueObject(input)) return input;
@@ -550,8 +565,8 @@ const cleanupPreserve = (
  * @internal
  */
 export const cleanupNull = (input: Json, seen: WeakSet<JsonObject> = new WeakSet()): Json => {
-  if (Array.isArray(input)) {
-    return input.map((v) => cleanupNull(v, seen)).filter((v) => v !== null);
+  if (globalThis.Array.isArray(input)) {
+    return input.map((value) => cleanupNull(value, seen)).filter((value) => value !== null);
   }
   if (input === '@null') return null;
   if (isObject(input)) {

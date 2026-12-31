@@ -15,7 +15,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
@@ -76,9 +76,9 @@ class Printer {
   }
 
   iri(node: Term.NamedNode): string {
-    const c = PrefixMap.compact(this.prefixMap, node);
-    if (Option.isSome(c)) {
-      const [prefix, local] = c.value;
+    const option = PrefixMap.compact(this.prefixMap, node);
+    if (Option.isSome(option)) {
+      const [prefix, local] = option.value;
       // A trailing '.' or a local part starting with a digit is fine for
       // PN_LOCAL; PrefixMap.compact already validated it.
       return `${prefix}:${local}`;
@@ -88,15 +88,18 @@ class Printer {
 
   literal(lit: Term.Literal): string {
     const dt = lit.datatype.value;
-    const v = lit.value;
+    const value = lit.value;
     if (lit.language === '') {
-      if (dt === `${XSD}integer` && /^[+-]?[0-9]+$/.test(v)) return v;
-      if (dt === `${XSD}decimal` && /^[+-]?[0-9]*\.[0-9]+$/.test(v)) return v;
-      if (dt === `${XSD}double` && /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9]+$/.test(v))
-        return v;
-      if (dt === `${XSD}boolean` && (v === 'true' || v === 'false')) return v;
+      if (dt === `${XSD}integer` && /^[+-]?[0-9]+$/.test(value)) return value;
+      if (dt === `${XSD}decimal` && /^[+-]?[0-9]*\.[0-9]+$/.test(value)) return value;
+      if (
+        dt === `${XSD}double` &&
+        /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9]+$/.test(value)
+      )
+        return value;
+      if (dt === `${XSD}boolean` && (value === 'true' || value === 'false')) return value;
     }
-    const lexical = `"${Term.escapeString(v)}"`;
+    const lexical = `"${Term.escapeString(value)}"`;
     if (!Lexical.isWritableLanguage(lit)) {
       throw new GenerateError({ message: `Invalid language tag or direction in ${lit.key}` });
     }
@@ -109,42 +112,50 @@ class Printer {
     return `${lexical}^^${this.iri(lit.datatype)}`;
   }
 
-  term(t: Term.Term | Ast.TermPattern): string {
-    return Match.value(t).pipe(
-      Match.tag('NamedNode', (n) => this.iri(n)),
-      Match.tag('BlankNode', (b) => `_:${Lexical.blankNodeLabel(b.value)}`),
-      Match.tag('Literal', (l) => this.literal(l)),
-      Match.tag('Variable', (v) => {
-        if (!Lexical.isVarName(v.value))
-          throw new GenerateError({ message: `Invalid variable name ${v.key}` });
-        return `?${v.value}`;
+  term(target: Term.Term | Ast.TermPattern): string {
+    return Match.value(target).pipe(
+      Match.tag('NamedNode', (namedNode) => this.iri(namedNode)),
+      Match.tag('BlankNode', (blankNode) => `_:${Lexical.blankNodeLabel(blankNode.value)}`),
+      Match.tag('Literal', (literal) => this.literal(literal)),
+      Match.tag('Variable', (variable) => {
+        if (!Lexical.isVarName(variable.value))
+          throw new GenerateError({ message: `Invalid variable name ${variable.key}` });
+        return `?${variable.value}`;
       }),
       Match.tag('DefaultGraph', () => 'DEFAULT'),
       Match.tag(
         'Triple',
-        (x) => `<<( ${this.term(x.subject)} ${this.verb(x.predicate)} ${this.term(x.object)} )>>`,
+        (triple) =>
+          `<<( ${this.term(triple.subject)} ${this.verb(triple.predicate)} ${this.term(triple.object)} )>>`,
       ),
       Match.exhaustive,
     );
   }
 
-  verb(t: Term.Term): string {
-    return Term.isNamedNode(t) && t.value === RDF_TYPE ? 'a' : this.term(t);
+  verb(term: Term.Term): string {
+    return Term.isNamedNode(term) && term.value === RDF_TYPE ? 'a' : this.term(term);
   }
 
-  path(p: Ast.Path): string {
-    return Match.value(p).pipe(
-      Match.tag('PathLink', (l) => this.verb(l.iri)),
-      Match.tag('PathInverse', (i) => `^(${this.path(i.path)})`),
-      Match.tag('PathSequence', (s) => `(${s.paths.map((x) => this.path(x)).join(' / ')})`),
-      Match.tag('PathAlternative', (a) => `(${a.paths.map((x) => this.path(x)).join(' | ')})`),
-      Match.tag('PathZeroOrMore', (z) => `(${this.path(z.path)})*`),
-      Match.tag('PathOneOrMore', (o) => `(${this.path(o.path)})+`),
-      Match.tag('PathZeroOrOne', (z) => `(${this.path(z.path)})?`),
-      Match.tag('PathNegated', (n) => {
+  path(path: Ast.Path): string {
+    return Match.value(path).pipe(
+      Match.tag('PathLink', (pathLink) => this.verb(pathLink.iri)),
+      Match.tag('PathInverse', (pathInverse) => `^(${this.path(pathInverse.path)})`),
+      Match.tag(
+        'PathSequence',
+        (pathSequence) => `(${pathSequence.paths.map((item) => this.path(item)).join(' / ')})`,
+      ),
+      Match.tag(
+        'PathAlternative',
+        (pathAlternative) =>
+          `(${pathAlternative.paths.map((item) => this.path(item)).join(' | ')})`,
+      ),
+      Match.tag('PathZeroOrMore', (pathZeroOrMore) => `(${this.path(pathZeroOrMore.path)})*`),
+      Match.tag('PathOneOrMore', (pathOneOrMore) => `(${this.path(pathOneOrMore.path)})+`),
+      Match.tag('PathZeroOrOne', (pathZeroOrOne) => `(${this.path(pathZeroOrOne.path)})?`),
+      Match.tag('PathNegated', (pathNegated) => {
         const items = [
-          ...n.iris.map((i) => this.verb(i)),
-          ...n.inverse.map((i) => `^${this.verb(i)}`),
+          ...pathNegated.iris.map((namedNode) => this.verb(namedNode)),
+          ...pathNegated.inverse.map((namedNode) => `^${this.verb(namedNode)}`),
         ];
         return `!(${items.join(' | ')})`;
       }),
@@ -154,32 +165,40 @@ class Printer {
 
   // --- expressions ----------------------------------------------------------
 
-  expression(e: Ast.Expression): string {
-    return Match.value(e).pipe(
-      Match.tag('Variable', 'NamedNode', 'Literal', 'BlankNode', 'Triple', (t) => this.term(t)),
+  expression(expression: Ast.Expression): string {
+    return Match.value(expression).pipe(
+      Match.tag('Variable', 'NamedNode', 'Literal', 'BlankNode', 'Triple', (target) =>
+        this.term(target),
+      ),
       Match.tag(
         'FunctionCall',
-        (c) =>
-          `${this.iri(c.function)}(${c.distinct ? 'DISTINCT ' : ''}${c.args.map((a) => this.expression(a)).join(', ')})`,
+        (functionCallExpression) =>
+          `${this.iri(functionCallExpression.function)}(${functionCallExpression.distinct ? 'DISTINCT ' : ''}${functionCallExpression.args.map((arg) => this.expression(arg)).join(', ')})`,
       ),
-      Match.tag('Aggregate', (a) => {
-        const arg = a.expression === '*' ? '*' : this.expression(a.expression);
+      Match.tag('Aggregate', (aggregateExpression) => {
+        const arg =
+          aggregateExpression.expression === '*'
+            ? '*'
+            : this.expression(aggregateExpression.expression);
         const sep =
-          a.separator !== undefined ? `; SEPARATOR = "${Term.escapeString(a.separator)}"` : '';
-        return `${a.name}(${a.distinct ? 'DISTINCT ' : ''}${arg}${sep})`;
+          aggregateExpression.separator !== undefined
+            ? `; SEPARATOR = "${Term.escapeString(aggregateExpression.separator)}"`
+            : '';
+        return `${aggregateExpression.name}(${aggregateExpression.distinct ? 'DISTINCT ' : ''}${arg}${sep})`;
       }),
       Match.tag(
         'Exists',
-        (x) => `${x.negated ? 'NOT EXISTS' : 'EXISTS'} ${this.group(x.pattern, 1)}`,
+        (existsExpression) =>
+          `${existsExpression.negated ? 'NOT EXISTS' : 'EXISTS'} ${this.group(existsExpression.pattern, 1)}`,
       ),
-      Match.tag('Operation', (o) => this.operation(o)),
+      Match.tag('Operation', (operationExpression) => this.operation(operationExpression)),
       Match.exhaustive,
     );
   }
 
-  operation(e: Ast.OperationExpression): string {
-    const args = e.args.map((a) => this.expression(a));
-    return Match.value(e.operator).pipe(
+  operation(operationExpression: Ast.OperationExpression): string {
+    const args = operationExpression.args.map((arg) => this.expression(arg));
+    return Match.value(operationExpression.operator).pipe(
       Match.when(
         Match.is('||', '&&', '=', '!=', '<', '>', '<=', '>=', '+', '-', '*', '/'),
         (operator) => `(${args.join(` ${operator} `)})`,
@@ -202,48 +221,65 @@ class Printer {
     return this.unit.repeat(level);
   }
 
-  triple(t: Ast.TriplePattern | Ast.PathPattern | Ast.QuadPattern): string {
-    const p = Predicate.isTagged(t, 'PathPattern') ? this.path(t.path) : this.verb(t.predicate);
-    return `${this.term(t.subject)} ${p} ${this.term(t.object)} .`;
+  triple(pattern: Ast.TriplePattern | Ast.PathPattern | Ast.QuadPattern): string {
+    const pathText = Predicate.isTagged(pattern, 'PathPattern')
+      ? this.path(pattern.path)
+      : this.verb(pattern.predicate);
+    return `${this.term(pattern.subject)} ${pathText} ${this.term(pattern.object)} .`;
   }
 
-  group(g: Ast.GroupPattern, level: number): string {
-    const [only, ...rest] = g.patterns;
+  group(groupPattern: Ast.GroupPattern, level: number): string {
+    const [only, ...rest] = groupPattern.patterns;
     if (only === undefined) return '{}';
-    if (Arr.isReadonlyArrayEmpty(rest) && Predicate.isTagged(only, 'SubSelect')) {
+    if (Array.isReadonlyArrayEmpty(rest) && Predicate.isTagged(only, 'SubSelect')) {
       return `{\n${this.pad(level + 1)}${this.select(only.query, level + 1)}\n${this.pad(level)}}`;
     }
-    const lines = g.patterns.flatMap((p) => this.pattern(p, level + 1));
-    return `{\n${lines.map((l) => this.pad(level + 1) + l).join('\n')}\n${this.pad(level)}}`;
+    const lines = groupPattern.patterns.flatMap((pattern) => this.pattern(pattern, level + 1));
+    return `{\n${lines.map((line) => this.pad(level + 1) + line).join('\n')}\n${this.pad(level)}}`;
   }
 
-  pattern(p: Ast.Pattern, level: number): Array<string> {
-    return Match.value(p).pipe(
-      Match.tag('Bgp', (b): Array<string> => b.triples.map((t) => this.triple(t))),
-      Match.tag('Group', (g) => [this.group(g, level)]),
-      Match.tag('Optional', (o) => [`OPTIONAL ${this.group(o.pattern, level)}`]),
-      Match.tag('Minus', (m) => [`MINUS ${this.group(m.pattern, level)}`]),
-      Match.tag('Union', (u) => [u.patterns.map((x) => this.group(x, level)).join(' UNION ')]),
-      Match.tag('Graph', (g) => [`GRAPH ${this.term(g.name)} ${this.group(g.pattern, level)}`]),
-      Match.tag('Service', (s) => [
-        `SERVICE ${s.silent ? 'SILENT ' : ''}${this.term(s.name)} ${this.group(s.pattern, level)}`,
+  pattern(pattern: Ast.Pattern, level: number): Array<string> {
+    return Match.value(pattern).pipe(
+      Match.tag('Bgp', (bgpPattern): Array<string> =>
+        bgpPattern.triples.map((triple) => this.triple(triple)),
+      ),
+      Match.tag('Group', (groupPattern) => [this.group(groupPattern, level)]),
+      Match.tag('Optional', (optionalPattern) => [
+        `OPTIONAL ${this.group(optionalPattern.pattern, level)}`,
       ]),
-      Match.tag('Filter', (f) => [`FILTER(${this.expression(f.expression)})`]),
-      Match.tag('Bind', (b) => [
-        `BIND(${this.expression(b.expression)} AS ${this.term(b.variable)})`,
+      Match.tag('Minus', (minusPattern) => [`MINUS ${this.group(minusPattern.pattern, level)}`]),
+      Match.tag('Union', (unionPattern) => [
+        unionPattern.patterns
+          .map((groupPattern) => this.group(groupPattern, level))
+          .join(' UNION '),
       ]),
-      Match.tag('Values', (v) => [this.values(v)]),
-      Match.tag('SubSelect', (s) => [
-        `{\n${this.pad(level + 1)}${this.select(s.query, level + 1)}\n${this.pad(level)}}`,
+      Match.tag('Graph', (graphPattern) => [
+        `GRAPH ${this.term(graphPattern.name)} ${this.group(graphPattern.pattern, level)}`,
+      ]),
+      Match.tag('Service', (servicePattern) => [
+        `SERVICE ${servicePattern.silent ? 'SILENT ' : ''}${this.term(servicePattern.name)} ${this.group(servicePattern.pattern, level)}`,
+      ]),
+      Match.tag('Filter', (filterPattern) => [
+        `FILTER(${this.expression(filterPattern.expression)})`,
+      ]),
+      Match.tag('Bind', (bindPattern) => [
+        `BIND(${this.expression(bindPattern.expression)} AS ${this.term(bindPattern.variable)})`,
+      ]),
+      Match.tag('Values', (valuesPattern) => [this.values(valuesPattern)]),
+      Match.tag('SubSelect', (subSelectPattern) => [
+        `{\n${this.pad(level + 1)}${this.select(subSelectPattern.query, level + 1)}\n${this.pad(level)}}`,
       ]),
       Match.exhaustive,
     );
   }
 
-  values(v: Ast.ValuesPattern): string {
-    const vars = v.variables.map((x) => this.term(x)).join(' ');
-    const rows = v.rows
-      .map((r) => `(${r.map((t) => (t === undefined ? 'UNDEF' : this.term(t))).join(' ')})`)
+  values(valuesPattern: Ast.ValuesPattern): string {
+    const vars = valuesPattern.variables.map((variable) => this.term(variable)).join(' ');
+    const rows = valuesPattern.rows
+      .map(
+        (row) =>
+          `(${row.map((groundTerm) => (groundTerm === undefined ? 'UNDEF' : this.term(groundTerm))).join(' ')})`,
+      )
       .join(' ');
     return `VALUES (${vars}) { ${rows} }`;
   }
@@ -254,72 +290,80 @@ class Printer {
   dataset(clause: Option.Option<Ast.DatasetClause>, keyword: 'FROM' | 'USING'): string {
     return Option.match(clause, {
       onNone: () => '',
-      onSome: (d) =>
+      onSome: (datasetClause) =>
         [
-          ...d.default.map((g) => `${keyword} ${this.iri(g)}\n`),
-          ...d.named.map((g) => `${keyword} NAMED ${this.iri(g)}\n`),
+          ...datasetClause.default.map((namedNode) => `${keyword} ${this.iri(namedNode)}\n`),
+          ...datasetClause.named.map((namedNode) => `${keyword} NAMED ${this.iri(namedNode)}\n`),
         ].join(''),
     });
   }
 
-  modifiers(q: Ast.QueryBase): string {
+  modifiers(queryBase: Ast.QueryBase): string {
     let out = '';
-    if (Arr.isReadonlyArrayNonEmpty(q.groupBy)) {
-      out += `\nGROUP BY ${q.groupBy
-        .map((g) =>
-          g.variable !== undefined
-            ? `(${this.expression(g.expression)} AS ${this.term(g.variable)})`
-            : g.expression._tag === 'Variable'
-              ? this.term(g.expression)
-              : `(${this.expression(g.expression)})`,
+    if (Array.isReadonlyArrayNonEmpty(queryBase.groupBy)) {
+      out += `\nGROUP BY ${queryBase.groupBy
+        .map((groupCondition) =>
+          groupCondition.variable !== undefined
+            ? `(${this.expression(groupCondition.expression)} AS ${this.term(groupCondition.variable)})`
+            : groupCondition.expression._tag === 'Variable'
+              ? this.term(groupCondition.expression)
+              : `(${this.expression(groupCondition.expression)})`,
         )
         .join(' ')}`;
     }
-    if (Arr.isReadonlyArrayNonEmpty(q.having)) {
-      out += `\nHAVING ${q.having.map((h) => `(${this.expression(h)})`).join(' ')}`;
+    if (Array.isReadonlyArrayNonEmpty(queryBase.having)) {
+      out += `\nHAVING ${queryBase.having.map((h) => `(${this.expression(h)})`).join(' ')}`;
     }
-    if (Arr.isReadonlyArrayNonEmpty(q.orderBy)) {
-      out += `\nORDER BY ${q.orderBy
-        .map((o) => `${o.descending ? 'DESC' : 'ASC'}(${this.expression(o.expression)})`)
+    if (Array.isReadonlyArrayNonEmpty(queryBase.orderBy)) {
+      out += `\nORDER BY ${queryBase.orderBy
+        .map(
+          (orderCondition) =>
+            `${orderCondition.descending ? 'DESC' : 'ASC'}(${this.expression(orderCondition.expression)})`,
+        )
         .join(' ')}`;
     }
-    if (q.limit !== undefined) out += `\nLIMIT ${q.limit}`;
-    if (q.offset !== undefined) out += `\nOFFSET ${q.offset}`;
+    if (queryBase.limit !== undefined) out += `\nLIMIT ${queryBase.limit}`;
+    if (queryBase.offset !== undefined) out += `\nOFFSET ${queryBase.offset}`;
     return out;
   }
 
-  select(q: Ast.SelectQuery, level: number): string {
+  select(selectQuery: Ast.SelectQuery, level: number): string {
     const projection =
-      q.projection === '*'
+      selectQuery.projection === '*'
         ? '*'
-        : q.projection
-            .map((p) =>
-              Term.isVariable(p)
-                ? this.term(p)
-                : `(${this.expression(p.expression)} AS ${this.term(p.variable)})`,
+        : selectQuery.projection
+            .map((part) =>
+              Term.isVariable(part)
+                ? this.term(part)
+                : `(${this.expression(part.expression)} AS ${this.term(part.variable)})`,
             )
             .join(' ');
-    const head = `SELECT ${q.distinct ? 'DISTINCT ' : q.reduced ? 'REDUCED ' : ''}${projection}`;
-    const values = q.values !== undefined ? `\n${this.values(q.values)}` : '';
-    return `${head}\n${this.dataset(Option.fromUndefinedOr(q.dataset), 'FROM')}WHERE ${this.group(q.where, level)}${this.modifiers(q)}${values}`;
+    const head = `SELECT ${selectQuery.distinct ? 'DISTINCT ' : selectQuery.reduced ? 'REDUCED ' : ''}${projection}`;
+    const values = selectQuery.values !== undefined ? `\n${this.values(selectQuery.values)}` : '';
+    return `${head}\n${this.dataset(Option.fromUndefinedOr(selectQuery.dataset), 'FROM')}WHERE ${this.group(selectQuery.where, level)}${this.modifiers(selectQuery)}${values}`;
   }
 
-  query(q: Ast.Query): string {
-    const values = q.values !== undefined ? `\n${this.values(q.values)}` : '';
-    return Match.value(q).pipe(
-      Match.tag('Select', (s) => this.select(s, 0)),
+  query(query: Ast.Query): string {
+    const values = query.values !== undefined ? `\n${this.values(query.values)}` : '';
+    return Match.value(query).pipe(
+      Match.tag('Select', (selectQuery) => this.select(selectQuery, 0)),
       Match.tag(
         'Ask',
-        (a) =>
-          `ASK\n${this.dataset(Option.fromUndefinedOr(a.dataset), 'FROM')}WHERE ${this.group(a.where, 0)}${this.modifiers(a)}${values}`,
+        (askQuery) =>
+          `ASK\n${this.dataset(Option.fromUndefinedOr(askQuery.dataset), 'FROM')}WHERE ${this.group(askQuery.where, 0)}${this.modifiers(askQuery)}${values}`,
       ),
-      Match.tag('Construct', (c) => {
-        const template = c.template.map((t) => `${this.unit}${this.triple(t)}`).join('\n');
-        return `CONSTRUCT {\n${template}${template === '' ? '' : '\n'}}\n${this.dataset(Option.fromUndefinedOr(c.dataset), 'FROM')}WHERE ${this.group(c.where, 0)}${this.modifiers(c)}${values}`;
+      Match.tag('Construct', (constructQuery) => {
+        const template = constructQuery.template
+          .map((triplePattern) => `${this.unit}${this.triple(triplePattern)}`)
+          .join('\n');
+        return `CONSTRUCT {\n${template}${template === '' ? '' : '\n'}}\n${this.dataset(Option.fromUndefinedOr(constructQuery.dataset), 'FROM')}WHERE ${this.group(constructQuery.where, 0)}${this.modifiers(constructQuery)}${values}`;
       }),
-      Match.tag('Describe', (d) => {
-        const terms = d.terms === '*' ? '*' : d.terms.map((t) => this.term(t)).join(' ');
-        return `DESCRIBE ${terms}\n${this.dataset(Option.fromUndefinedOr(d.dataset), 'FROM')}WHERE ${this.group(d.where, 0)}${this.modifiers(d)}${values}`;
+      Match.tag('Describe', (describeQuery) => {
+        const terms =
+          describeQuery.terms === '*'
+            ? '*'
+            : describeQuery.terms.map((term) => this.term(term)).join(' ');
+        return `DESCRIBE ${terms}\n${this.dataset(Option.fromUndefinedOr(describeQuery.dataset), 'FROM')}WHERE ${this.group(describeQuery.where, 0)}${this.modifiers(describeQuery)}${values}`;
       }),
       Match.exhaustive,
     );
@@ -333,64 +377,86 @@ class Printer {
       readonly graph: Ast.QuadPattern['graph'] | Term.Graph;
       readonly quads: Array<Ast.QuadPattern | Term.Quad>;
     }> = [];
-    quads.forEach((q) => {
+    quads.forEach((quad) => {
       const last = runs[runs.length - 1];
-      if (last !== undefined && last.graph.key === q.graph.key) last.quads.push(q);
-      else runs.push({ graph: q.graph, quads: [q] });
+      if (last !== undefined && last.graph.key === quad.graph.key) last.quads.push(quad);
+      else runs.push({ graph: quad.graph, quads: [quad] });
     });
-    const lines = runs.flatMap(({ graph: g, quads: run }) => {
+    const lines = runs.flatMap(({ graph, quads: run }) => {
       const triples = run.map(
-        (q) => `${this.term(q.subject)} ${this.verb(q.predicate)} ${this.term(q.object)} .`,
+        (query) =>
+          `${this.term(query.subject)} ${this.verb(query.predicate)} ${this.term(query.object)} .`,
       );
-      return Term.isDefaultGraph(g)
-        ? triples.map((t) => this.unit + t)
-        : [`${this.unit}GRAPH ${this.term(g)} {`].concat(
-            triples.map((t) => this.unit + this.unit + t),
+      return Term.isDefaultGraph(graph)
+        ? triples.map((triple) => this.unit + triple)
+        : [`${this.unit}GRAPH ${this.term(graph)} {`].concat(
+            triples.map((triple) => this.unit + this.unit + triple),
             [`${this.unit}}`],
           );
     });
-    return Arr.isReadonlyArrayEmpty(lines) ? '{}' : `{\n${lines.join('\n')}\n}`;
+    return Array.isReadonlyArrayEmpty(lines) ? '{}' : `{\n${lines.join('\n')}\n}`;
   }
 
-  graphTarget(t: Ast.GraphTarget): string {
-    return Term.isNamedNode(t) ? `GRAPH ${this.iri(t)}` : t._tag.toUpperCase();
+  graphTarget(graphTarget: Ast.GraphTarget): string {
+    return Term.isNamedNode(graphTarget)
+      ? `GRAPH ${this.iri(graphTarget)}`
+      : graphTarget._tag.toUpperCase();
   }
 
-  graphOrDefault(g: Ast.GraphOrDefault): string {
-    return Term.isDefaultGraph(g) ? 'DEFAULT' : `GRAPH ${this.iri(g)}`;
+  graphOrDefault(graphOrDefault: Ast.GraphOrDefault): string {
+    return Term.isDefaultGraph(graphOrDefault) ? 'DEFAULT' : `GRAPH ${this.iri(graphOrDefault)}`;
   }
 
   operationText(op: Ast.UpdateOperation): string {
     return Match.value(op).pipe(
-      Match.tag('InsertData', (o) => `INSERT DATA ${this.quads(o.quads)}`),
-      Match.tag('DeleteData', (o) => `DELETE DATA ${this.quads(o.quads)}`),
-      Match.tag('DeleteWhere', (o) => `DELETE WHERE ${this.quads(o.patterns)}`),
-      Match.tag('Modify', (o) => {
-        let out = o.with !== undefined ? `WITH ${this.iri(o.with)}\n` : '';
-        if (Arr.isReadonlyArrayNonEmpty(o.delete) || Arr.isReadonlyArrayEmpty(o.insert)) {
-          out += `DELETE ${this.quads(o.delete)}\n`;
+      Match.tag(
+        'InsertData',
+        (insertDataOperation) => `INSERT DATA ${this.quads(insertDataOperation.quads)}`,
+      ),
+      Match.tag(
+        'DeleteData',
+        (deleteDataOperation) => `DELETE DATA ${this.quads(deleteDataOperation.quads)}`,
+      ),
+      Match.tag(
+        'DeleteWhere',
+        (deleteWhereOperation) => `DELETE WHERE ${this.quads(deleteWhereOperation.patterns)}`,
+      ),
+      Match.tag('Modify', (modifyOperation) => {
+        let out =
+          modifyOperation.with !== undefined ? `WITH ${this.iri(modifyOperation.with)}\n` : '';
+        if (
+          Array.isReadonlyArrayNonEmpty(modifyOperation.delete) ||
+          Array.isReadonlyArrayEmpty(modifyOperation.insert)
+        ) {
+          out += `DELETE ${this.quads(modifyOperation.delete)}\n`;
         }
-        if (Arr.isReadonlyArrayNonEmpty(o.insert)) out += `INSERT ${this.quads(o.insert)}\n`;
-        out += this.dataset(Option.fromUndefinedOr(o.using), 'USING');
-        return `${out}WHERE ${this.group(o.where, 0)}`;
+        if (Array.isReadonlyArrayNonEmpty(modifyOperation.insert))
+          out += `INSERT ${this.quads(modifyOperation.insert)}\n`;
+        out += this.dataset(Option.fromUndefinedOr(modifyOperation.using), 'USING');
+        return `${out}WHERE ${this.group(modifyOperation.where, 0)}`;
       }),
       Match.tag(
         'Load',
-        (o) =>
-          `LOAD ${o.silent ? 'SILENT ' : ''}${this.iri(o.source)}${o.destination !== undefined ? ` INTO GRAPH ${this.iri(o.destination)}` : ''}`,
+        (loadOperation) =>
+          `LOAD ${loadOperation.silent ? 'SILENT ' : ''}${this.iri(loadOperation.source)}${loadOperation.destination !== undefined ? ` INTO GRAPH ${this.iri(loadOperation.destination)}` : ''}`,
       ),
       Match.tag(
         'Clear',
         'Drop',
-        (o) => `${o._tag.toUpperCase()} ${o.silent ? 'SILENT ' : ''}${this.graphTarget(o.target)}`,
+        (operation) =>
+          `${operation._tag.toUpperCase()} ${operation.silent ? 'SILENT ' : ''}${this.graphTarget(operation.target)}`,
       ),
-      Match.tag('Create', (o) => `CREATE ${o.silent ? 'SILENT ' : ''}GRAPH ${this.iri(o.graph)}`),
+      Match.tag(
+        'Create',
+        (createOperation) =>
+          `CREATE ${createOperation.silent ? 'SILENT ' : ''}GRAPH ${this.iri(createOperation.graph)}`,
+      ),
       Match.tag(
         'Add',
         'Move',
         'Copy',
-        (o) =>
-          `${o._tag.toUpperCase()} ${o.silent ? 'SILENT ' : ''}${this.graphOrDefault(o.source)} TO ${this.graphOrDefault(o.destination)}`,
+        (transferOperation) =>
+          `${transferOperation._tag.toUpperCase()} ${transferOperation.silent ? 'SILENT ' : ''}${this.graphOrDefault(transferOperation.source)} TO ${this.graphOrDefault(transferOperation.destination)}`,
       ),
       Match.exhaustive,
     );

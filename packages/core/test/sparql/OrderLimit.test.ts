@@ -1,6 +1,6 @@
 /** `ORDER BY … LIMIT` selects the top solutions without a full sort; the result must match sort-then-slice. */
 import { expect, layer } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
@@ -12,15 +12,18 @@ const ex = (local: string) => Term.namedNode(`http://example.org/${local}`);
 
 // Scores with many ties, in an order that is not sorted.
 const data = Dataset.make(
-  ...Arr.makeBy(60, (i) => Term.quad(ex(`s${i}`), ex('score'), Xsd.integer((i * 7) % 11))),
-  ...Arr.makeBy(30, (i) => Term.quad(ex(`s${i * 2}`), ex('tag'), Term.literal('even'))),
+  ...Array.makeBy(60, (index) =>
+    Term.quad(ex(`s${index}`), ex('score'), Xsd.integer((index * 7) % 11)),
+  ),
+  ...Array.makeBy(30, (index) => Term.quad(ex(`s${index * 2}`), ex('tag'), Term.literal('even'))),
 );
 
 const rows = (query: string) =>
   Effect.gen(function* () {
     const engine = yield* Engine.SparqlEngine;
     const result = yield* engine.select(`PREFIX ex: <http://example.org/>\n${query}`);
-    return (yield* Stream.runCollect(result.bindings)).map((b) => b.toString());
+
+    return (yield* Stream.runCollect(result.bindings)).map((bindings) => bindings.toString());
   });
 
 const TestLayer = Engine.layer({ baseIri: 'http://example.org/' }).pipe(
@@ -49,8 +52,8 @@ layer(TestLayer)('ORDER BY with LIMIT', (it) => {
           ),
         { concurrency: 1 },
       );
-      results.forEach(([sliced, full], i) => {
-        const [, offset, limit] = cases[i] ?? ['', 0, 0];
+      results.forEach(([sliced, full], index) => {
+        const [, offset, limit] = cases[index] ?? ['', 0, 0];
         expect(sliced).toEqual(full.slice(offset, offset + limit));
       });
     }),

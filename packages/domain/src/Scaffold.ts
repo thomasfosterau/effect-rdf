@@ -6,13 +6,13 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
-import * as R from 'effect/Record';
+import * as Record from 'effect/Record';
 import * as Schema from 'effect/Schema';
-import * as Str from 'effect/String';
+import * as String from 'effect/String';
 import * as Dataset from '@thomasfosterau/effect-rdf/Dataset';
 import * as Term from '@thomasfosterau/effect-rdf/Term';
 import { owl, rdf, rdfs, xsd } from '@thomasfosterau/effect-rdf/Vocab';
@@ -60,7 +60,7 @@ const localName = (iri: string): string =>
   iri.slice(Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/')) + 1);
 
 const words = (iri: string): ReadonlyArray<string> =>
-  Arr.filter(localName(iri).split(/[^A-Za-z0-9]+/), Str.isNonEmpty);
+  Array.filter(localName(iri).split(/[^A-Za-z0-9]+/), String.isNonEmpty);
 
 const identifier = (name: string): string => (/^[0-9]/.test(name) ? `_${name}` : name);
 
@@ -68,34 +68,48 @@ const identifier = (name: string): string => (/^[0-9]/.test(name) ? `_${name}` :
 const reserved = ['Correspondence', 'Ontology', 'Relationship', 'Schema', 'Type'];
 
 const typeName = (iri: string): string => {
-  const name = identifier(Arr.join(Arr.map(words(iri), Str.capitalize), '')) || 'Class';
-  return Arr.contains(reserved, name) ? `${name}Class` : name;
+  const name = identifier(Array.join(Array.map(words(iri), String.capitalize), '')) || 'Class';
+  return Array.contains(reserved, name) ? `${name}Class` : name;
 };
 
 const fieldName = (iri: string): string =>
-  identifier(Str.uncapitalize(Arr.join(Arr.map(words(iri), Str.capitalize), ''))) || 'property';
+  identifier(String.uncapitalize(Array.join(Array.map(words(iri), String.capitalize), ''))) ||
+  'property';
 
 // A JavaScript string literal: `\`, `"` and line terminators as `\uXXXX` escapes.
 const quote = (value: string): string =>
   `"${value.replaceAll(
     /[\\"\n\r\u2028\u2029]/g,
-    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
   )}"`;
 
 const named = (terms: ReadonlyArray<Term.Term>): ReadonlyArray<string> =>
-  Arr.sort(Arr.dedupe(Arr.map(Arr.filter(terms, Term.isNamedNode), (t) => t.value)), Order.String);
+  Array.sort(
+    Array.dedupe(Array.map(Array.filter(terms, Term.isNamedNode), (term) => term.value)),
+    Order.String,
+  );
 
 const objects = (
   dataset: Dataset.Dataset,
   subject: string,
   predicates: ReadonlyArray<Term.NamedNode>,
-) => named(Arr.flatMap(predicates, (p) => Dataset.objectsOf(dataset, Term.namedNode(subject), p)));
+) =>
+  named(
+    Array.flatMap(predicates, (predicate) =>
+      Dataset.objectsOf(dataset, Term.namedNode(subject), predicate),
+    ),
+  );
 
 const subjects = (
   dataset: Dataset.Dataset,
   predicates: ReadonlyArray<Term.NamedNode>,
   object: string,
-) => named(Arr.flatMap(predicates, (p) => Dataset.subjectsOf(dataset, p, Term.namedNode(object))));
+) =>
+  named(
+    Array.flatMap(predicates, (predicate) =>
+      Dataset.subjectsOf(dataset, predicate, Term.namedNode(object)),
+    ),
+  );
 
 const integerTypes = [
   'integer',
@@ -120,9 +134,9 @@ const datatypeSchema = (range: Option.Option<string>): string =>
     onSome: (iri) =>
       !iri.startsWith(xsd.base)
         ? 'Schema.String'
-        : Arr.contains(integerTypes, iri.slice(xsd.base.length))
+        : Array.contains(integerTypes, iri.slice(xsd.base.length))
           ? 'Schema.Int'
-          : Arr.contains(['decimal', 'double', 'float'], iri.slice(xsd.base.length))
+          : Array.contains(['decimal', 'double', 'float'], iri.slice(xsd.base.length))
             ? 'Schema.Number'
             : iri === xsd.boolean.value
               ? 'Schema.Boolean'
@@ -131,16 +145,19 @@ const datatypeSchema = (range: Option.Option<string>): string =>
 
 /** The comment of a term, preferring an untagged or English one. */
 const commentOf = (dataset: Dataset.Dataset, iri: string): Option.Option<string> => {
-  const comments = Arr.filter(
+  const comments = Array.filter(
     Dataset.objectsOf(dataset, Term.namedNode(iri), rdfs.comment),
     Term.isLiteral,
   );
   return Option.map(
     Option.orElse(
-      Arr.findFirst(comments, (c) => c.language === '' || c.language.startsWith('en')),
-      () => Arr.head(comments),
+      Array.findFirst(
+        comments,
+        (comment) => comment.language === '' || comment.language.startsWith('en'),
+      ),
+      () => Array.head(comments),
     ),
-    (c) => c.value.trim().replaceAll('*/', '*\u2215'),
+    (literal) => literal.value.trim().replaceAll('*/', '*\u2215'),
   );
 };
 
@@ -149,7 +166,7 @@ const docComment = (comment: Option.Option<string>, indent: string): ReadonlyArr
     onNone: () => [],
     onSome: (text) => [
       `${indent}/**`,
-      ...Arr.map(text.split(/\r\n|[\r\n\u2028\u2029]/), (line) =>
+      ...Array.map(text.split(/\r\n|[\r\n\u2028\u2029]/), (line) =>
         `${indent} * ${line.trim()}`.trimEnd(),
       ),
       `${indent} */`,
@@ -167,21 +184,22 @@ const ordered = (
   plans: ReadonlyArray<Plan>,
   done: ReadonlyArray<Plan> = [],
 ): Effect.Effect<ReadonlyArray<Plan>, ScaffoldError> => {
-  if (Arr.isReadonlyArrayEmpty(plans)) return Effect.succeed(done);
-  const doneIris = Arr.map(done, (plan) => plan.iri);
-  const isReady = (plan: Plan) => Arr.every(plan.supertypes, (s) => Arr.contains(doneIris, s));
-  const ready = Arr.filter(plans, isReady);
-  return Arr.isReadonlyArrayEmpty(ready)
+  if (Array.isReadonlyArrayEmpty(plans)) return Effect.succeed(done);
+  const doneIris = Array.map(done, (plan) => plan.iri);
+  const isReady = (plan: Plan) =>
+    Array.every(plan.supertypes, (supertype) => Array.contains(doneIris, supertype));
+  const ready = Array.filter(plans, isReady);
+  return Array.isReadonlyArrayEmpty(ready)
     ? Effect.fail(
         new ScaffoldError({
-          message: `${Arr.join(
-            Arr.map(plans, (p) => p.iri),
+          message: `${Array.join(
+            Array.map(plans, (plan) => plan.iri),
             ', ',
           )} are subclasses of each other`,
         }),
       )
     : ordered(
-        Arr.filter(plans, (plan) => !isReady(plan)),
+        Array.filter(plans, (plan) => !isReady(plan)),
         [...done, ...ready],
       );
 };
@@ -217,47 +235,50 @@ export const scaffold = (
     const declared = subjects(dataset, [rdf.type], owl.Class.value).concat(
       subjects(dataset, [rdf.type], rdfs.Class.value),
     );
-    const chosen = Arr.dedupe(
-      Arr.isReadonlyArrayNonEmpty(options.classes ?? []) ? (options.classes ?? []) : declared,
+    const chosen = Array.dedupe(
+      Array.isReadonlyArrayNonEmpty(options.classes ?? []) ? (options.classes ?? []) : declared,
     );
-    const unknown = Arr.findFirst(chosen, (iri) =>
-      Arr.isReadonlyArrayEmpty(Dataset.match(dataset, { subject: Term.namedNode(iri) })),
+    const unknown = Array.findFirst(chosen, (iri) =>
+      Array.isReadonlyArrayEmpty(Dataset.match(dataset, { subject: Term.namedNode(iri) })),
     );
     if (Option.isSome(unknown)) {
       return yield* new ScaffoldError({
         message: `the ontology says nothing about ${unknown.value}`,
       });
     }
-    const plans = Arr.map(chosen, (iri): Plan => ({
+    const plans = Array.map(chosen, (iri): Plan => ({
       iri,
       name: typeName(iri),
-      supertypes: Arr.filter(
+      supertypes: Array.filter(
         objects(dataset, iri, [rdfs.subClassOf]),
-        (s) => s !== iri && Arr.contains(chosen, s),
+        (text) => text !== iri && Array.contains(chosen, text),
       ),
     }));
-    const twin = Arr.findFirst(plans, (plan) =>
-      Arr.findFirst(plans, (other) => other.iri !== plan.iri && other.name === plan.name),
+    const twin = Array.findFirst(plans, (plan) =>
+      Array.findFirst(plans, (other) => other.iri !== plan.iri && other.name === plan.name),
     );
     if (Option.isSome(twin)) {
       return yield* new ScaffoldError({
         message: `${twin.value.iri} would be named ${twin.value.name}, like another chosen class`,
       });
     }
-    const nameOf = R.fromEntries(Arr.map(plans, (plan) => [plan.iri, plan.name] as const));
+    const nameOf = Record.fromEntries(Array.map(plans, (plan) => [plan.iri, plan.name] as const));
     const sorted = yield* ordered(plans);
     const fieldsOf = (iri: string) =>
-      Arr.map(
+      Array.map(
         subjects(dataset, [rdfs.domain, ...schemaOrg('domainIncludes')], iri),
         (property) => ({ property, name: fieldName(property) }),
       );
     const inheritedOf = (plan: Plan): ReadonlyArray<string> =>
-      Arr.flatMap(plan.supertypes, (s) =>
+      Array.flatMap(plan.supertypes, (supertype) =>
         Option.match(
-          Arr.findFirst(plans, (p) => p.iri === s),
+          Array.findFirst(plans, (part) => part.iri === supertype),
           {
             onNone: () => [],
-            onSome: (p) => [...Arr.map(fieldsOf(p.iri), (f) => f.name), ...inheritedOf(p)],
+            onSome: (part) => [
+              ...Array.map(fieldsOf(part.iri), (field) => field.name),
+              ...inheritedOf(part),
+            ],
           },
         ),
       );
@@ -265,12 +286,12 @@ export const scaffold = (
       sorted,
       Effect.fnUntraced(function* (plan) {
         const inherited = inheritedOf(plan);
-        const fields = Arr.filter(
+        const fields = Array.filter(
           fieldsOf(plan.iri),
-          (field) => !Arr.contains(inherited, field.name),
+          (field) => !Array.contains(inherited, field.name),
         );
-        const clash = Arr.findFirst(fields, (field) =>
-          Arr.findFirst(
+        const clash = Array.findFirst(fields, (field) =>
+          Array.findFirst(
             fields,
             (other) => other.property !== field.property && other.name === field.name,
           ),
@@ -280,15 +301,16 @@ export const scaffold = (
             message: `${plan.iri} has two properties named ${clash.value.name}`,
           });
         }
-        const fieldLines = Arr.flatMap(fields, ({ property, name }) => {
-          const functional = Arr.contains(
+
+        const fieldLines = Array.flatMap(fields, ({ property, name }) => {
+          const functional = Array.contains(
             objects(dataset, property, [rdf.type]),
             owl.FunctionalProperty.value,
           );
-          const range = Arr.head(
+          const range = Array.head(
             objects(dataset, property, [rdfs.range, ...schemaOrg('rangeIncludes')]),
           );
-          const target = Option.flatMap(range, (r) => R.get(nameOf, r));
+          const target = Option.flatMap(range, (raw) => Record.get(nameOf, raw));
           const annotated = (field: string) =>
             `${field}.pipe(Correspondence.annotate(Correspondence.equivalent(${quote(property)})))`;
           const fieldSchema = Option.match(target, {
@@ -306,54 +328,59 @@ export const scaffold = (
             '    ),',
           ];
         });
-        const correspondences = Arr.dedupeWith(
+        const correspondences = Array.dedupeWith(
           [
             { strength: 'equivalent', iri: plan.iri },
-            ...Arr.map(
+            ...Array.map(
               objects(dataset, plan.iri, [owl.equivalentClass, skos('exactMatch')]),
               (iri) => ({
                 strength: 'equivalent',
                 iri,
               }),
             ),
-            ...Arr.map(
-              Arr.filter(
+            ...Array.map(
+              Array.filter(
                 objects(dataset, plan.iri, [rdfs.subClassOf, skos('broadMatch')]),
-                (iri) => !Arr.contains(chosen, iri),
+                (iri) => !Array.contains(chosen, iri),
               ),
               (iri) => ({ strength: 'narrower', iri }),
             ),
-            ...Arr.map(objects(dataset, plan.iri, [skos('closeMatch')]), (iri) => ({
+            ...Array.map(objects(dataset, plan.iri, [skos('closeMatch')]), (iri) => ({
               strength: 'close',
               iri,
             })),
           ],
-          (a, b) => a.iri === b.iri,
+          (left, right) => left.iri === right.iri,
         );
         return [
           ...docComment(commentOf(dataset, plan.iri), ''),
           `export const ${plan.name} = Type.make(${quote(plan.name)}, {`,
-          ...(Arr.isReadonlyArrayNonEmpty(plan.supertypes)
+          ...(Array.isReadonlyArrayNonEmpty(plan.supertypes)
             ? [
-                `  supertypes: [${Arr.join(
-                  Arr.map(plan.supertypes, (s) => nameOf[s] ?? s),
+                `  supertypes: [${Array.join(
+                  Array.map(plan.supertypes, (supertype) => nameOf[supertype] ?? supertype),
                   ', ',
                 )}],`,
               ]
             : []),
-          ...(Arr.isReadonlyArrayNonEmpty(fieldLines)
+          ...(Array.isReadonlyArrayNonEmpty(fieldLines)
             ? ['  fields: {', ...fieldLines, '  },']
             : []),
           '  correspondences: [',
-          ...Arr.map(correspondences, (c) => `    Correspondence.${c.strength}(${quote(c.iri)}),`),
+          ...Array.map(
+            correspondences,
+            (correspondence) =>
+              `    Correspondence.${correspondence.strength}(${quote(correspondence.iri)}),`,
+          ),
           '  ],',
           '});',
         ].join('\n');
       }),
       { concurrency: 1 },
     );
-    const usesRelationship = Arr.some(blocks, (block) => block.includes('Relationship.'));
-    const kernel = Arr.join(
+
+    const usesRelationship = Array.some(blocks, (block) => block.includes('Relationship.'));
+    const kernel = Array.join(
       ['Correspondence', 'Ontology', ...(usesRelationship ? ['Relationship'] : []), 'Type'],
       ', ',
     );
@@ -368,8 +395,8 @@ export const scaffold = (
           'import * as Schema from "effect/Schema";',
         ].join('\n'),
         ...blocks,
-        `export const ontology = Ontology.make([${Arr.join(
-          Arr.map(sorted, (p) => p.name),
+        `export const ontology = Ontology.make([${Array.join(
+          Array.map(sorted, (plan) => plan.name),
           ', ',
         )}]);`,
       ].join('\n\n') + '\n'

@@ -25,6 +25,7 @@ const program = Effect.gen(function* () {
     metadata,
     { validate: true },
   );
+
   return {
     valid: Report.isValid(report),
     dataset: Csv2Rdf.toDataset(group), // standard mode

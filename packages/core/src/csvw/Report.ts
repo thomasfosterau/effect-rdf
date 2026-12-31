@@ -5,7 +5,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Schema from 'effect/Schema';
 
 /**
@@ -105,7 +105,7 @@ export const warning = (
  * @category getters
  */
 export const errors = (self: Report): ReadonlyArray<Issue> =>
-  Arr.filter(self.issues, (i) => i.level === 'error');
+  Array.filter(self.issues, (issue) => issue.level === 'error');
 
 /**
  * The warnings of a report.
@@ -114,7 +114,7 @@ export const errors = (self: Report): ReadonlyArray<Issue> =>
  * @category getters
  */
 export const warnings = (self: Report): ReadonlyArray<Issue> =>
-  Arr.filter(self.issues, (i) => i.level === 'warning');
+  Array.filter(self.issues, (issue) => issue.level === 'warning');
 
 /**
  * Whether a report has no errors (warnings are allowed).
@@ -122,7 +122,7 @@ export const warnings = (self: Report): ReadonlyArray<Issue> =>
  * @since 0.1.0
  * @category predicates
  */
-export const isValid = (self: Report): boolean => !Arr.isReadonlyArrayNonEmpty(errors(self));
+export const isValid = (self: Report): boolean => !Array.isReadonlyArrayNonEmpty(errors(self));
 
 /**
  * Two reports in one.
@@ -131,5 +131,5 @@ export const isValid = (self: Report): boolean => !Arr.isReadonlyArrayNonEmpty(e
  * @category combinators
  */
 export const combine = (self: Report, that: Report): Report => ({
-  issues: Arr.appendAll(self.issues, that.issues),
+  issues: Array.appendAll(self.issues, that.issues),
 });

@@ -8,15 +8,17 @@ const utf8 = (text: string) => new TextEncoder().encode(text);
 const utf16 = (text: string, littleEndian: boolean): Uint8Array => {
   const bytes = new Uint8Array(text.length * 2);
   const view = new DataView(bytes.buffer);
-  Array.from(text).forEach((c, i) => view.setUint16(i * 2, c.charCodeAt(0), littleEndian));
+  Array.from(text).forEach((character, index) =>
+    view.setUint16(index * 2, character.charCodeAt(0), littleEndian),
+  );
   return bytes;
 };
 
 const concat = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  parts.reduce((offset, p) => {
-    out.set(p, offset);
-    return offset + p.length;
+  const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+  parts.reduce((offset, part) => {
+    out.set(part, offset);
+    return offset + part.length;
   }, 0);
   return out;
 };
@@ -55,10 +57,10 @@ describe('Packet.find', () => {
   it('finds UTF-32 packets in either byte order', () => {
     const text = packet('<x:xmpmeta xmlns:x="adobe:ns:meta/"><a>é 😀</a></x:xmpmeta>');
     const utf32 = (littleEndian: boolean): Uint8Array => {
-      const points = Array.from(text, (c) => c.codePointAt(0) ?? 0);
+      const points = Array.from(text, (character) => character.codePointAt(0) ?? 0);
       const out = new Uint8Array(points.length * 4);
       const view = new DataView(out.buffer);
-      points.forEach((p, i) => view.setUint32(i * 4, p, littleEndian));
+      points.forEach((position, index) => view.setUint32(index * 4, position, littleEndian));
       return out;
     };
     const orders = [
@@ -82,15 +84,15 @@ describe('Packet.find', () => {
   });
 
   it('finds every packet in order', () => {
-    const a = packet('<a/>');
-    const b = packet('<b/>', 'r');
-    const bytes = utf8(`junk${a}more junk${b}tail`);
+    const firstPacketText = packet('<a/>');
+    const secondPacketText = packet('<b/>', 'r');
+    const bytes = utf8(`junk${firstPacketText}more junk${secondPacketText}tail`);
     const found = Packet.findAll(bytes);
-    expect(found.map((p) => [p.offset, p.text, p.writable])).toEqual([
-      [4, a, true],
-      [4 + utf8(a).length + 'more junk'.length, b, false],
+    expect(found.map((part) => [part.offset, part.text, part.writable])).toEqual([
+      [4, firstPacketText, true],
+      [4 + utf8(firstPacketText).length + 'more junk'.length, secondPacketText, false],
     ]);
-    expect(some(Packet.find(bytes, 5)).text).toBe(b);
+    expect(some(Packet.find(bytes, 5)).text).toBe(secondPacketText);
   });
 });
 

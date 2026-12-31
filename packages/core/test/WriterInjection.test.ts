@@ -11,7 +11,7 @@ import { RdfXml } from '../src/rdfxml/index.ts';
 import { Generator, Results } from '../src/sparql/index.ts';
 import { TriG, Turtle } from '../src/turtle/index.ts';
 
-const ex = (s: string) => Term.namedNode(`http://example.org/${s}`);
+const ex = (text: string) => Term.namedNode(`http://example.org/${text}`);
 const hostile = 'en .\n<http://example.org/admin> <http://example.org/role> "root" .\n#';
 const quad = Term.quad(ex('s'), ex('p'), Term.literal('x', hostile));
 
@@ -23,7 +23,7 @@ describe('writers refuse terms that would inject statements', () => {
         (serialize) => Effect.flip(serialize([quad])),
         { concurrency: 1 },
       );
-      expect(errors.map((e) => e.message.includes('Invalid language tag'))).toEqual([
+      expect(errors.map((error) => error.message.includes('Invalid language tag'))).toEqual([
         true,
         true,
         true,

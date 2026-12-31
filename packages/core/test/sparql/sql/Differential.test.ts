@@ -8,7 +8,7 @@ import * as Match from 'effect/Match';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Stream from 'effect/Stream';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 import * as Predicate from 'effect/Predicate';
 import { Dataset, Term } from '@thomasfosterau/effect-rdf';
@@ -24,17 +24,18 @@ import { withLayer } from '../support/layer.ts';
 
 /** A small seeded PRNG (mulberry32). */
 const prng = (seed: number) => {
-  let a = seed >>> 0;
+  let shifted = seed >>> 0;
   const next = () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    shifted = (shifted + 0x6d2b79f5) >>> 0;
+    let currentShifted = shifted;
+    currentShifted = Math.imul(currentShifted ^ (currentShifted >>> 15), currentShifted | 1);
+    currentShifted ^=
+      currentShifted + Math.imul(currentShifted ^ (currentShifted >>> 7), currentShifted | 61);
+    return ((currentShifted ^ (currentShifted >>> 14)) >>> 0) / 4294967296;
   };
-  const int = (n: number) => Math.floor(next() * n);
-  const pick = <A>(xs: ReadonlyArray<A>): A => Arr.getUnsafe(xs, int(xs.length));
-  const chance = (p: number) => next() < p;
+  const int = (count: number) => Math.floor(next() * count);
+  const pick = <A>(xs: ReadonlyArray<A>): A => Array.getUnsafe(xs, int(xs.length));
+  const chance = (position: number) => next() < position;
   return { int, pick, chance };
 };
 
@@ -42,8 +43,8 @@ type Random = ReturnType<typeof prng>;
 
 const EX = 'http://example.org/';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
-const iri = (s: string) => Term.namedNode(`${EX}${s}`);
-const typed = (v: string, dt: string) => new Term.Literal(v, Term.namedNode(`${XSD}${dt}`));
+const iri = (text: string) => Term.namedNode(`${EX}${text}`);
+const typed = (value: string, dt: string) => new Term.Literal(value, Term.namedNode(`${XSD}${dt}`));
 
 const resources = ['r0', 'r1', 'r2', 'r3', 'r4'].map(iri);
 const predicates = ['p0', 'p1', 'p2', 'p3'].map(iri);
@@ -92,46 +93,50 @@ const riskyLiterals: ReadonlyArray<Term.Literal> = [
 ];
 
 const tripleTerm = Term.triple(
-  Arr.getUnsafe(resources, 0),
-  Arr.getUnsafe(predicates, 0),
-  Arr.getUnsafe(resources, 1),
+  Array.getUnsafe(resources, 0),
+  Array.getUnsafe(predicates, 0),
+  Array.getUnsafe(resources, 1),
 );
 
-const makeData = (r: Random, risky: boolean): Array<Term.Quad> => {
+const makeData = (result: Random, risky: boolean): Array<Term.Quad> => {
   const literals = risky ? [...safeLiterals, ...riskyLiterals] : safeLiterals;
-  const n = 25 + r.int(30);
-  return Array.from({ length: n }, () => {
-    const s = r.chance(0.1) ? r.pick(blanks) : r.chance(0.05) ? tripleTerm : r.pick(resources);
-    const p = r.pick(predicates);
-    const o = r.chance(0.4)
-      ? r.pick(resources)
-      : r.chance(0.05)
-        ? r.pick(blanks)
-        : r.chance(0.03)
+  const sum = 25 + result.int(30);
+  return globalThis.Array.from({ length: sum }, () => {
+    const firstCurrentTripleTerm = result.chance(0.1)
+      ? result.pick(blanks)
+      : result.chance(0.05)
+        ? tripleTerm
+        : result.pick(resources);
+    const namedNode = result.pick(predicates);
+    const secondCurrentTripleTerm = result.chance(0.4)
+      ? result.pick(resources)
+      : result.chance(0.05)
+        ? result.pick(blanks)
+        : result.chance(0.03)
           ? tripleTerm
-          : r.pick(literals);
-    const g = r.chance(0.6) ? Term.defaultGraph : r.pick(graphs);
-    return Term.quad(s, p, o, g);
+          : result.pick(literals);
+    const defaultGraph = result.chance(0.6) ? Term.defaultGraph : result.pick(graphs);
+    return Term.quad(firstCurrentTripleTerm, namedNode, secondCurrentTripleTerm, defaultGraph);
   });
 };
 
 const VARS = ['?a', '?b', '?c', '?d'];
 
-const literalText = (l: Term.Literal): string => l.toString();
+const literalText = (literal: Term.Literal): string => literal.toString();
 
 class QueryGen {
   fresh = 0;
   readonly r: Random;
   readonly risky: boolean;
-  constructor(r: Random, risky: boolean) {
-    this.r = r;
+  constructor(result: Random, risky: boolean) {
+    this.r = result;
     this.risky = risky;
   }
 
   constant(): string {
-    const r = this.r;
+    const result = this.r;
     const pool = this.risky ? [...safeLiterals, ...riskyLiterals] : safeLiterals;
-    return r.chance(0.4) ? r.pick(resources).toString() : literalText(r.pick(pool));
+    return result.chance(0.4) ? result.pick(resources).toString() : literalText(result.pick(pool));
   }
 
   operand(): string {
@@ -139,47 +144,55 @@ class QueryGen {
   }
 
   expr(depth: number): string {
-    const r = this.r;
-    const v = () => r.pick(VARS);
-    const choice = r.int(depth > 0 ? 24 : 18);
+    const result = this.r;
+    const callback = () => result.pick(VARS);
+    const choice = result.int(depth > 0 ? 24 : 18);
     return Match.value(choice)
       .pipe(
         Match.when(Match.is(0, 1), () => `${this.operand()} = ${this.operand()}`),
         Match.when(2, () => `${this.operand()} != ${this.operand()}`),
         Match.when(
           Match.is(3, 4),
-          () => `${this.operand()} ${r.pick(['<', '>', '<=', '>='])} ${this.operand()}`,
+          () => `${this.operand()} ${result.pick(['<', '>', '<=', '>='])} ${this.operand()}`,
         ),
-        Match.when(5, () => `BOUND(${v()})`),
+        Match.when(5, () => `BOUND(${callback()})`),
         Match.when(
           6,
           () =>
-            `${r.pick(['isIRI', 'isBlank', 'isLiteral', 'isNumeric', 'isTRIPLE', 'hasLANG'])}(${v()})`,
+            `${result.pick(['isIRI', 'isBlank', 'isLiteral', 'isNumeric', 'isTRIPLE', 'hasLANG'])}(${callback()})`,
         ),
-        Match.when(7, () => `sameTerm(${v()}, ${this.operand()})`),
+        Match.when(7, () => `sameTerm(${callback()}, ${this.operand()})`),
         Match.when(
           8,
           () =>
-            `${r.pick(['STRSTARTS', 'STRENDS', 'CONTAINS'])}(${r.chance(0.5) ? `STR(${v()})` : v()}, ${r.pick(['"a"', '"b"', '""', '"a"@en'])})`,
+            `${result.pick(['STRSTARTS', 'STRENDS', 'CONTAINS'])}(${result.chance(0.5) ? `STR(${callback()})` : callback()}, ${result.pick(['"a"', '"b"', '""', '"a"@en'])})`,
         ),
-        Match.when(9, () => `LANG(${v()}) = ${r.pick(['"en"', '""', '"fr"'])}`),
-        Match.when(10, () => `LANGMATCHES(LANG(${v()}), ${r.pick(['"en"', '"*"', '"EN"'])})`),
+        Match.when(9, () => `LANG(${callback()}) = ${result.pick(['"en"', '""', '"fr"'])}`),
+        Match.when(
+          10,
+          () => `LANGMATCHES(LANG(${callback()}), ${result.pick(['"en"', '"*"', '"EN"'])})`,
+        ),
         Match.when(
           11,
-          () => `DATATYPE(${v()}) = <${XSD}${r.pick(['integer', 'string', 'boolean', 'decimal'])}>`,
+          () =>
+            `DATATYPE(${callback()}) = <${XSD}${result.pick(['integer', 'string', 'boolean', 'decimal'])}>`,
         ),
-        Match.when(12, () => `STRLEN(STR(${v()})) ${r.pick(['>', '=', '<'])} ${r.int(4)}`),
+        Match.when(
+          12,
+          () => `STRLEN(STR(${callback()})) ${result.pick(['>', '=', '<'])} ${result.int(4)}`,
+        ),
         Match.when(
           13,
-          () => `${v()} ${r.pick(['IN', 'NOT IN'])} (${this.constant()}, ${this.operand()})`,
+          () =>
+            `${callback()} ${result.pick(['IN', 'NOT IN'])} (${this.constant()}, ${this.operand()})`,
         ),
-        Match.when(14, () => v()),
-        Match.when(15, () => `STR(${v()}) = ${r.pick(['"a"', '"1"', `"${EX}r1"`])}`),
+        Match.when(14, () => callback()),
+        Match.when(15, () => `STR(${callback()}) = ${result.pick(['"a"', '"1"', `"${EX}r1"`])}`),
         Match.when(16, () => {
           // Not translatable: evaluated by the engine.
-          return `REGEX(STR(${v()}), "^a")`;
+          return `REGEX(STR(${callback()}), "^a")`;
         }),
-        Match.when(17, () => `${v()} + 1 > 2`),
+        Match.when(17, () => `${callback()} + 1 > 2`),
         Match.when(18, () => `!(${this.expr(depth - 1)})`),
         Match.when(
           Match.is(19, 20),
@@ -188,7 +201,10 @@ class QueryGen {
       )
       .pipe(
         Match.when(21, () => `(${this.expr(depth - 1)}) || (${this.expr(depth - 1)})`),
-        Match.when(22, () => `${r.chance(0.5) ? 'EXISTS' : 'NOT EXISTS'} { ${this.triple()} }`),
+        Match.when(
+          22,
+          () => `${result.chance(0.5) ? 'EXISTS' : 'NOT EXISTS'} { ${this.triple()} }`,
+        ),
         Match.orElse(
           () =>
             `IF(${this.expr(depth - 1)}, ${this.operand()}, ${this.operand()}) = ${this.operand()}`,
@@ -197,23 +213,25 @@ class QueryGen {
   }
 
   triple(): string {
-    const r = this.r;
-    const s = r.chance(0.75)
-      ? r.pick(VARS)
-      : r.chance(0.9)
-        ? r.pick(resources).toString()
+    const result = this.r;
+    const firstPickText = result.chance(0.75)
+      ? result.pick(VARS)
+      : result.chance(0.9)
+        ? result.pick(resources).toString()
         : `<<( ${tripleTerm.subject.toString()} ${tripleTerm.predicate.toString()} ?d )>>`;
-    const p = r.chance(0.7) ? r.pick(predicates).toString() : r.pick(VARS);
-    const o = r.chance(0.7) ? r.pick(VARS) : this.constant();
-    return `${s} ${p} ${o} .`;
+    const secondPickText = result.chance(0.7)
+      ? result.pick(predicates).toString()
+      : result.pick(VARS);
+    const thirdPickText = result.chance(0.7) ? result.pick(VARS) : this.constant();
+    return `${firstPickText} ${secondPickText} ${thirdPickText} .`;
   }
 
   group(depth: number): string {
-    const r = this.r;
+    const result = this.r;
     const parts: Array<string> = [this.triple()];
-    const n = r.int(depth > 0 ? 4 : 2);
-    Array.from({ length: n }, () => {
-      const choice = r.int(depth > 0 ? 12 : 3);
+    const count = result.int(depth > 0 ? 4 : 2);
+    globalThis.Array.from({ length: count }, () => {
+      const choice = result.int(depth > 0 ? 12 : 3);
       Match.value(choice).pipe(
         Match.when(Match.is(0, 1), () => {
           parts.push(this.triple());
@@ -223,7 +241,7 @@ class QueryGen {
         }),
         Match.when(3, () => {
           parts.push(
-            `OPTIONAL { ${this.group(depth - 1)}${r.chance(0.4) ? ` FILTER(${this.expr(1)})` : ''} }`,
+            `OPTIONAL { ${this.group(depth - 1)}${result.chance(0.4) ? ` FILTER(${this.expr(1)})` : ''} }`,
           );
         }),
         Match.when(4, () => {
@@ -233,32 +251,32 @@ class QueryGen {
           parts.push(`MINUS { ${this.group(depth - 1)} }`);
         }),
         Match.when(6, () => {
-          const e = r.chance(0.5)
+          const operandText = result.chance(0.5)
             ? this.operand()
-            : r.chance(0.5)
+            : result.chance(0.5)
               ? this.expr(1)
-              : `COALESCE(${r.pick(VARS)}, ${this.operand()})`;
-          parts.push(`BIND(${e} AS ?x${this.fresh++})`);
+              : `COALESCE(${result.pick(VARS)}, ${this.operand()})`;
+          parts.push(`BIND(${operandText} AS ?x${this.fresh++})`);
         }),
         Match.when(7, () => {
           parts.push(
-            `VALUES ${r.pick(VARS)} { ${Array.from({ length: 1 + r.int(3) }, () => (r.chance(0.2) ? 'UNDEF' : this.constant())).join(' ')} }`,
+            `VALUES ${result.pick(VARS)} { ${globalThis.Array.from({ length: 1 + result.int(3) }, () => (result.chance(0.2) ? 'UNDEF' : this.constant())).join(' ')} }`,
           );
         }),
         Match.when(8, () => {
           parts.push(
-            `GRAPH ${r.chance(0.5) ? '?g' : r.pick(graphs).toString()} { ${this.group(depth - 1)} }`,
+            `GRAPH ${result.chance(0.5) ? '?g' : result.pick(graphs).toString()} { ${this.group(depth - 1)} }`,
           );
         }),
         Match.when(9, () => {
           parts.push(
-            `{ SELECT DISTINCT ${r.pick(VARS)} ${r.pick(VARS)} WHERE { ${this.group(depth - 1)} } }`,
+            `{ SELECT DISTINCT ${result.pick(VARS)} ${result.pick(VARS)} WHERE { ${this.group(depth - 1)} } }`,
           );
         }),
         Match.when(10, () => {
-          const k = r.pick(VARS);
+          const pickText = result.pick(VARS);
           parts.push(
-            `{ SELECT ${k} (COUNT(${r.chance(0.5) ? '*' : `DISTINCT ${r.pick(VARS)}`}) AS ?n${this.fresh++}) WHERE { ${this.group(depth - 1)} } GROUP BY ${k} }`,
+            `{ SELECT ${pickText} (COUNT(${result.chance(0.5) ? '*' : `DISTINCT ${result.pick(VARS)}`}) AS ?n${this.fresh++}) WHERE { ${this.group(depth - 1)} } GROUP BY ${pickText} }`,
           );
         }),
         Match.orElse(() => {
@@ -270,11 +288,14 @@ class QueryGen {
   }
 
   query(): string {
-    const r = this.r;
+    const result = this.r;
     const where = this.group(2);
-    return Match.value(r.int(5)).pipe(
+    return Match.value(result.int(5)).pipe(
       Match.when(0, () => `ASK { ${where} }`),
-      Match.when(1, () => `SELECT DISTINCT ${r.pick(VARS)} ${r.pick(VARS)} WHERE { ${where} }`),
+      Match.when(
+        1,
+        () => `SELECT DISTINCT ${result.pick(VARS)} ${result.pick(VARS)} WHERE { ${where} }`,
+      ),
       Match.when(2, () => `SELECT (COUNT(*) AS ?count) WHERE { ${where} }`),
       Match.orElse(() => `SELECT * WHERE { ${where} }`),
     );
@@ -292,16 +313,16 @@ const evaluate = (engine: Engine.SparqlEngineShape, query: string) =>
       Match.tag('Ask', (result) => Effect.sync(() => [String(result.value)])),
       Match.tag('Select', (result) =>
         Effect.gen(function* () {
-          return Arr.sort(
-            (yield* Stream.runCollect(result.bindings)).map((b) => b.key),
+          return Array.sort(
+            (yield* Stream.runCollect(result.bindings)).map((bindings) => bindings.key),
             Order.String,
           );
         }),
       ),
       Match.tag('Graph', (result) =>
         Effect.gen(function* () {
-          return Arr.sort(
-            (yield* Stream.runCollect(result.quads)).map((q) => q.key),
+          return Array.sort(
+            (yield* Stream.runCollect(result.quads)).map((quad) => quad.key),
             Order.String,
           );
         }),
@@ -324,11 +345,11 @@ describe('Differential: SQL store vs in-memory store', () => {
         let sqlUsed = 0;
         let nonEmpty = 0;
         yield* Effect.forEach(
-          Array.from({ length: DATASETS }, (_, i) => i),
-          Effect.fnUntraced(function* (d) {
-            const r = prng(SEED + d);
-            const risky = d % 3 === 2;
-            const quads = makeData(r, risky);
+          globalThis.Array.from({ length: DATASETS }, (_, index) => index),
+          Effect.fnUntraced(function* (delta) {
+            const prngResult = prng(SEED + delta);
+            const risky = delta % 3 === 2;
+            const quads = makeData(prngResult, risky);
             const memory = yield* Store.makeMemory(Dataset.fromIterable(quads));
             let events: Array<SqlStore.QueryEvent> = [];
             yield* Effect.gen(function* () {
@@ -336,9 +357,9 @@ describe('Differential: SQL store vs in-memory store', () => {
               yield* store.insert(quads);
               const sqlEngine = Engine.make(store);
               const memEngine = Engine.make(memory);
-              const gen = new QueryGen(r, risky);
+              const gen = new QueryGen(prngResult, risky);
               yield* Effect.forEach(
-                Array.from({ length: QUERIES_PER_DATASET }, (_, i) => i),
+                globalThis.Array.from({ length: QUERIES_PER_DATASET }, (_, index) => index),
                 Effect.fnUntraced(function* () {
                   const query = gen.query();
                   events = [];
@@ -356,7 +377,10 @@ describe('Differential: SQL store vs in-memory store', () => {
                   expect(outcome(actual)).toEqual(outcome(expected));
                   if (Exit.isFailure(expected)) return;
                   compared++;
-                  if (Arr.isReadonlyArrayNonEmpty(expected.value) && expected.value[0] !== 'false')
+                  if (
+                    Array.isReadonlyArrayNonEmpty(expected.value) &&
+                    expected.value[0] !== 'false'
+                  )
                     nonEmpty++;
                   if (Predicate.isTagged(events[0], 'Executed')) rootInSql++;
                   if (events.some(Predicate.isTagged('Executed'))) sqlUsed++;
@@ -364,7 +388,12 @@ describe('Differential: SQL store vs in-memory store', () => {
                 { concurrency: 1, discard: true },
               );
             }).pipe(
-              withLayer(layerSqlite({ filename: ':memory:', onQuery: (e) => events.push(e) })),
+              withLayer(
+                layerSqlite({
+                  filename: ':memory:',
+                  onQuery: (queryEvent) => events.push(queryEvent),
+                }),
+              ),
             );
           }),
           { concurrency: 1, discard: true },

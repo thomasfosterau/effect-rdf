@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from '@effect/vitest';
 import { Dataset, Rdfs, Term } from '@thomasfosterau/effect-rdf';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
@@ -43,33 +43,34 @@ const listItems = (ds: Dataset.Dataset, head: Term.Object): ReadonlyArray<Term.O
       ? []
       : [
           ...Dataset.objectsOf(ds, head, rdfFirst),
-          ...Arr.flatMap(Dataset.objectsOf(ds, head, rdfRest), (rest) => listItems(ds, rest)),
+          ...Array.flatMap(Dataset.objectsOf(ds, head, rdfRest), (rest) => listItems(ds, rest)),
         ];
 
 const parseFile = (file: string) =>
   Turtle.parse(fs.readFileSync(file, 'utf8'), { baseIri: `file://${file}` }).pipe(
-    Effect.map((r) => r.dataset),
+    Effect.map((parseResult) => parseResult.dataset),
   );
 
-const valueOf = (t: Option.Option<Term.Object>): string =>
-  Option.match(t, {
+const valueOf = (option: Option.Option<Term.Object>): string =>
+  Option.match(option, {
     onNone: () => '',
-    onSome: (x) => (Term.isLiteral(x) || Term.isNamedNode(x) ? x.value : ''),
+    onSome: (item) => (Term.isLiteral(item) || Term.isNamedNode(item) ? item.value : ''),
   });
 
-const toEntry = (ds: Dataset.Dataset, e: Term.Object): ReadonlyArray<Entry> => {
-  if (!Term.isNamedNode(e)) return [];
-  const one = (p: string) => Arr.head(Dataset.objectsOf(ds, e, mf(p)));
-  const type = valueOf(Arr.head(Dataset.objectsOf(ds, e, rdfType)));
+const toEntry = (ds: Dataset.Dataset, entry: Term.Object): ReadonlyArray<Entry> => {
+  if (!Term.isNamedNode(entry)) return [];
+  const one = (text: string) => Array.head(Dataset.objectsOf(ds, entry, mf(text)));
+  const type = valueOf(Array.head(Dataset.objectsOf(ds, entry, rdfType)));
   const result = valueOf(one('result'));
-  const recognised = Arr.flatMap(Dataset.objectsOf(ds, e, mf('recognizedDatatypes')), (l) =>
-    listItems(ds, l),
+  const recognised = Array.flatMap(
+    Dataset.objectsOf(ds, entry, mf('recognizedDatatypes')),
+    (item) => listItems(ds, item),
   );
   const runnable =
     valueOf(one('entailmentRegime')) === 'RDFS' &&
     (type === `${MF}PositiveEntailmentTest` || type === `${MF}NegativeEntailmentTest`) &&
     result.startsWith('file:') &&
-    !Arr.isReadonlyArrayNonEmpty(recognised);
+    !Array.isReadonlyArrayNonEmpty(recognised);
   return runnable
     ? [
         {
@@ -84,37 +85,43 @@ const toEntry = (ds: Dataset.Dataset, e: Term.Object): ReadonlyArray<Entry> => {
 
 const readManifest = Effect.fn('readManifest')(function* () {
   const ds = yield* parseFile(path.join(dir, 'manifest.ttl'));
-  const lists = Arr.map(Dataset.match(ds, { predicate: mf('entries') }), (q) => q.object);
-  const items: ReadonlyArray<Term.Object> = Arr.flatMap(lists, (l) => listItems(ds, l));
-  return Arr.flatMap(items, (e) => toEntry(ds, e));
+
+  const lists = Array.map(Dataset.match(ds, { predicate: mf('entries') }), (quad) => quad.object);
+  const items: ReadonlyArray<Term.Object> = Array.flatMap(lists, (list) => listItems(ds, list));
+  return Array.flatMap(items, (item) => toEntry(ds, item));
 });
 
 type Mapping = HashMap.HashMap<string, Term.Term>;
 
-const resolve = (t: Term.Term, m: Mapping): Term.Term =>
-  Term.isBlankNode(t) ? Option.getOrElse(HashMap.get(m, t.key), () => t) : t;
+const resolve = (term: Term.Term, mapping: Mapping): Term.Term =>
+  Term.isBlankNode(term) ? Option.getOrElse(HashMap.get(mapping, term.key), () => term) : term;
 
-const bind = (p: Term.Term, g: Term.Term, m: Mapping): Option.Option<Mapping> => {
-  const r = resolve(p, m);
-  if (Term.isBlankNode(r) && !HashMap.has(m, r.key)) return Option.some(HashMap.set(m, r.key, g));
-  return r.key === g.key ? Option.some(m) : Option.none();
+const bind = (
+  firstTerm: Term.Term,
+  secondTerm: Term.Term,
+  mapping: Mapping,
+): Option.Option<Mapping> => {
+  const term = resolve(firstTerm, mapping);
+  if (Term.isBlankNode(term) && !HashMap.has(mapping, term.key))
+    return Option.some(HashMap.set(mapping, term.key, secondTerm));
+  return term.key === secondTerm.key ? Option.some(mapping) : Option.none();
 };
 
 /** Whether `graph` simply entails `pattern`: some mapping of its blank nodes puts every triple in `graph`. */
 const entails = (graph: Dataset.Dataset, pattern: Dataset.Dataset): boolean => {
-  const quads = Arr.fromIterable(pattern);
-  const all = Arr.fromIterable(graph);
-  const search = (i: number, m: Mapping): boolean =>
-    Option.match(Arr.get(quads, i), {
+  const quads = Array.fromIterable(pattern);
+  const all = Array.fromIterable(graph);
+  const search = (index: number, mapping: Mapping): boolean =>
+    Option.match(Array.get(quads, index), {
       onNone: () => true,
-      onSome: (q) =>
-        all.some((t) =>
+      onSome: (quad) =>
+        all.some((target) =>
           Option.exists(
-            bind(q.subject, t.subject, m).pipe(
-              Option.flatMap((m1) => bind(q.predicate, t.predicate, m1)),
-              Option.flatMap((m2) => bind(q.object, t.object, m2)),
+            bind(quad.subject, target.subject, mapping).pipe(
+              Option.flatMap((m1) => bind(quad.predicate, target.predicate, m1)),
+              Option.flatMap((m2) => bind(quad.object, target.object, m2)),
             ),
-            (m3) => search(i + 1, m3),
+            (m3) => search(index + 1, m3),
           ),
         ),
     });

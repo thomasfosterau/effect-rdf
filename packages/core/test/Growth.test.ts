@@ -15,19 +15,25 @@ const repeat = (text: string, length: number) => text.repeat(Math.ceil(length / 
 // Coverage on a busy machine is many times slower.
 describe('time grows with the input, not its square', { timeout: 30_000 }, () => {
   it.each(['EXTENDS.', 'A.A.:', ':S { @forAll ,/*'])('ShExC: %s', (text) => {
-    expect(growth((n) => read(ShExC.parse(repeat(text, n), options)), 10_000)).toBeLessThan(LINEAR);
+    expect(growth((count) => read(ShExC.parse(repeat(text, count), options)), 10_000)).toBeLessThan(
+      LINEAR,
+    );
   });
   it.each(['SELECT.', '-A', '.A.A:'])('SPARQL: %s', (text) => {
-    expect(growth((n) => read(Parser.parseQuery(repeat(text, n))), 10_000)).toBeLessThan(LINEAR);
+    expect(growth((count) => read(Parser.parseQuery(repeat(text, count))), 10_000)).toBeLessThan(
+      LINEAR,
+    );
   });
   it('Notation3 quantifying one name many times', () => {
     const text = '"d" . @forAll :z . :a ha';
-    expect(growth((n) => read(N3.parse(repeat(text, n), options)), 10_000)).toBeLessThan(LINEAR);
-  });
-  it('a TSV cell of digits', () => {
-    expect(growth((n) => read(Results.Tsv.parse(`?a\n${'1'.repeat(n)}`)), 10_000)).toBeLessThan(
+    expect(growth((count) => read(N3.parse(repeat(text, count), options)), 10_000)).toBeLessThan(
       LINEAR,
     );
+  });
+  it('a TSV cell of digits', () => {
+    expect(
+      growth((count) => read(Results.Tsv.parse(`?a\n${'1'.repeat(count)}`)), 10_000),
+    ).toBeLessThan(LINEAR);
   });
 });
 

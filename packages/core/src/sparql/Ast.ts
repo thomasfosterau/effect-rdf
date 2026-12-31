@@ -160,8 +160,10 @@ export interface PathNegated {
  * @since 0.1.0
  * @category guards
  */
-export const isPath = (u: unknown): u is Path =>
-  Predicate.hasProperty(u, '_tag') && Predicate.isString(u._tag) && u._tag.startsWith('Path');
+export const isPath = (input: unknown): input is Path =>
+  Predicate.hasProperty(input, '_tag') &&
+  Predicate.isString(input._tag) &&
+  input._tag.startsWith('Path');
 
 // -----------------------------------------------------------------------------
 // Triple and quad patterns
@@ -898,17 +900,17 @@ export interface Update {
  * @since 0.1.0
  * @category guards
  */
-export const isQuery = (u: unknown): u is Query =>
-  Predicate.isTagged(u, 'Select') ||
-  Predicate.isTagged(u, 'Construct') ||
-  Predicate.isTagged(u, 'Ask') ||
-  Predicate.isTagged(u, 'Describe');
+export const isQuery = (input: unknown): input is Query =>
+  Predicate.isTagged(input, 'Select') ||
+  Predicate.isTagged(input, 'Construct') ||
+  Predicate.isTagged(input, 'Ask') ||
+  Predicate.isTagged(input, 'Describe');
 
 /**
  * @since 0.1.0
  * @category guards
  */
-export const isUpdate = (u: unknown): u is Update => Predicate.isTagged(u, 'Update');
+export const isUpdate = (input: unknown): input is Update => Predicate.isTagged(input, 'Update');
 
 // -----------------------------------------------------------------------------
 // Constructors
@@ -1259,25 +1261,33 @@ export const inScopeVariables = (pattern: Pattern): ReadonlyArray<string> => {
 
 const collectInScope = (pattern: Pattern, out: Names): void => {
   Match.value(pattern).pipe(
-    Match.tag('Bgp', (b) =>
-      b.triples.forEach((t) => {
-        addTermVariables(t.subject, out);
-        if (Predicate.isTagged(t, 'TriplePattern')) addTermVariables(t.predicate, out);
-        addTermVariables(t.object, out);
+    Match.tag('Bgp', (bgpPattern) =>
+      bgpPattern.triples.forEach((triple) => {
+        addTermVariables(triple.subject, out);
+        if (Predicate.isTagged(triple, 'TriplePattern')) addTermVariables(triple.predicate, out);
+        addTermVariables(triple.object, out);
       }),
     ),
-    Match.tag('Group', 'Union', (g) => g.patterns.forEach((p) => collectInScope(p, out))),
-    Match.tag('Optional', (o) => collectInScope(o.pattern, out)),
+    Match.tag('Group', 'Union', (value) =>
+      value.patterns.forEach((part) => collectInScope(part, out)),
+    ),
+    Match.tag('Optional', (optionalPattern) => collectInScope(optionalPattern.pattern, out)),
     Match.tag('Minus', 'Filter', () => undefined),
-    Match.tag('Graph', 'Service', (g) => {
-      addTermVariables(g.name, out);
-      collectInScope(g.pattern, out);
+    Match.tag('Graph', 'Service', (value) => {
+      addTermVariables(value.name, out);
+      collectInScope(value.pattern, out);
     }),
-    Match.tag('Bind', (b) => {
-      out.set(b.variable.value, true);
+    Match.tag('Bind', (bindPattern) => {
+      out.set(bindPattern.variable.value, true);
     }),
-    Match.tag('Values', (v) => v.variables.forEach((x) => out.set(x.value, true))),
-    Match.tag('SubSelect', (s) => projectedVariables(s.query).forEach((v) => out.set(v, true))),
+    Match.tag('Values', (valuesPattern) =>
+      valuesPattern.variables.forEach((variable) => out.set(variable.value, true)),
+    ),
+    Match.tag('SubSelect', (subSelectPattern) =>
+      projectedVariables(subSelectPattern.query).forEach((projectedVariable) =>
+        out.set(projectedVariable, true),
+      ),
+    ),
     Match.exhaustive,
   );
 };
@@ -1293,10 +1303,10 @@ export const projectedVariables = (query: SelectQuery): ReadonlyArray<string> =>
   if (query.projection === '*') {
     const out: Names = StringMap.emptySet();
     collectInScope(query.where, out);
-    query.values?.variables.forEach((v) => out.set(v.value, true));
+    query.values?.variables.forEach((variable) => out.set(variable.value, true));
     return Array.from(out.keys());
   }
-  return query.projection.map((p) => (Term.isVariable(p) ? p.value : p.variable.value));
+  return query.projection.map((part) => (Term.isVariable(part) ? part.value : part.variable.value));
 };
 
 /**
@@ -1311,15 +1321,15 @@ export const expressionVariables = (
   deep = false,
 ): ReadonlyArray<string> => {
   const out: Names = StringMap.emptySet();
-  const go = (e: Expression): void => {
-    Match.value(e).pipe(
-      Match.tag('Variable', 'Triple', (t) => addTermVariables(t, out)),
+  const go = (entry: Expression): void => {
+    Match.value(entry).pipe(
+      Match.tag('Variable', 'Triple', (target) => addTermVariables(target, out)),
       Match.tag('Operation', 'FunctionCall', (call) => call.args.forEach(go)),
-      Match.tag('Aggregate', (a) => {
-        if (a.expression !== '*') go(a.expression);
+      Match.tag('Aggregate', (aggregateExpression) => {
+        if (aggregateExpression.expression !== '*') go(aggregateExpression.expression);
       }),
-      Match.tag('Exists', (x) => {
-        if (deep) collectInScope(x.pattern, out);
+      Match.tag('Exists', (existsExpression) => {
+        if (deep) collectInScope(existsExpression.pattern, out);
       }),
       Match.orElse(() => undefined),
     );

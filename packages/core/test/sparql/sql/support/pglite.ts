@@ -21,9 +21,9 @@ export const layer: Layer.Layer<SqlClient.SqlClient, SqlError> = Layer.effect(
     const db = yield* Effect.acquireRelease(
       Effect.tryPromise({
         try: async () => {
-          const d = new PGlite();
-          await d.waitReady;
-          return d;
+          const pGlite = new PGlite();
+          await pGlite.waitReady;
+          return pGlite;
         },
         catch: (cause) =>
           new SqlError({
@@ -31,10 +31,10 @@ export const layer: Layer.Layer<SqlClient.SqlClient, SqlError> = Layer.effect(
           }),
       }),
       // A failure to close is a defect: there is nothing left to recover.
-      (d) =>
+      (pGlite) =>
         Effect.orDie(
           Effect.tryPromise({
-            try: () => d.close(),
+            try: () => pGlite.close(),
             catch: (cause) =>
               new SqlError({
                 reason: new UnknownError({ cause, message: 'PGlite failed to close' }),
@@ -57,19 +57,22 @@ export const layer: Layer.Layer<SqlClient.SqlClient, SqlError> = Layer.effect(
       });
     // Rows in `object` mode are records keyed by column name.
     const rows = (sql: string, params: ReadonlyArray<unknown>) =>
-      Effect.map(query(sql, params, 'object'), (r): ReadonlyArray<any> => r.rows);
+      Effect.map(query(sql, params, 'object'), (results): ReadonlyArray<any> => results.rows);
     // Rows in `array` mode are arrays of column values.
     const values = (sql: string, params: ReadonlyArray<unknown>) =>
-      Effect.map(query(sql, params, 'array'), (r): ReadonlyArray<ReadonlyArray<unknown>> => r.rows);
+      Effect.map(
+        query(sql, params, 'array'),
+        (results): ReadonlyArray<ReadonlyArray<unknown>> => results.rows,
+      );
     const connection: Connection = {
       execute: (sql, params, transform) =>
-        Effect.map(rows(sql, params), (r) => (transform ? transform(r) : r)),
+        Effect.map(rows(sql, params), (result) => (transform ? transform(result) : result)),
       executeRaw: (sql, params) => query(sql, params, 'object'),
       executeStream: (sql, params) => Stream.fromIterableEffect(rows(sql, params)),
       executeValues: values,
       executeValuesUnprepared: values,
       executeUnprepared: (sql, params, transform) =>
-        Effect.map(rows(sql, params), (r) => (transform ? transform(r) : r)),
+        Effect.map(rows(sql, params), (result) => (transform ? transform(result) : result)),
     };
     const acquirers = SqlClient.makeSqliteAcquirers({
       connection: Effect.succeed(connection),

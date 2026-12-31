@@ -1,5 +1,5 @@
 import { it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
@@ -22,7 +22,7 @@ const fuzzRuns = Config.Int('FUZZ_RUNS').pipe(Config.withDefault(400));
 /** Far above what 20,000 characters take, far below exponential time. */
 const SLOW_MS = 3000;
 
-type Samples = Arr.NonEmptyReadonlyArray<string>;
+type Samples = Array.NonEmptyReadonlyArray<string>;
 
 /**
  * Runs `check` on seeded mutations of `samples` and fails with the seeds it returns `false` for
@@ -30,7 +30,7 @@ type Samples = Arr.NonEmptyReadonlyArray<string>;
  */
 const fuzz = <E>(samples: Samples, check: (text: string) => Effect.Effect<boolean, E>) =>
   Effect.gen(function* () {
-    const seeds = Arr.range(1, yield* fuzzRuns);
+    const seeds = Array.range(1, yield* fuzzRuns);
     const failing = yield* Effect.filter(seeds, (seed) =>
       Effect.suspend(() => {
         const start = performance.now();
@@ -52,6 +52,7 @@ const readsBack = (codec: Serialization.Codec) => (text: string) =>
     if (dataset.size > 40) return true;
     const written = yield* codec.serialize(dataset, { prefixes });
     const again = yield* Effect.orDie(codec.parse(written, options));
+
     return Isomorphism.isomorphic(dataset, again.dataset);
   });
 
@@ -99,6 +100,7 @@ describe('mutated documents', () => {
       Effect.gen(function* () {
         const printed = Generator.print(yield* Parser.parseQuery(text));
         const again = yield* Effect.orDie(Parser.parseQuery(printed));
+
         return Generator.print(again) === printed;
       }),
     ),
@@ -115,7 +117,7 @@ describe('prefixes named as Object.prototype members', () => {
   it.effect('are undeclared in RDFa', () =>
     Effect.gen(function* () {
       const { dataset } = yield* Rdfa.parse('<p property="constructor:a">x</p>', options);
-      expect(Arr.map(Arr.fromIterable(dataset), (q) => q.predicate.value)).toEqual([
+      expect(Array.map(Array.fromIterable(dataset), (quad) => quad.predicate.value)).toEqual([
         'constructor:a',
       ]);
     }),

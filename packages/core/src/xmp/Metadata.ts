@@ -13,7 +13,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { dual } from 'effect/Function';
 import * as HashSet from 'effect/HashSet';
@@ -176,17 +176,17 @@ export const isArray = (value: Value): value is ArrayValue => Predicate.isTagged
  */
 export const lookup = (entries: Entries, iri: string): Option.Option<Value> =>
   Option.map(
-    Arr.findFirst(entries, ([key]) => key === iri),
+    Array.findFirst(entries, ([key]) => key === iri),
     ([, value]) => value,
   );
 
 /** Replaces the entry with the same IRI in place, or appends it. */
 const upsert = (entries: Entries, entry: Entry): Entries =>
-  Arr.some(entries, ([key]) => key === entry[0])
-    ? Arr.map(entries, (e) => (e[0] === entry[0] ? entry : e))
+  Array.some(entries, ([key]) => key === entry[0])
+    ? Array.map(entries, (value) => (value[0] === entry[0] ? entry : value))
     : [...entries, entry];
 
-const entriesOf = (entries: Iterable<Entry>): Entries => Arr.reduce(entries, noEntries, upsert);
+const entriesOf = (entries: Iterable<Entry>): Entries => Array.reduce(entries, noEntries, upsert);
 
 const noEntries: Entries = [];
 
@@ -263,7 +263,7 @@ export const struct = (fields: Iterable<Entry>): Struct => ({
 export const array = (form: ArrayForm, items: Iterable<Value>): ArrayValue => ({
   _tag: 'Array',
   form,
-  items: Arr.fromIterable(items),
+  items: Array.fromIterable(items),
   qualifiers: noEntries,
 });
 
@@ -276,7 +276,7 @@ export const array = (form: ArrayForm, items: Iterable<Value>): ArrayValue => ({
 export const bag = (items: Iterable<string>): ArrayValue =>
   array(
     'Bag',
-    Arr.map(Arr.fromIterable(items), (item) => text(item)),
+    Array.map(Array.fromIterable(items), (item) => text(item)),
   );
 
 /**
@@ -288,7 +288,7 @@ export const bag = (items: Iterable<string>): ArrayValue =>
 export const seq = (items: Iterable<string>): ArrayValue =>
   array(
     'Seq',
-    Arr.map(Arr.fromIterable(items), (item) => text(item)),
+    Array.map(Array.fromIterable(items), (item) => text(item)),
   );
 
 const isDefaultLanguage = ([language]: readonly [string, string]) => language === X_DEFAULT;
@@ -302,13 +302,13 @@ const isDefaultLanguage = ([language]: readonly [string, string]) => language ==
  * @category constructors
  */
 export const languageAlternative = (entries: Iterable<readonly [string, string]>): ArrayValue => {
-  const all = Arr.fromIterable(entries);
+  const all = Array.fromIterable(entries);
   return array(
     'Alt',
-    Arr.map(
+    Array.map(
       [
-        ...Arr.filter(all, isDefaultLanguage),
-        ...Arr.filter(all, (entry) => !isDefaultLanguage(entry)),
+        ...Array.filter(all, isDefaultLanguage),
+        ...Array.filter(all, (entry) => !isDefaultLanguage(entry)),
       ],
       ([language, value]) => text(value, language),
     ),
@@ -327,7 +327,7 @@ export const withQualifiers: {
   <V extends Value>(self: V, qualifiers: Iterable<Entry>): V;
 } = dual(2, <V extends Value>(self: V, qualifiers: Iterable<Entry>): V => ({
   ...self,
-  qualifiers: Arr.reduce(qualifiers, self.qualifiers, upsert),
+  qualifiers: Array.reduce(qualifiers, self.qualifiers, upsert),
 }));
 
 // -----------------------------------------------------------------------------
@@ -370,7 +370,7 @@ export const remove: {
   (self: Metadata, iri: string): Metadata;
 } = dual(2, (self: Metadata, iri: string): Metadata => ({
   about: self.about,
-  properties: Arr.filter(self.properties, ([key]) => key !== iri),
+  properties: Array.filter(self.properties, ([key]) => key !== iri),
 }));
 
 const asSimple = Option.liftPredicate(isSimple);
@@ -394,10 +394,10 @@ export const textOf = (value: Value): Option.Option<string> =>
  * @category accessors
  */
 export const itemsOf = (value: Value): Option.Option<ReadonlyArray<string>> =>
-  Option.map(asArray(value), (arr) => Arr.getSomes(Arr.map(arr.items, textOf)));
+  Option.map(asArray(value), (arr) => Array.getSomes(Array.map(arr.items, textOf)));
 
 const hasLanguage = (language: string) => (item: Simple) =>
-  Option.exists(item.language, (l) => l.toLowerCase() === language.toLowerCase());
+  Option.exists(item.language, (line) => line.toLowerCase() === language.toLowerCase());
 
 /**
  * Looks up a language alternative the way ISO 16684-1 §8.2.2.4 describes:
@@ -411,12 +411,12 @@ const hasLanguage = (language: string) => (item: Simple) =>
 export const localizedOf = (value: Value, language: string = X_DEFAULT): Option.Option<string> => {
   if (isSimple(value)) return Option.some(value.value);
   if (!isArray(value)) return Option.none();
-  const items = Arr.getSomes(Arr.map(value.items, asSimple));
+  const items = Array.getSomes(Array.map(value.items, asSimple));
   return Option.map(
     Option.firstSomeOf([
-      Arr.findFirst(items, hasLanguage(language)),
-      Arr.findFirst(items, hasLanguage(X_DEFAULT)),
-      Arr.head(items),
+      Array.findFirst(items, hasLanguage(language)),
+      Array.findFirst(items, hasLanguage(X_DEFAULT)),
+      Array.head(items),
     ]),
     (item) => item.value,
   );
@@ -476,10 +476,10 @@ export const setLocalized = (
 ): Metadata => {
   const existing = Option.match(Option.flatMap(get(self, iri), asArray), {
     onNone: () => [],
-    onSome: (alt) => Arr.getSomes(Arr.map(alt.items, asSimple)),
+    onSome: (alt) => Array.getSomes(Array.map(alt.items, asSimple)),
   });
-  const kept = Arr.map(
-    Arr.filter(existing, (item) => !hasLanguage(language)(item)),
+  const kept = Array.map(
+    Array.filter(existing, (item) => !hasLanguage(language)(item)),
     (item) => [Option.getOrElse(item.language, () => X_DEFAULT), item.value] as const,
   );
   return set(self, iri, languageAlternative([...kept, [language, value]]));
@@ -490,22 +490,22 @@ export const setLocalized = (
 // -----------------------------------------------------------------------------
 
 const memberIndex = (iri: string): Option.Option<number> =>
-  Option.map(Option.fromNullishOr(MEMBER_RE.exec(iri)), (m) => Number(m[1]));
+  Option.map(Option.fromNullishOr(MEMBER_RE.exec(iri)), (match) => Number(match[1]));
 
 const ARRAY_FORMS: ReadonlyArray<ArrayForm> = ['Bag', 'Seq', 'Alt'];
 
 const arrayForm = (type: Term.Object): Option.Option<ArrayForm> =>
   Term.isNamedNode(type)
-    ? Arr.findFirst(ARRAY_FORMS, (form) => type.value === `${RDF}${form}`)
+    ? Array.findFirst(ARRAY_FORMS, (form) => type.value === `${RDF}${form}`)
     : Option.none();
 
 const byMember = Order.mapInput(Order.Number, (entry: readonly [number, Term.Quad]) => entry[0]);
 
-const byPredicate = Order.mapInput(Order.String, (q: Term.Quad) => q.predicate.value);
+const byPredicate = Order.mapInput(Order.String, (quad: Term.Quad) => quad.predicate.value);
 
 type Visiting = HashSet.HashSet<string>;
 
-const isRdfValueQuad = (q: Term.Quad) => q.predicate.value === RDF_VALUE;
+const isRdfValueQuad = (quad: Term.Quad) => quad.predicate.value === RDF_VALUE;
 
 class ModelReader {
   readonly dataset: Dataset.Dataset;
@@ -523,14 +523,14 @@ class ModelReader {
 
   /** Reads entries from quads, rejecting a property given twice. */
   entries(quads: ReadonlyArray<Term.Quad>, visiting: Visiting): Entries {
-    const keys = Arr.map(quads, (q) => q.predicate.value);
+    const keys = Array.map(quads, (quad) => quad.predicate.value);
     Option.map(
-      Arr.findFirst(keys, (key, i) => keys.indexOf(key) !== i),
+      Array.findFirst(keys, (key, index) => keys.indexOf(key) !== index),
       (key) => this.fail(`Property <${key}> is given more than once`),
     );
-    return Arr.map(
-      Arr.sort(quads, byPredicate),
-      (q) => [q.predicate.value, this.value(q.object, visiting)] as const,
+    return Array.map(
+      Array.sort(quads, byPredicate),
+      (quad) => [quad.predicate.value, this.value(quad.object, visiting)] as const,
     );
   }
 
@@ -548,31 +548,31 @@ class ModelReader {
 
   node(node: Term.BlankNode, visiting: Visiting): Value {
     const quads = this.properties(node);
-    const value = Arr.findFirst(quads, isRdfValueQuad);
+    const value = Array.findFirst(quads, isRdfValueQuad);
     if (Option.isSome(value)) {
-      const others = Arr.filter(quads, (q) => !isRdfValueQuad(q));
+      const others = Array.filter(quads, (quad) => !isRdfValueQuad(quad));
       return withQualifiers(
         this.value(value.value.object, visiting),
         this.entries(others, visiting),
       );
     }
     const form = Option.flatMap(
-      Arr.findFirst(quads, (q) => q.predicate.value === RDF_TYPE),
-      (q) => arrayForm(q.object),
+      Array.findFirst(quads, (quad) => quad.predicate.value === RDF_TYPE),
+      (quad) => arrayForm(quad.object),
     );
     if (Option.isNone(form)) return struct(this.entries(quads, visiting));
-    const members = Arr.filterMap(quads, (q) =>
-      Option.match(memberIndex(q.predicate.value), {
+    const members = Array.filterMap(quads, (quad) =>
+      Option.match(memberIndex(quad.predicate.value), {
         onNone: () =>
-          q.predicate.value === RDF_TYPE
+          quad.predicate.value === RDF_TYPE
             ? Result.failVoid
-            : this.fail(`Array ${node.key} has the non-member property <${q.predicate.value}>`),
-        onSome: (i) => Result.succeed([i, q] as const),
+            : this.fail(`Array ${node.key} has the non-member property <${quad.predicate.value}>`),
+        onSome: (index) => Result.succeed([index, quad] as const),
       }),
     );
     return array(
       form.value,
-      Arr.map(Arr.sort(members, byMember), ([, q]) => this.value(q.object, visiting)),
+      Array.map(Array.sort(members, byMember), ([, quad]) => this.value(quad.object, visiting)),
     );
   }
 
@@ -584,21 +584,24 @@ class ModelReader {
    */
   metadata(): Metadata {
     const referenced = HashSet.fromIterable(
-      Arr.map(Arr.filter(Dataset.objects(this.dataset), Term.isBlankNode), (o) => o.key),
+      Array.map(
+        Array.filter(Dataset.objects(this.dataset), Term.isBlankNode),
+        (blankNode) => blankNode.key,
+      ),
     );
-    const roots = Arr.filter(Dataset.subjects(this.dataset), (s) => {
-      if (Term.isTriple(s)) return this.fail('XMP descriptions cannot be about triple terms');
-      return Term.isNamedNode(s) || !HashSet.has(referenced, s.key);
+    const roots = Array.filter(Dataset.subjects(this.dataset), (subject) => {
+      if (Term.isTriple(subject)) return this.fail('XMP descriptions cannot be about triple terms');
+      return Term.isNamedNode(subject) || !HashSet.has(referenced, subject.key);
     });
     const about = Option.getOrElse(
-      Arr.findFirst(roots, (s) =>
-        Term.isNamedNode(s) && s.value !== '' ? Option.some(s.value) : Option.none(),
+      Array.findFirst(roots, (root) =>
+        Term.isNamedNode(root) && root.value !== '' ? Option.some(root.value) : Option.none(),
       ),
       () => '',
     );
     return make(
       this.entries(
-        Arr.flatMap(roots, (s) => this.properties(s)),
+        Array.flatMap(roots, (root) => this.properties(root)),
         HashSet.empty(),
       ),
       about,
@@ -619,9 +622,9 @@ export const fromDatasetResult = (
 ): Result.Result<Metadata, XmpModelError> =>
   Result.try({
     try: () => new ModelReader(dataset).metadata(),
-    catch: (e) => {
-      if (e instanceof XmpModelError) return e;
-      throw e;
+    catch: (entry) => {
+      if (entry instanceof XmpModelError) return entry;
+      throw entry;
     },
   });
 
@@ -651,11 +654,11 @@ const simpleTerm = (value: Simple): Term.Object =>
  */
 export const toDataset = (self: Metadata): Dataset.Dataset =>
   Dataset.mutate(Dataset.empty, (builder) => {
-    const emit = (s: Term.Subject, p: string, o: Term.Object) => {
-      builder.add(new Term.Quad(s, new Term.NamedNode(p), o, Term.defaultGraph));
+    const emit = (subject: Term.Subject, path: string, options: Term.Object) => {
+      builder.add(new Term.Quad(subject, new Term.NamedNode(path), options, Term.defaultGraph));
     };
-    const emitAll = (s: Term.Subject, entries: Entries) => {
-      entries.forEach(([p, v]) => emit(s, p, term(v)));
+    const emitAll = (subject: Term.Subject, entries: Entries) => {
+      entries.forEach(([path, value]) => emit(subject, path, term(value)));
     };
     const bare = (value: Value): Term.Object => {
       if (isSimple(value)) return simpleTerm(value);
@@ -664,12 +667,12 @@ export const toDataset = (self: Metadata): Dataset.Dataset =>
         emitAll(node, value.fields);
       } else {
         emit(node, RDF_TYPE, rdf(value.form));
-        value.items.forEach((item, i) => emit(node, `${RDF}_${i + 1}`, term(item)));
+        value.items.forEach((item, index) => emit(node, `${RDF}_${index + 1}`, term(item)));
       }
       return node;
     };
     const term = (value: Value): Term.Object => {
-      if (!Arr.isReadonlyArrayNonEmpty(value.qualifiers)) return bare(value);
+      if (!Array.isReadonlyArrayNonEmpty(value.qualifiers)) return bare(value);
       const node = Term.blankNode();
       emit(node, RDF_VALUE, bare(value));
       emitAll(node, value.qualifiers);

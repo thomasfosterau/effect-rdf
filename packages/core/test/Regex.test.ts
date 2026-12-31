@@ -1,4 +1,4 @@
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import { describe, expect, it } from 'vite-plus/test';
@@ -23,7 +23,9 @@ const groupsOf = (re: Regex.Regex, input: string): ReadonlyArray<string | undefi
   Option.match(Regex.first(re, input), {
     onNone: () => null,
     onSome: (captures) =>
-      Arr.makeBy(re.groups + 1, (n) => Option.getOrUndefined(Regex.group(input, captures, n))),
+      Array.makeBy(re.groups + 1, (index) =>
+        Option.getOrUndefined(Regex.group(input, captures, index)),
+      ),
   });
 
 // Patterns the engine and the JavaScript engine must agree on (ECMAScript syntax, Unicode mode).
@@ -126,7 +128,7 @@ describe('Regex (the linear-time engine)', () => {
         const expected = native.exec(input);
         expect(Regex.test(re, input), `test on "${input}"`).toBe(expected !== null);
         expect(groupsOf(re, input), `groups on "${input}"`).toEqual(
-          expected === null ? null : Array.from(expected),
+          expected === null ? null : globalThis.Array.from(expected),
         );
         expect(
           Option.getOrUndefined(Regex.replaceAll(re, input, () => '<>')),
@@ -377,7 +379,7 @@ describe('Regex (the linear-time engine)', () => {
       const once = Regex.compileCached('a+b', 'xpath', 'i');
       expect(Regex.compileCached('a+b', 'xpath', 'i')).toBe(once);
       expect(Regex.compileCached('a+b', 'xpath')).not.toBe(once);
-      Arr.makeBy(1001, (n) => Regex.compileCached(`a{${n}}`, 'ecma'));
+      Array.makeBy(1001, (index) => Regex.compileCached(`a{${index}}`, 'ecma'));
       expect(Regex.compileCached('a+b', 'xpath', 'i')).not.toBe(once);
     });
   });

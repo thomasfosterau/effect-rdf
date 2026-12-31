@@ -10,9 +10,9 @@ import { withLayer } from '../support/layer.ts';
 
 conformanceSuite('SQLite', {
   minRootShare: 0.5,
-  run: (f, onQuery) =>
+  run: (transform, onQuery) =>
     Effect.runPromise(
-      Effect.flatMap(Effect.service(SqlStore.SqlStore), f).pipe(
+      Effect.flatMap(Effect.service(SqlStore.SqlStore), transform).pipe(
         withLayer(layerSqlite({ filename: ':memory:', onQuery })),
       ),
     ),

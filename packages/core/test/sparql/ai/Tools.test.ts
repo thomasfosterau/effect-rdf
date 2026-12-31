@@ -1,5 +1,5 @@
 import { describe, expect, it, layer } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Order from 'effect/Order';
@@ -27,6 +27,7 @@ const call = <Name extends keyof AllTools>(
     const handlers = yield* Tools.toolkitWithUpdate;
     const stream = yield* handlers.handle(name, params);
     const results = yield* Stream.runCollect(stream);
+
     const last = results[results.length - 1];
     return { failed: last?.isFailure ?? true, value: last?.result };
   });
@@ -39,6 +40,7 @@ const callReadOnly = <Name extends keyof ReadOnlyTools>(
     const handlers = yield* Tools.toolkit;
     const stream = yield* handlers.handle(name, params);
     const results = yield* Stream.runCollect(stream);
+
     const last = results[results.length - 1];
     return { failed: last?.isFailure ?? true, value: last?.result };
   });
@@ -163,8 +165,8 @@ describe('Mcp', () => {
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
       expect(
-        Arr.sort(
-          server.tools.map((t) => t.tool.name),
+        Array.sort(
+          server.tools.map((tool) => tool.tool.name),
           Order.String,
         ),
       ).toEqual([

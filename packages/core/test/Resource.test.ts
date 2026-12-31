@@ -16,8 +16,15 @@ import {
 
 const ex = Namespace.make('http://example.org/');
 const { rdf } = Vocab;
-const q = (s: Term.Subject, p: Term.NamedNode, o: Term.Object, g?: Term.Graph) =>
-  g === undefined ? Term.quad(s, p, o) : Term.quad(s, p, o, g);
+const callback = (
+  subject: Term.Subject,
+  namedNode: Term.NamedNode,
+  options: Term.Object,
+  graph?: Term.Graph,
+) =>
+  graph === undefined
+    ? Term.quad(subject, namedNode, options)
+    : Term.quad(subject, namedNode, options, graph);
 
 const Address = Schema.Struct({
   city: Resource.property(ex('city'), TermCodec.string),
@@ -35,20 +42,20 @@ const alice = ex('alice');
 const bob = ex('bob');
 
 const errorMessage = <A>(effect: Effect.Effect<A, Schema.SchemaError>): Effect.Effect<string> =>
-  Effect.match(effect, { onFailure: (e) => e.message, onSuccess: () => 'succeeded' });
+  Effect.match(effect, { onFailure: (error) => error.message, onSuccess: () => 'succeeded' });
 
 describe('Resource', () => {
   it.effect('decodes multi-valued, optional and nested blank-node fields', () =>
     Effect.gen(function* () {
       const home = Term.blankNode('home');
       const data = Dataset.make(
-        q(alice, rdf.type, ex('Person')),
-        q(alice, ex('name'), Term.literal('Alice')),
-        q(alice, ex('nick'), Term.literal('Zed')),
-        q(alice, ex('nick'), Term.literal('Al')),
-        q(alice, ex('address'), home),
-        q(home, rdf.type, ex('Address')),
-        q(home, ex('city'), Term.literal('Paris')),
+        callback(alice, rdf.type, ex('Person')),
+        callback(alice, ex('name'), Term.literal('Alice')),
+        callback(alice, ex('nick'), Term.literal('Zed')),
+        callback(alice, ex('nick'), Term.literal('Al')),
+        callback(alice, ex('address'), home),
+        callback(home, rdf.type, ex('Address')),
+        callback(home, ex('city'), Term.literal('Paris')),
       );
       const value = yield* Resource.decode(Person)(data, alice);
       expect(value).toStrictEqual({
@@ -69,7 +76,7 @@ describe('Resource', () => {
       const value = { id: bob, name: 'Bob', age: 42, nicks: [] };
       const quads = yield* Resource.encode(Person)(bob, value);
       const data = Dataset.fromIterable(quads);
-      expect(Dataset.has(data, q(bob, ex('age'), Xsd.integer(42)))).toBe(true);
+      expect(Dataset.has(data, callback(bob, ex('age'), Xsd.integer(42)))).toBe(true);
       expect(yield* Resource.decode(Person)(data, bob)).toStrictEqual(value);
     }),
   );
@@ -81,7 +88,7 @@ describe('Resource', () => {
         nicks: Schema.Array(Resource.property(ex('nick'), TermCodec.string)),
         tags: Schema.optionalKey(Resource.property(ex('tag'), Schema.Array(TermCodec.string))),
       });
-      const data = Dataset.make(q(alice, ex('nick'), Term.literal('Al')));
+      const data = Dataset.make(callback(alice, ex('nick'), Term.literal('Al')));
       expect(yield* Resource.decode(Either)(data, alice)).toStrictEqual({ nicks: ['Al'] });
       const value = { age: 3, nicks: ['b', 'a'], tags: ['t'] };
       const quads = yield* Resource.encode(Either)(alice, value);
@@ -96,29 +103,29 @@ describe('Resource', () => {
 
   it.effect('reports cardinality failures at the field path', () =>
     Effect.gen(function* () {
-      const base = [q(alice, rdf.type, ex('Person'))];
+      const base = [callback(alice, rdf.type, ex('Person'))];
       const none = Dataset.make(...base);
       expect(yield* errorMessage(Resource.decode(Person)(none, alice))).toBe(
         'Missing value for <http://example.org/name>\n  at ["name"]',
       );
       const two = Dataset.make(
         ...base,
-        q(alice, ex('name'), Term.literal('A')),
-        q(alice, ex('name'), Term.literal('B')),
+        callback(alice, ex('name'), Term.literal('A')),
+        callback(alice, ex('name'), Term.literal('B')),
       );
       expect(yield* errorMessage(Resource.decode(Person)(two, alice))).toBe(
         'Expected exactly one value for <http://example.org/name>, got 2\n  at ["name"]',
       );
       const ages = Dataset.make(
         ...base,
-        q(alice, ex('name'), Term.literal('A')),
-        q(alice, ex('age'), Xsd.integer(1)),
-        q(alice, ex('age'), Xsd.integer(2)),
+        callback(alice, ex('name'), Term.literal('A')),
+        callback(alice, ex('age'), Xsd.integer(1)),
+        callback(alice, ex('age'), Xsd.integer(2)),
       );
       expect(yield* errorMessage(Resource.decode(Person)(ages, alice))).toBe(
         'Expected at most one value for <http://example.org/age>, got 2\n  at ["age"]',
       );
-      const badValue = Dataset.make(...base, q(alice, ex('name'), Xsd.integer(1)));
+      const badValue = Dataset.make(...base, callback(alice, ex('name'), Xsd.integer(1)));
       expect(yield* errorMessage(Resource.decode(Person)(badValue, alice))).toContain(
         'Expected a string literal',
       );
@@ -131,15 +138,15 @@ describe('Resource', () => {
   it.effect('requires the described rdf:type, also on nested resources', () =>
     Effect.gen(function* () {
       const home = Term.blankNode();
-      const untyped = Dataset.make(q(alice, ex('name'), Term.literal('A')));
+      const untyped = Dataset.make(callback(alice, ex('name'), Term.literal('A')));
       expect(yield* errorMessage(Resource.decode(Person)(untyped, alice))).toBe(
         'Expected <http://example.org/alice> to have rdf:type <http://example.org/Person>',
       );
       const nested = Dataset.make(
-        q(alice, rdf.type, ex('Person')),
-        q(alice, ex('name'), Term.literal('A')),
-        q(alice, ex('address'), home),
-        q(home, ex('city'), Term.literal('Paris')),
+        callback(alice, rdf.type, ex('Person')),
+        callback(alice, ex('name'), Term.literal('A')),
+        callback(alice, ex('address'), home),
+        callback(home, ex('city'), Term.literal('Paris')),
       );
       expect(yield* errorMessage(Resource.decode(Person)(nested, alice))).toContain(
         'at ["address"]',
@@ -167,7 +174,7 @@ describe('Resource', () => {
         tracks: [],
       });
 
-      const broken = Dataset.make(q(alice, ex('tracks'), Term.blankNode('l')));
+      const broken = Dataset.make(callback(alice, ex('tracks'), Term.blankNode('l')));
       expect(yield* errorMessage(Resource.decode(Playlist)(broken, alice))).toBe(
         'Expected an RDF list for <http://example.org/tracks>, got _:l\n  at ["tracks"]',
       );
@@ -183,18 +190,18 @@ describe('Resource', () => {
         }),
       });
       const data = Dataset.make(
-        q(alice, ex('label'), Term.literal('Alice', 'en')),
-        q(alice, ex('label'), Term.literal('Alix', 'fr')),
-        q(alice, ex('label'), Term.literal('Alicia', 'es')),
-        q(alice, ex('label'), Term.literal('alice')),
+        callback(alice, ex('label'), Term.literal('Alice', 'en')),
+        callback(alice, ex('label'), Term.literal('Alix', 'fr')),
+        callback(alice, ex('label'), Term.literal('Alicia', 'es')),
+        callback(alice, ex('label'), Term.literal('alice')),
       );
       expect(yield* Resource.decode(Label)(data, alice)).toStrictEqual({
         label: { value: 'Alix', language: 'fr' },
         all: ['Alice', 'alice'],
       });
       const untagged = Dataset.make(
-        q(alice, ex('label'), Term.literal('Alicia', 'es')),
-        q(alice, ex('label'), Term.literal('alice')),
+        callback(alice, ex('label'), Term.literal('Alicia', 'es')),
+        callback(alice, ex('label'), Term.literal('alice')),
       );
       expect((yield* Resource.decode(Label)(untagged, alice)).label).toStrictEqual({
         value: 'alice',
@@ -216,7 +223,10 @@ describe('Resource', () => {
         }),
       });
       const team = ex('team');
-      const data = Dataset.make(q(bob, ex('memberOf'), team), q(alice, ex('memberOf'), team));
+      const data = Dataset.make(
+        callback(bob, ex('memberOf'), team),
+        callback(alice, ex('memberOf'), team),
+      );
       const value = yield* Resource.decode(Team)(data, team);
       expect(value).toStrictEqual({ members: [alice, bob] });
       const quads = yield* Resource.encode(Team)(team, value);
@@ -237,15 +247,15 @@ describe('Resource', () => {
       const g1 = ex('g1');
       const g2 = ex('g2');
       const data = Dataset.make(
-        q(alice, ex('name'), Term.literal('One'), g1),
-        q(alice, ex('name'), Term.literal('Two'), g2),
+        callback(alice, ex('name'), Term.literal('One'), g1),
+        callback(alice, ex('name'), Term.literal('Two'), g2),
       );
       expect(yield* errorMessage(Resource.decode(Name)(data, alice))).toContain('got 2');
       expect(yield* Resource.decode(Name)(data, alice, { graph: g2 })).toStrictEqual({
         name: 'Two',
       });
       const quads = yield* Resource.encode(Name)(alice, { name: 'Two' }, { graph: g2 });
-      expect(quads).toStrictEqual([q(alice, ex('name'), Term.literal('Two'), g2)]);
+      expect(quads).toStrictEqual([callback(alice, ex('name'), Term.literal('Two'), g2)]);
     }),
   );
 
@@ -263,15 +273,15 @@ describe('Resource', () => {
         ),
       });
       const chain = Dataset.make(
-        q(alice, ex('name'), Term.literal('a')),
-        q(alice, ex('next'), bob),
-        q(bob, ex('name'), Term.literal('b')),
+        callback(alice, ex('name'), Term.literal('a')),
+        callback(alice, ex('next'), bob),
+        callback(bob, ex('name'), Term.literal('b')),
       );
       expect(yield* Resource.decode(NodeSchema)(chain, alice)).toStrictEqual({
         name: 'a',
         next: [{ name: 'b', next: [] }],
       });
-      const cyclic = Dataset.add(chain, q(bob, ex('next'), alice));
+      const cyclic = Dataset.add(chain, callback(bob, ex('next'), alice));
       expect(yield* errorMessage(Resource.decode(NodeSchema)(cyclic, alice))).toBe(
         'Cycle: <http://example.org/alice> is already being decoded as this resource\n  at ["next"][0]["next"][0]',
       );
@@ -281,11 +291,11 @@ describe('Resource', () => {
   it.effect('decodes every resource of the described type', () =>
     Effect.gen(function* () {
       const data = Dataset.make(
-        q(bob, rdf.type, ex('Person')),
-        q(bob, ex('name'), Term.literal('Bob')),
-        q(alice, rdf.type, ex('Person')),
-        q(alice, ex('name'), Term.literal('Alice')),
-        q(ex('carol'), ex('name'), Term.literal('Carol')),
+        callback(bob, rdf.type, ex('Person')),
+        callback(bob, ex('name'), Term.literal('Bob')),
+        callback(alice, rdf.type, ex('Person')),
+        callback(alice, ex('name'), Term.literal('Alice')),
+        callback(ex('carol'), ex('name'), Term.literal('Carol')),
       );
       const all = yield* Resource.decodeAll(Person)(data);
       expect(all).toStrictEqual([
@@ -296,7 +306,7 @@ describe('Resource', () => {
       expect(yield* errorMessage(Resource.decodeAll(Untyped)(data))).toBe(
         'Resource.decodeAll needs a struct described with a type',
       );
-      const broken = Dataset.add(data, q(bob, ex('name'), Term.literal('Robert')));
+      const broken = Dataset.add(data, callback(bob, ex('name'), Term.literal('Robert')));
       expect(yield* errorMessage(Resource.decodeAll(Person)(broken))).toBe(
         'Expected exactly one value for <http://example.org/name>, got 2\n  at ["<http://example.org/bob>"]["name"]',
       );
@@ -306,8 +316,8 @@ describe('Resource', () => {
   it.effect('is a Schema that composes with Schema.decodeTo', () =>
     Effect.gen(function* () {
       const data = Dataset.make(
-        q(alice, rdf.type, ex('Person')),
-        q(alice, ex('name'), Term.literal('Alice')),
+        callback(alice, rdf.type, ex('Person')),
+        callback(alice, ex('name'), Term.literal('Alice')),
       );
       const PersonResource = Resource.schema(Person);
       const decoded = yield* Schema.decodeEffect(PersonResource)({ dataset: data, subject: alice });
@@ -316,7 +326,7 @@ describe('Resource', () => {
       // Compose: a resource decoded to a person, then to their name.
       const NameOf = PersonResource.pipe(
         Schema.decodeTo(Schema.String, {
-          decode: SchemaGetter.transform((p: typeof Person.Type) => p.name),
+          decode: SchemaGetter.transform((part: typeof Person.Type) => part.name),
           encode: SchemaGetter.transform((name: string) => ({ id: alice, name, nicks: [] })),
         }),
       );

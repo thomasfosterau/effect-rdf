@@ -7,7 +7,7 @@ import * as Results from '../../src/sparql/Results.ts';
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
 
-const key = (text: string) => Option.map(Results.parseTerm(text), (t) => t.key);
+const key = (text: string) => Option.map(Results.parseTerm(text), (groundTerm) => groundTerm.key);
 
 describe('parseTerm', () => {
   it('parses IRIs, blank nodes and literals', () => {
@@ -90,7 +90,9 @@ describe('CSV', () => {
       expect(parsed._tag).toBe('ResultSet');
       if (!Predicate.isTagged(parsed, 'ResultSet')) return;
       expect(parsed.variables).toEqual(['a', 'b']);
-      const rows = parsed.bindings.map((b) => ['a', 'b'].map((v) => b.map.get(v)?.key ?? null));
+      const rows = parsed.bindings.map((binding) =>
+        ['a', 'b'].map((value) => binding.map.get(value)?.key ?? null),
+      );
       expect(rows).toEqual([
         [Term.literal('x "y",\nz').key, Term.literal('1', Term.namedNode(`${XSD}integer`)).key],
         [null, null],

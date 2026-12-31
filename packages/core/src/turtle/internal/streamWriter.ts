@@ -6,7 +6,7 @@
 import * as Term from '../../Term.ts';
 import { rdf } from '../../Vocab.ts';
 import * as Lexical from '../../ntriples/Lexical.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import { byPrefixName, checkQuad, isPrefixName, Writer, type WriterOptions } from './writer.ts';
@@ -53,16 +53,16 @@ export class StreamWriter {
     const prefixes = Option.match(this.options.prefixes, {
       onNone: () => '',
       onSome: (map) =>
-        Arr.sort(
-          Arr.filter(
-            Arr.fromIterable(map.prefixes),
-            ([p, ns]) => isPrefixName(p) && Lexical.isWritableIri(ns),
+        Array.sort(
+          Array.filter(
+            Array.fromIterable(map.prefixes),
+            ([path, ns]) => isPrefixName(path) && Lexical.isWritableIri(ns),
           ),
           byPrefixName,
         )
-          .map(([p, ns]) => {
+          .map(([path, ns]) => {
             const iri = Term.escapeIri(ns);
-            return sparql ? `PREFIX ${p}: <${iri}>\n` : `@prefix ${p}: <${iri}> .\n`;
+            return sparql ? `PREFIX ${path}: <${iri}>\n` : `@prefix ${path}: <${iri}> .\n`;
           })
           .join(''),
     });
@@ -78,28 +78,28 @@ export class StreamWriter {
     }
     const indent = this.options.indent;
     const writer = this.ensureWriter();
-    Iterable.forEach(quads, (q) => {
-      checkQuad(q, this.options.trig);
-      const graph = q.graph.key;
+    Iterable.forEach(quads, (quad) => {
+      checkQuad(quad, this.options.trig);
+      const graph = quad.graph.key;
       if (Option.isNone(this.graph) || this.graph.value !== graph) {
         out += this.closeGraph();
         this.graph = Option.some(graph);
-        if (!Term.isDefaultGraph(q.graph)) out += `${writer.term(q.graph)} {\n`;
+        if (!Term.isDefaultGraph(quad.graph)) out += `${writer.term(quad.graph)} {\n`;
       }
-      const pad = Term.isDefaultGraph(q.graph) ? '' : indent;
-      const object = writer.term(q.object);
-      if (Option.isSome(this.subject) && this.subject.value === q.subject.key) {
-        if (Option.isSome(this.predicate) && this.predicate.value === q.predicate.key) {
+      const pad = Term.isDefaultGraph(quad.graph) ? '' : indent;
+      const object = writer.term(quad.object);
+      if (Option.isSome(this.subject) && this.subject.value === quad.subject.key) {
+        if (Option.isSome(this.predicate) && this.predicate.value === quad.predicate.key) {
           out += `, ${object}`;
         } else {
-          this.predicate = Option.some(q.predicate.key);
-          out += ` ;\n${pad}${indent}${this.verb(q.predicate)} ${object}`;
+          this.predicate = Option.some(quad.predicate.key);
+          out += ` ;\n${pad}${indent}${this.verb(quad.predicate)} ${object}`;
         }
       } else {
         if (Option.isSome(this.subject)) out += ' .\n';
-        this.subject = Option.some(q.subject.key);
-        this.predicate = Option.some(q.predicate.key);
-        out += `${pad}${writer.term(q.subject)} ${this.verb(q.predicate)} ${object}`;
+        this.subject = Option.some(quad.subject.key);
+        this.predicate = Option.some(quad.predicate.key);
+        out += `${pad}${writer.term(quad.subject)} ${this.verb(quad.predicate)} ${object}`;
       }
     });
     return out;
@@ -112,8 +112,8 @@ export class StreamWriter {
     return head + this.closeGraph();
   }
 
-  private verb(p: Term.NamedNode): string {
-    return p.value === rdf.type.value ? 'a' : this.ensureWriter().iri(p.value);
+  private verb(namedNode: Term.NamedNode): string {
+    return namedNode.value === rdf.type.value ? 'a' : this.ensureWriter().iri(namedNode.value);
   }
 
   private closeGraph(): string {

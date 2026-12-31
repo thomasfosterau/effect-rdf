@@ -25,7 +25,7 @@
  * @since 0.1.0
  */
 import { Dataset, Term, Vocab, Xsd } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
@@ -168,9 +168,9 @@ type Results = ReadonlyArray<ValidationReport.ValidationResult>;
 const langMatches = (tag: string, range: string): boolean => {
   if (tag === '') return false;
   if (range === '*') return true;
-  const t = tag.toLowerCase();
-  const r = range.toLowerCase();
-  return t === r || t.startsWith(`${r}-`);
+  const firstLowerCase = tag.toLowerCase();
+  const secondLowerCase = range.toLowerCase();
+  return firstLowerCase === secondLowerCase || firstLowerCase.startsWith(`${secondLowerCase}-`);
 };
 
 type BasicNodeKind = 'IRI' | 'BlankNode' | 'Literal';
@@ -179,105 +179,154 @@ const IRI = Option.some<BasicNodeKind>('IRI');
 const BLANK_NODE = Option.some<BasicNodeKind>('BlankNode');
 const LITERAL = Option.some<BasicNodeKind>('Literal');
 
-const nodeKindOf = (t: Term.Term): Option.Option<BasicNodeKind> =>
-  Term.isNamedNode(t)
+const nodeKindOf = (term: Term.Term): Option.Option<BasicNodeKind> =>
+  Term.isNamedNode(term)
     ? IRI
-    : Term.isBlankNode(t)
+    : Term.isBlankNode(term)
       ? BLANK_NODE
-      : Term.isLiteral(t)
+      : Term.isLiteral(term)
         ? LITERAL
         : Option.none();
 
-const matchesNodeKind = (t: Term.Term, kind: Shapes.NodeKind): boolean =>
-  Option.exists(nodeKindOf(t), (k) => kind.includes(k));
+const matchesNodeKind = (term: Term.Term, kind: Shapes.NodeKind): boolean =>
+  Option.exists(nodeKindOf(term), (basicNodeKind) => kind.includes(basicNodeKind));
 
-const hasDatatype = (v: Term.Term, datatype: Term.NamedNode): boolean => {
-  if (!Term.isLiteral(v) || v.datatype.value !== datatype.value) return false;
+const hasDatatype = (term: Term.Term, datatype: Term.NamedNode): boolean => {
+  if (!Term.isLiteral(term) || term.datatype.value !== datatype.value) return false;
   if (datatype.value === rdf.langString.value || datatype.value === rdf.dirLangString.value)
-    return v.language !== '';
-  if (v.language !== '') return false;
-  return Xsd.isWellFormed(v);
+    return term.language !== '';
+  if (term.language !== '') return false;
+  return Xsd.isWellFormed(term);
 };
 
-const stringValue = (v: Term.Term): Option.Option<string> =>
-  Term.isNamedNode(v) || Term.isLiteral(v) ? Option.some(v.value) : Option.none();
+const stringValue = (term: Term.Term): Option.Option<string> =>
+  Term.isNamedNode(term) || Term.isLiteral(term) ? Option.some(term.value) : Option.none();
 
 /** Whether a value node has no string value, or one that fails `ok`. */
-const failsString = (v: Term.Term, ok: (s: string) => boolean): boolean =>
-  !Option.exists(stringValue(v), ok);
+const failsString = (term: Term.Term, ok: (s: string) => boolean): boolean =>
+  !Option.exists(stringValue(term), ok);
 
-const show = (t: Term.Term) => t.key;
+const show = (term: Term.Term) => term.key;
 
 /** A high surrogate and the code unit after it: one code point. */
 const surrogatePair = /[\uD800-\uDBFF][\s\S]/g;
 
 /** The length of a string in Unicode code points (as XPath `fn:string-length`). */
-const codePointLength = (s: string): number => s.replace(surrogatePair, '_').length;
+const codePointLength = (text: string): number => text.replace(surrogatePair, '_').length;
 
 type Sign = -1 | 0 | 1;
 
 /** Whether `a` and `b` are comparable and their order satisfies `ok`. */
-const ordered = (a: Term.Term, b: Term.Term, ok: (sign: Sign) => boolean): boolean =>
-  Option.exists(compareTerms(a, b), ok);
+const ordered = (
+  firstTerm: Term.Term,
+  secondTerm: Term.Term,
+  ok: (sign: Sign) => boolean,
+): boolean => Option.exists(compareTerms(firstTerm, secondTerm), ok);
 
 const defaultMessage = (constraint: Shapes.Constraint, value: Option.Option<Term.Term>): string => {
-  const v = Option.match(value, { onNone: () => 'Value', onSome: (t) => `Value ${show(t)}` });
+  const match = Option.match(value, {
+    onNone: () => 'Value',
+    onSome: (term) => `Value ${show(term)}`,
+  });
   return Match.value(constraint)
     .pipe(
-      Match.tag('Class', (c) => `${v} is not an instance of ${show(c.class)}`),
-      Match.tag('Datatype', (c) => `${v} does not have datatype ${show(c.datatype)}`),
-      Match.tag('NodeKind', (c) => `${v} does not have node kind sh:${c.nodeKind}`),
-      Match.tag('MinCount', (c) => `Less than ${c.minCount} values`),
-      Match.tag('MaxCount', (c) => `More than ${c.maxCount} values`),
-      Match.tag('MinExclusive', (c) => `${v} is not greater than ${show(c.value)}`),
-      Match.tag('MinInclusive', (c) => `${v} is not greater than or equal to ${show(c.value)}`),
-      Match.tag('MaxExclusive', (c) => `${v} is not less than ${show(c.value)}`),
-      Match.tag('MaxInclusive', (c) => `${v} is not less than or equal to ${show(c.value)}`),
-      Match.tag('MinLength', (c) => `${v} is shorter than ${c.minLength} characters`),
-      Match.tag('MaxLength', (c) => `${v} is longer than ${c.maxLength} characters`),
-      Match.tag('Pattern', (c) => `${v} does not match pattern ${quote(c.pattern)}`),
+      Match.tag('Class', (current) => `${match} is not an instance of ${show(current.class)}`),
+      Match.tag(
+        'Datatype',
+        (datatype) => `${match} does not have datatype ${show(datatype.datatype)}`,
+      ),
+      Match.tag(
+        'NodeKind',
+        (nodeKind) => `${match} does not have node kind sh:${nodeKind.nodeKind}`,
+      ),
+      Match.tag('MinCount', (minCount) => `Less than ${minCount.minCount} values`),
+      Match.tag('MaxCount', (maxCount) => `More than ${maxCount.maxCount} values`),
+      Match.tag(
+        'MinExclusive',
+        (minExclusive) => `${match} is not greater than ${show(minExclusive.value)}`,
+      ),
+      Match.tag(
+        'MinInclusive',
+        (minInclusive) => `${match} is not greater than or equal to ${show(minInclusive.value)}`,
+      ),
+      Match.tag(
+        'MaxExclusive',
+        (maxExclusive) => `${match} is not less than ${show(maxExclusive.value)}`,
+      ),
+      Match.tag(
+        'MaxInclusive',
+        (maxInclusive) => `${match} is not less than or equal to ${show(maxInclusive.value)}`,
+      ),
+      Match.tag(
+        'MinLength',
+        (minLength) => `${match} is shorter than ${minLength.minLength} characters`,
+      ),
+      Match.tag(
+        'MaxLength',
+        (maxLength) => `${match} is longer than ${maxLength.maxLength} characters`,
+      ),
+      Match.tag(
+        'Pattern',
+        (pattern) => `${match} does not match pattern ${quote(pattern.pattern)}`,
+      ),
       Match.tag(
         'LanguageIn',
-        (c) => `${v} does not have a language tag in [${c.languages.join(', ')}]`,
+        (languageIn) =>
+          `${match} does not have a language tag in [${languageIn.languages.join(', ')}]`,
       ),
       Match.tag('UniqueLang', () => 'Language tag used by more than one value'),
-      Match.tag('Equals', (c) => `${v} is not equal to the values of ${show(c.predicate)}`),
-      Match.tag('Disjoint', (c) => `${v} is also a value of ${show(c.predicate)}`),
-      Match.tag('LessThan', (c) => `${v} is not less than the values of ${show(c.predicate)}`),
+      Match.tag(
+        'Equals',
+        (equals) => `${match} is not equal to the values of ${show(equals.predicate)}`,
+      ),
+      Match.tag(
+        'Disjoint',
+        (disjoint) => `${match} is also a value of ${show(disjoint.predicate)}`,
+      ),
+      Match.tag(
+        'LessThan',
+        (lessThan) => `${match} is not less than the values of ${show(lessThan.predicate)}`,
+      ),
       Match.tag(
         'LessThanOrEquals',
-        (c) => `${v} is not less than or equal to the values of ${show(c.predicate)}`,
+        (lessThanOrEquals) =>
+          `${match} is not less than or equal to the values of ${show(lessThanOrEquals.predicate)}`,
       ),
     )
     .pipe(
-      Match.tag('Not', (c) => `${v} conforms to the negated shape ${show(c.shape)}`),
-      Match.tag('And', () => `${v} does not conform to all of the shapes`),
-      Match.tag('Or', () => `${v} does not conform to any of the shapes`),
-      Match.tag('Xone', () => `${v} does not conform to exactly one of the shapes`),
-      Match.tag('Node', (c) => `${v} does not conform to shape ${show(c.shape)}`),
-      Match.tag('Property', (c) => `${v} does not conform to property shape ${show(c.shape)}`),
+      Match.tag('Not', (not) => `${match} conforms to the negated shape ${show(not.shape)}`),
+      Match.tag('And', () => `${match} does not conform to all of the shapes`),
+      Match.tag('Or', () => `${match} does not conform to any of the shapes`),
+      Match.tag('Xone', () => `${match} does not conform to exactly one of the shapes`),
+      Match.tag('Node', (node) => `${match} does not conform to shape ${show(node.shape)}`),
+      Match.tag(
+        'Property',
+        (property) => `${match} does not conform to property shape ${show(property.shape)}`,
+      ),
       Match.tag(
         'QualifiedMinCount',
-        (c) => `Less than ${c.count} values conform to shape ${show(c.shape)}`,
+        (qualifiedMinCount) =>
+          `Less than ${qualifiedMinCount.count} values conform to shape ${show(qualifiedMinCount.shape)}`,
       ),
       Match.tag(
         'QualifiedMaxCount',
-        (c) => `More than ${c.count} values conform to shape ${show(c.shape)}`,
+        (qualifiedMaxCount) =>
+          `More than ${qualifiedMaxCount.count} values conform to shape ${show(qualifiedMaxCount.shape)}`,
       ),
       Match.tag(
         'Closed',
         () =>
           `Predicate is not allowed by the closed shape (value ${Option.match(value, { onNone: () => '', onSome: show })})`,
       ),
-      Match.tag('HasValue', (c) => `Missing expected value ${show(c.value)}`),
-      Match.tag('In', () => `${v} is not one of the allowed values`),
-      Match.tag('Sparql', 'Component', () => `${v} violates a SPARQL-based constraint`),
+      Match.tag('HasValue', (hasValue) => `Missing expected value ${show(hasValue.value)}`),
+      Match.tag('In', () => `${match} is not one of the allowed values`),
+      Match.tag('Sparql', 'Component', () => `${match} violates a SPARQL-based constraint`),
       Match.exhaustive,
     );
 };
 
-const integer = (n: number) => Term.literal(String(n), xsd.integer);
-const boolean = (b: boolean) => Term.literal(String(b), xsd.boolean);
+const integer = (count: number) => Term.literal(String(count), xsd.integer);
+const boolean = (flag: boolean) => Term.literal(String(flag), xsd.boolean);
 const listText = (terms: ReadonlyArray<Term.Term>) =>
   Term.literal(terms.map(Message.display).join(', '));
 
@@ -288,54 +337,60 @@ const coreParameters = (
   return Match.value(constraint)
     .pipe(
       Match.withReturnType<ReadonlyArray<readonly [string, Term.Term]>>(),
-      Match.tag('Class', (c) => [['class', c.class]]),
-      Match.tag('Datatype', (c) => [['datatype', c.datatype]]),
-      Match.tag('NodeKind', (c) => [['nodeKind', Term.namedNode(SH + c.nodeKind)]]),
-      Match.tag('MinCount', (c) => [['minCount', integer(c.minCount)]]),
-      Match.tag('MaxCount', (c) => [['maxCount', integer(c.maxCount)]]),
-      Match.tag('MinExclusive', (c) => [['minExclusive', c.value]]),
-      Match.tag('MinInclusive', (c) => [['minInclusive', c.value]]),
-      Match.tag('MaxExclusive', (c) => [['maxExclusive', c.value]]),
-      Match.tag('MaxInclusive', (c) => [['maxInclusive', c.value]]),
-      Match.tag('MinLength', (c) => [['minLength', integer(c.minLength)]]),
-      Match.tag('MaxLength', (c) => [['maxLength', integer(c.maxLength)]]),
-      Match.tag('Pattern', (c) => [
-        ['pattern', Term.literal(c.pattern)],
-        ['flags', Term.literal(c.flags)],
+      Match.tag('Class', (current) => [['class', current.class]]),
+      Match.tag('Datatype', (datatype) => [['datatype', datatype.datatype]]),
+      Match.tag('NodeKind', (nodeKind) => [['nodeKind', Term.namedNode(SH + nodeKind.nodeKind)]]),
+      Match.tag('MinCount', (minCount) => [['minCount', integer(minCount.minCount)]]),
+      Match.tag('MaxCount', (maxCount) => [['maxCount', integer(maxCount.maxCount)]]),
+      Match.tag('MinExclusive', (minExclusive) => [['minExclusive', minExclusive.value]]),
+      Match.tag('MinInclusive', (minInclusive) => [['minInclusive', minInclusive.value]]),
+      Match.tag('MaxExclusive', (maxExclusive) => [['maxExclusive', maxExclusive.value]]),
+      Match.tag('MaxInclusive', (maxInclusive) => [['maxInclusive', maxInclusive.value]]),
+      Match.tag('MinLength', (minLength) => [['minLength', integer(minLength.minLength)]]),
+      Match.tag('MaxLength', (maxLength) => [['maxLength', integer(maxLength.maxLength)]]),
+      Match.tag('Pattern', (pattern) => [
+        ['pattern', Term.literal(pattern.pattern)],
+        ['flags', Term.literal(pattern.flags)],
       ]),
-      Match.tag('LanguageIn', (c) => [['languageIn', Term.literal(c.languages.join(', '))]]),
+      Match.tag('LanguageIn', (languageIn) => [
+        ['languageIn', Term.literal(languageIn.languages.join(', '))],
+      ]),
       Match.tag('UniqueLang', () => [['uniqueLang', boolean(true)]]),
-      Match.tag('Equals', (c) => [['equals', c.predicate]]),
-      Match.tag('Disjoint', (c) => [['disjoint', c.predicate]]),
-      Match.tag('LessThan', (c) => [['lessThan', c.predicate]]),
-      Match.tag('LessThanOrEquals', (c) => [['lessThanOrEquals', c.predicate]]),
+      Match.tag('Equals', (equals) => [['equals', equals.predicate]]),
+      Match.tag('Disjoint', (disjoint) => [['disjoint', disjoint.predicate]]),
+      Match.tag('LessThan', (lessThan) => [['lessThan', lessThan.predicate]]),
+      Match.tag('LessThanOrEquals', (lessThanOrEquals) => [
+        ['lessThanOrEquals', lessThanOrEquals.predicate],
+      ]),
     )
     .pipe(
-      Match.tag('Not', (c) => [['not', c.shape]]),
-      Match.tag('And', (c) => [['and', listText(c.shapes)]]),
-      Match.tag('Or', (c) => [['or', listText(c.shapes)]]),
-      Match.tag('Xone', (c) => [['xone', listText(c.shapes)]]),
-      Match.tag('Node', (c) => [['node', c.shape]]),
-      Match.tag('Property', (c) => [['property', c.shape]]),
-      Match.tag('QualifiedMinCount', (c) => [
-        ['qualifiedValueShape', c.shape],
-        ['qualifiedMinCount', integer(c.count)],
-        ['qualifiedValueShapesDisjoint', boolean(c.disjoint)],
+      Match.tag('Not', (not) => [['not', not.shape]]),
+      Match.tag('And', (and) => [['and', listText(and.shapes)]]),
+      Match.tag('Or', (current) => [['or', listText(current.shapes)]]),
+      Match.tag('Xone', (xone) => [['xone', listText(xone.shapes)]]),
+      Match.tag('Node', (node) => [['node', node.shape]]),
+      Match.tag('Property', (property) => [['property', property.shape]]),
+      Match.tag('QualifiedMinCount', (qualifiedMinCount) => [
+        ['qualifiedValueShape', qualifiedMinCount.shape],
+        ['qualifiedMinCount', integer(qualifiedMinCount.count)],
+        ['qualifiedValueShapesDisjoint', boolean(qualifiedMinCount.disjoint)],
       ]),
-      Match.tag('QualifiedMaxCount', (c) => [
-        ['qualifiedValueShape', c.shape],
-        ['qualifiedMaxCount', integer(c.count)],
-        ['qualifiedValueShapesDisjoint', boolean(c.disjoint)],
+      Match.tag('QualifiedMaxCount', (qualifiedMaxCount) => [
+        ['qualifiedValueShape', qualifiedMaxCount.shape],
+        ['qualifiedMaxCount', integer(qualifiedMaxCount.count)],
+        ['qualifiedValueShapesDisjoint', boolean(qualifiedMaxCount.disjoint)],
       ]),
-      Match.tag('Closed', (c) => [
+      Match.tag('Closed', (closed) => [
         ['closed', boolean(true)],
-        ['ignoredProperties', listText(c.ignoredProperties)],
+        ['ignoredProperties', listText(closed.ignoredProperties)],
       ]),
-      Match.tag('HasValue', (c) => [['hasValue', c.value]]),
-      Match.tag('In', (c) => [['in', listText(c.values)]]),
+      Match.tag('HasValue', (hasValue) => [['hasValue', hasValue.value]]),
+      Match.tag('In', (current) => [['in', listText(current.values)]]),
       Match.tag('Sparql', () => []),
-      Match.tag('Component', (c) =>
-        c.parameters.map((p) => [Message.localName(p.path), p.value] as const),
+      Match.tag('Component', (componentConstraint) =>
+        componentConstraint.parameters.map(
+          (parameter) => [Message.localName(parameter.path), parameter.value] as const,
+        ),
       ),
       Match.exhaustive,
     );
@@ -349,7 +404,7 @@ const pathTerm = (path: Path.Path): Term.Term =>
 const substituteMessages = (
   messages: ReadonlyArray<Term.Literal>,
   lookup: (name: string) => Option.Option<Term.Term>,
-): ReadonlyArray<Term.Literal> => messages.map((m) => Message.substitute(m, lookup));
+): ReadonlyArray<Term.Literal> => messages.map((message) => Message.substitute(message, lookup));
 
 /** The value of the last parameter of that name. */
 const parameterNamed = (
@@ -357,8 +412,8 @@ const parameterNamed = (
   name: string,
 ): Option.Option<Term.Term> =>
   Option.map(
-    Arr.findLast(parameters, ([n]) => n === name),
-    ([, t]) => t,
+    Array.findLast(parameters, ([text]) => text === name),
+    ([, term]) => term,
   );
 
 /** The built-in template variables `this`, `value` and `path`. */
@@ -391,17 +446,17 @@ const noValue = Option.none<Term.GroundTerm>();
 type Keys = MutableHashSet.MutableHashSet<string>;
 
 const keysOf = (terms: ReadonlyArray<Term.Term>): Keys =>
-  MutableHashSet.fromIterable(Arr.map(terms, (t) => t.key));
+  MutableHashSet.fromIterable(Array.map(terms, (term) => term.key));
 
 /** Ground terms by their N-Triples form, in insertion order. */
 type Nodes = MutableHashMap.MutableHashMap<string, Term.GroundTerm>;
 
-const addNew = (out: Nodes) => (t: Term.GroundTerm) => {
-  if (!MutableHashMap.has(out, t.key)) MutableHashMap.set(out, t.key, t);
+const addNew = (out: Nodes) => (groundTerm: Term.GroundTerm) => {
+  if (!MutableHashMap.has(out, groundTerm.key)) MutableHashMap.set(out, groundTerm.key, groundTerm);
 };
 
 const valuesOf = (nodes: Nodes): ReadonlyArray<Term.GroundTerm> =>
-  Arr.fromIterable(MutableHashMap.values(nodes));
+  Array.fromIterable(MutableHashMap.values(nodes));
 
 /** Number of value nodes conforming to each member shape, for `sh:and` / `sh:or` / `sh:xone`. */
 type LogicalTest = (conforming: number, members: number) => boolean;
@@ -432,14 +487,14 @@ const makeEngine = (
     const nextLevel = (
       frontier: ReadonlyArray<Term.GroundTerm>,
     ): Option.Option<readonly [void, ReadonlyArray<Term.GroundTerm>]> =>
-      Arr.isReadonlyArrayEmpty(frontier)
+      Array.isReadonlyArrayEmpty(frontier)
         ? Option.none()
         : Option.some([
             undefined,
-            Arr.flatMap(frontier, (c) =>
-              Term.isLiteral(c)
+            Array.flatMap(frontier, (groundTerm) =>
+              Term.isLiteral(groundTerm)
                 ? []
-                : Arr.filter(Dataset.objectsOf(data, c, rdfs.subClassOf), unseen),
+                : Array.filter(Dataset.objectsOf(data, groundTerm, rdfs.subClassOf), unseen),
             ),
           ]);
     Iterable.forEach(
@@ -453,23 +508,26 @@ const makeEngine = (
     Option.getOrElse(MutableHashMap.get(superClassCache, cls.key), () => computeSuperClasses(cls));
   const isInstanceOf = (node: Term.GroundTerm, cls: Term.Term): boolean =>
     !Term.isLiteral(node) &&
-    Dataset.objectsOf(data, node, rdf.type).some((t) =>
-      MutableHashSet.has(superClassesOf(t), cls.key),
+    Dataset.objectsOf(data, node, rdf.type).some((target) =>
+      MutableHashSet.has(superClassesOf(target), cls.key),
     );
   const instancesOf = (cls: Term.Resource): ReadonlyArray<Term.GroundTerm> => {
     const out: Nodes = MutableHashMap.empty();
-    Arr.forEach(Dataset.match(data, { predicate: rdf.type }), (q) => {
+    Array.forEach(Dataset.match(data, { predicate: rdf.type }), (quad) => {
       if (
-        !MutableHashMap.has(out, q.subject.key) &&
-        MutableHashSet.has(superClassesOf(q.object), cls.key)
+        !MutableHashMap.has(out, quad.subject.key) &&
+        MutableHashSet.has(superClassesOf(quad.object), cls.key)
       )
-        MutableHashMap.set(out, q.subject.key, q.subject);
+        MutableHashMap.set(out, quad.subject.key, quad.subject);
     });
     return valuesOf(out);
   };
 
-  const objectsOf = (s: Term.GroundTerm, p: Term.NamedNode): ReadonlyArray<Term.GroundTerm> =>
-    Term.isLiteral(s) ? [] : Dataset.objectsOf(data, s, p);
+  const objectsOf = (
+    groundTerm: Term.GroundTerm,
+    namedNode: Term.NamedNode,
+  ): ReadonlyArray<Term.GroundTerm> =>
+    Term.isLiteral(groundTerm) ? [] : Dataset.objectsOf(data, groundTerm, namedNode);
 
   const shapeById = (id: Shapes.ShapeId): Shapes.Shape =>
     Option.getOrElse(Shapes.get(shapes, id), (): Shapes.Shape => ({
@@ -521,9 +579,13 @@ const makeEngine = (
       const valueNodes = Predicate.isTagged(shape, 'PropertyShape')
         ? Path.evaluate(data, focus, shape.path)
         : [focus];
-      return Effect.forEach(shape.constraints, (c) => evaluate(shape, focus, valueNodes, c), {
-        concurrency: 1,
-      }).pipe(
+      return Effect.forEach(
+        shape.constraints,
+        (constraint) => evaluate(shape, focus, valueNodes, constraint),
+        {
+          concurrency: 1,
+        },
+      ).pipe(
         Effect.map((rs) => {
           const results = rs.flat();
           MutableHashSet.remove(active, key);
@@ -537,9 +599,10 @@ const makeEngine = (
     id: Shapes.ShapeId,
     node: Term.GroundTerm,
   ): Effect.Effect<boolean, EngineError> =>
-    Effect.map(validateShape(shapeById(id), node), (rs) => Arr.isReadonlyArrayEmpty(rs));
+    Effect.map(validateShape(shapeById(id), node), (rs) => Array.isReadonlyArrayEmpty(rs));
 
-  const nestedResults = (id: Shapes.ShapeId, v: Term.GroundTerm) => validateShape(shapeById(id), v);
+  const nestedResults = (id: Shapes.ShapeId, groundTerm: Term.GroundTerm) =>
+    validateShape(shapeById(id), groundTerm);
 
   const evaluate = Effect.fnUntraced(function* (
     shape: Shapes.Shape,
@@ -564,7 +627,7 @@ const makeEngine = (
         severity: shape.severity,
         resultPath,
         value,
-        messages: Arr.isReadonlyArrayNonEmpty(shape.messages)
+        messages: Array.isReadonlyArrayNonEmpty(shape.messages)
           ? substituteMessages(shape.messages, (name) =>
               Option.getOrElse(builtinVariable(name, focus, value, resultPath), () =>
                 parameterNamed(parameters, name),
@@ -575,18 +638,20 @@ const makeEngine = (
       });
     };
     const each = (failed: (v: Term.GroundTerm) => boolean): Results =>
-      valueNodes.filter(failed).map((v) => result(Option.some(v)));
+      valueNodes.filter(failed).map((valueNode) => result(Option.some(valueNode)));
     const logical = (members: ReadonlyArray<Shapes.ShapeId>, fails: LogicalTest) =>
       Effect.map(
         Effect.forEach(
           valueNodes,
-          (v) =>
+          (valueNode) =>
             Effect.map(
-              Effect.forEach(members, (s) => nestedResults(s, v), { concurrency: 1 }),
+              Effect.forEach(members, (member) => nestedResults(member, valueNode), {
+                concurrency: 1,
+              }),
               (nested) => {
-                const conforming = nested.filter((rs) => Arr.isReadonlyArrayEmpty(rs)).length;
+                const conforming = nested.filter((rs) => Array.isReadonlyArrayEmpty(rs)).length;
                 return fails(conforming, members.length)
-                  ? [result(Option.some(v), { details: nested.flat() })]
+                  ? [result(Option.some(valueNode), { details: nested.flat() })]
                   : [];
               },
             ),
@@ -596,19 +661,19 @@ const makeEngine = (
       );
     // A value node counts when it conforms to the qualified shape and, with
     // `sh:qualifiedValueShapesDisjoint`, to none of the sibling shapes.
-    const qualifiedCount = (c: {
+    const qualifiedCount = (current: {
       readonly shape: Shapes.ShapeId;
       readonly disjoint: boolean;
       readonly siblings: ReadonlyArray<Shapes.ShapeId>;
     }) =>
       Effect.map(
-        Effect.filter(valueNodes, (v) =>
+        Effect.filter(valueNodes, (groundTerm) =>
           Effect.filterOrElse(
-            conforms(c.shape, v),
-            (ok) => !ok || !c.disjoint,
+            conforms(current.shape, groundTerm),
+            (ok) => !ok || !current.disjoint,
             () =>
               Effect.map(
-                Effect.findFirst(c.siblings, (s) => conforms(s, v)),
+                Effect.findFirst(current.siblings, (shapeId) => conforms(shapeId, groundTerm)),
                 Option.isNone,
               ),
           ),
@@ -618,173 +683,225 @@ const makeEngine = (
     const lessThan = (predicate: Term.NamedNode, ok: (sign: Sign) => boolean) =>
       Effect.sync(() => {
         const others = objectsOf(focus, predicate);
-        return Arr.flatMap(valueNodes, (v) =>
-          Arr.map(
-            Arr.filter(others, (o) => !ordered(v, o, ok)),
-            () => result(Option.some(v)),
+        return Array.flatMap(valueNodes, (valueNode) =>
+          Array.map(
+            Array.filter(others, (other) => !ordered(valueNode, other, ok)),
+            () => result(Option.some(valueNode)),
           ),
         );
       });
 
     return yield* Match.value(constraint)
       .pipe(
-        Match.tag('Class', (c) => Effect.sync(() => each((v) => !isInstanceOf(v, c.class)))),
-        Match.tag('Datatype', (c) => Effect.sync(() => each((v) => !hasDatatype(v, c.datatype)))),
-        Match.tag('NodeKind', (c) =>
-          Effect.sync(() => each((v) => !matchesNodeKind(v, c.nodeKind))),
+        Match.tag('Class', (current) =>
+          Effect.sync(() => each((groundTerm) => !isInstanceOf(groundTerm, current.class))),
         ),
-        Match.tag('MinCount', (c) =>
-          Effect.sync(() => (valueNodes.length < c.minCount ? [result(noValue)] : [])),
+        Match.tag('Datatype', (datatype) =>
+          Effect.sync(() => each((groundTerm) => !hasDatatype(groundTerm, datatype.datatype))),
         ),
-        Match.tag('MaxCount', (c) =>
-          Effect.sync(() => (valueNodes.length > c.maxCount ? [result(noValue)] : [])),
+        Match.tag('NodeKind', (nodeKind) =>
+          Effect.sync(() => each((groundTerm) => !matchesNodeKind(groundTerm, nodeKind.nodeKind))),
         ),
-        Match.tag('MinExclusive', (c) =>
-          Effect.sync(() => each((v) => !ordered(v, c.value, (s) => s === 1))),
+        Match.tag('MinCount', (minCount) =>
+          Effect.sync(() => (valueNodes.length < minCount.minCount ? [result(noValue)] : [])),
         ),
-        Match.tag('MinInclusive', (c) =>
-          Effect.sync(() => each((v) => !ordered(v, c.value, (s) => s !== -1))),
+        Match.tag('MaxCount', (maxCount) =>
+          Effect.sync(() => (valueNodes.length > maxCount.maxCount ? [result(noValue)] : [])),
         ),
-        Match.tag('MaxExclusive', (c) =>
-          Effect.sync(() => each((v) => !ordered(v, c.value, (s) => s === -1))),
+        Match.tag('MinExclusive', (minExclusive) =>
+          Effect.sync(() =>
+            each((groundTerm) => !ordered(groundTerm, minExclusive.value, (sign) => sign === 1)),
+          ),
         ),
-        Match.tag('MaxInclusive', (c) =>
-          Effect.sync(() => each((v) => !ordered(v, c.value, (s) => s !== 1))),
+        Match.tag('MinInclusive', (minInclusive) =>
+          Effect.sync(() =>
+            each((groundTerm) => !ordered(groundTerm, minInclusive.value, (sign) => sign !== -1)),
+          ),
         ),
-        Match.tag('MinLength', (c) =>
-          Effect.sync(() => each((v) => failsString(v, (s) => codePointLength(s) >= c.minLength))),
+        Match.tag('MaxExclusive', (maxExclusive) =>
+          Effect.sync(() =>
+            each((groundTerm) => !ordered(groundTerm, maxExclusive.value, (sign) => sign === -1)),
+          ),
         ),
-        Match.tag('MaxLength', (c) =>
-          Effect.sync(() => each((v) => failsString(v, (s) => codePointLength(s) <= c.maxLength))),
+        Match.tag('MaxInclusive', (maxInclusive) =>
+          Effect.sync(() =>
+            each((groundTerm) => !ordered(groundTerm, maxInclusive.value, (sign) => sign !== 1)),
+          ),
         ),
-        Match.tag('Pattern', (c) =>
-          Effect.sync(() => each((v) => failsString(v, (s) => c.test(s)))),
+        Match.tag('MinLength', (minLength) =>
+          Effect.sync(() =>
+            each((groundTerm) =>
+              failsString(groundTerm, (text) => codePointLength(text) >= minLength.minLength),
+            ),
+          ),
         ),
-        Match.tag('LanguageIn', (c) =>
+        Match.tag('MaxLength', (maxLength) =>
+          Effect.sync(() =>
+            each((groundTerm) =>
+              failsString(groundTerm, (text) => codePointLength(text) <= maxLength.maxLength),
+            ),
+          ),
+        ),
+        Match.tag('Pattern', (pattern) =>
+          Effect.sync(() =>
+            each((groundTerm) => failsString(groundTerm, (text) => pattern.test(text))),
+          ),
+        ),
+        Match.tag('LanguageIn', (languageIn) =>
           Effect.sync(() =>
             each(
-              (v) =>
-                !Term.isLiteral(v) || !c.languages.some((range) => langMatches(v.language, range)),
+              (groundTerm) =>
+                !Term.isLiteral(groundTerm) ||
+                !languageIn.languages.some((range) => langMatches(groundTerm.language, range)),
             ),
           ),
         ),
         Match.tag('UniqueLang', () =>
           Effect.sync(() => {
-            const languages = Arr.flatMap(valueNodes, (v) =>
-              Term.isLiteral(v) && v.language !== '' ? [v.language.toLowerCase()] : [],
+            const languages = Array.flatMap(valueNodes, (valueNode) =>
+              Term.isLiteral(valueNode) && valueNode.language !== ''
+                ? [valueNode.language.toLowerCase()]
+                : [],
             );
-            return Arr.map(
-              Arr.filter(Record.values(Arr.groupBy(languages, identity)), (g) => g.length > 1),
+            return Array.map(
+              Array.filter(
+                Record.values(Array.groupBy(languages, identity)),
+                (value) => value.length > 1,
+              ),
               () => result(noValue),
             );
           }),
         ),
-        Match.tag('Equals', (c) =>
+        Match.tag('Equals', (equals) =>
           Effect.sync(() => {
-            const others = objectsOf(focus, c.predicate);
+            const others = objectsOf(focus, equals.predicate);
             const otherKeys = keysOf(others);
             const valueKeys = keysOf(valueNodes);
             return [
               ...valueNodes
-                .filter((v) => !MutableHashSet.has(otherKeys, v.key))
-                .map((v) => result(Option.some(v))),
+                .filter((valueNode) => !MutableHashSet.has(otherKeys, valueNode.key))
+                .map((valueNode) => result(Option.some(valueNode))),
               ...others
-                .filter((o) => !MutableHashSet.has(valueKeys, o.key))
-                .map((o) => result(Option.some(o))),
+                .filter((other) => !MutableHashSet.has(valueKeys, other.key))
+                .map((other) => result(Option.some(other))),
             ];
           }),
         ),
-        Match.tag('Disjoint', (c) =>
+        Match.tag('Disjoint', (disjoint) =>
           Effect.sync(() => {
-            const otherKeys = keysOf(objectsOf(focus, c.predicate));
-            return each((v) => MutableHashSet.has(otherKeys, v.key));
+            const otherKeys = keysOf(objectsOf(focus, disjoint.predicate));
+            return each((groundTerm) => MutableHashSet.has(otherKeys, groundTerm.key));
           }),
         ),
-        Match.tag('LessThan', (c) => lessThan(c.predicate, (s) => s === -1)),
-        Match.tag('LessThanOrEquals', (c) => lessThan(c.predicate, (s) => s !== 1)),
-        Match.tag('Not', (c) =>
+        Match.tag('LessThan', (current) => lessThan(current.predicate, (sign) => sign === -1)),
+        Match.tag('LessThanOrEquals', (lessThanOrEquals) =>
+          lessThan(lessThanOrEquals.predicate, (sign) => sign !== 1),
+        ),
+        Match.tag('Not', (not) =>
           Effect.gen(function* () {
-            const conforming = yield* Effect.filter(valueNodes, (v) => conforms(c.shape, v));
-            return conforming.map((v) => result(Option.some(v)));
+            const conforming = yield* Effect.filter(valueNodes, (groundTerm) =>
+              conforms(not.shape, groundTerm),
+            );
+
+            return conforming.map((groundTerm) => result(Option.some(groundTerm)));
           }),
         ),
       )
       .pipe(
-        Match.tag('And', (c) => logical(c.shapes, andFails)),
-        Match.tag('Or', (c) => logical(c.shapes, orFails)),
-        Match.tag('Xone', (c) => logical(c.shapes, xoneFails)),
-        Match.tag('Node', (c) =>
+        Match.tag('And', (and) => logical(and.shapes, andFails)),
+        Match.tag('Or', (current) => logical(current.shapes, orFails)),
+        Match.tag('Xone', (xone) => logical(xone.shapes, xoneFails)),
+        Match.tag('Node', (node) =>
           Effect.gen(function* () {
-            const nested = c.shape;
+            const nested = node.shape;
             const perNode = yield* Effect.forEach(
               valueNodes,
-              (v) =>
-                Effect.map(nestedResults(nested, v), (rs) =>
-                  Arr.isReadonlyArrayNonEmpty(rs) ? [result(Option.some(v), { details: rs })] : [],
+              (valueNode) =>
+                Effect.map(nestedResults(nested, valueNode), (rs) =>
+                  Array.isReadonlyArrayNonEmpty(rs)
+                    ? [result(Option.some(valueNode), { details: rs })]
+                    : [],
                 ),
               { concurrency: 1 },
             );
+
             return perNode.flat();
           }),
         ),
-        Match.tag('Property', (c) =>
+        Match.tag('Property', (current) =>
           Effect.gen(function* () {
-            const property = shapeById(c.shape);
-            const perNode = yield* Effect.forEach(valueNodes, (v) => validateShape(property, v), {
-              concurrency: 1,
-            });
+            const property = shapeById(current.shape);
+            const perNode = yield* Effect.forEach(
+              valueNodes,
+              (valueNode) => validateShape(property, valueNode),
+              {
+                concurrency: 1,
+              },
+            );
+
             return perNode.flat();
           }),
         ),
-        Match.tag('QualifiedMinCount', (c) =>
-          Effect.map(qualifiedCount(c), (count) => (count < c.count ? [result(noValue)] : [])),
+        Match.tag('QualifiedMinCount', (qualifiedMinCount) =>
+          Effect.map(qualifiedCount(qualifiedMinCount), (count) =>
+            count < qualifiedMinCount.count ? [result(noValue)] : [],
+          ),
         ),
-        Match.tag('QualifiedMaxCount', (c) =>
-          Effect.map(qualifiedCount(c), (count) => (count > c.count ? [result(noValue)] : [])),
+        Match.tag('QualifiedMaxCount', (qualifiedMaxCount) =>
+          Effect.map(qualifiedCount(qualifiedMaxCount), (count) =>
+            count > qualifiedMaxCount.count ? [result(noValue)] : [],
+          ),
         ),
-        Match.tag('Closed', (c) =>
+        Match.tag('Closed', (closed) =>
           Effect.sync(() => {
-            const allowed = keysOf(c.allowedProperties);
-            return Arr.flatMap(valueNodes, (v) =>
-              Term.isLiteral(v)
+            const allowed = keysOf(closed.allowedProperties);
+            return Array.flatMap(valueNodes, (valueNode) =>
+              Term.isLiteral(valueNode)
                 ? []
-                : Arr.flatMap(Dataset.match(data, { subject: v }), (q) =>
-                    MutableHashSet.has(allowed, q.predicate.key)
+                : Array.flatMap(Dataset.match(data, { subject: valueNode }), (quad) =>
+                    MutableHashSet.has(allowed, quad.predicate.key)
                       ? []
-                      : [result(Option.some(q.object), { path: Path.predicate(q.predicate) })],
+                      : [
+                          result(Option.some(quad.object), {
+                            path: Path.predicate(quad.predicate),
+                          }),
+                        ],
                   ),
             );
           }),
         ),
-        Match.tag('HasValue', (c) =>
+        Match.tag('HasValue', (hasValue) =>
           Effect.sync(() =>
-            valueNodes.some((v) => v.key === c.value.key) ? [] : [result(noValue)],
+            valueNodes.some((valueNode) => valueNode.key === hasValue.value.key)
+              ? []
+              : [result(noValue)],
           ),
         ),
-        Match.tag('In', (c) =>
+        Match.tag('In', (current) =>
           Effect.sync(() => {
-            const allowed = keysOf(c.values);
-            return each((v) => !MutableHashSet.has(allowed, v.key));
+            const allowed = keysOf(current.values);
+            return each((groundTerm) => !MutableHashSet.has(allowed, groundTerm.key));
           }),
         ),
-        Match.tag('Sparql', 'Component', (c) =>
+        Match.tag('Sparql', 'Component', (current) =>
           Effect.gen(function* () {
             if (Option.isNone(evaluator)) {
               return yield* unsupported(
                 shape,
-                Predicate.isTagged(c, 'Sparql')
+                Predicate.isTagged(current, 'Sparql')
                   ? 'sh:sparql'
-                  : `constraint component ${c.component.key}`,
+                  : `constraint component ${current.component.key}`,
               );
             }
             const violations = yield* evaluator.value.evaluateConstraint({
               dataGraph: data,
               shapesGraph: shapes,
               shape,
-              constraint: c,
+              constraint: current,
               focusNode: focus,
               valueNodes,
             });
+
             return violations.map((violation) => {
               const focusNode = violation.focusNode ?? focus;
               const value = Option.fromNullishOr(violation.value);
@@ -792,8 +909,8 @@ const makeEngine = (
                 violation.path !== undefined ? Option.some(violation.path) : shapePath;
               const lookup = (name: string): Option.Option<Term.Term> =>
                 pipe(
-                  Option.flatMap(Option.fromNullishOr(violation.bindings), (b) =>
-                    HashMap.get(b, name),
+                  Option.flatMap(Option.fromNullishOr(violation.bindings), (hashMap) =>
+                    HashMap.get(hashMap, name),
                   ),
                   Option.orElse(() => parameterNamed(parameters, name)),
                   Option.orElse(() =>
@@ -801,22 +918,23 @@ const makeEngine = (
                   ),
                 );
               const templates =
-                violation.messages !== undefined && Arr.isReadonlyArrayNonEmpty(violation.messages)
+                violation.messages !== undefined &&
+                Array.isReadonlyArrayNonEmpty(violation.messages)
                   ? violation.messages
                   : shape.messages;
               return ValidationReport.makeResult({
                 focusNode,
                 sourceShape: shape.id,
                 sourceConstraintComponent: component,
-                sourceConstraint: Predicate.isTagged(c, 'Sparql')
-                  ? Option.some(c.node)
+                sourceConstraint: Predicate.isTagged(current, 'Sparql')
+                  ? Option.some(current.node)
                   : Option.none(),
                 severity: violation.severity ?? shape.severity,
                 resultPath,
                 value,
-                messages: Arr.isReadonlyArrayNonEmpty(templates)
+                messages: Array.isReadonlyArrayNonEmpty(templates)
                   ? substituteMessages(templates, lookup)
-                  : [Term.literal(defaultMessage(c, value))],
+                  : [Term.literal(defaultMessage(current, value))],
               });
             });
           }),
@@ -834,27 +952,37 @@ const makeEngine = (
       shape.targets,
       Effect.fnUntraced(function* (target) {
         yield* Match.value(target).pipe(
-          Match.tag('TargetNode', (t) => Effect.sync(() => add(t.node))),
-          Match.tag('TargetClass', (t) =>
-            Effect.sync(() => Arr.forEach(instancesOf(t.class), add)),
+          Match.tag('TargetNode', (targetNode) => Effect.sync(() => add(targetNode.node))),
+          Match.tag('TargetClass', (targetClass) =>
+            Effect.sync(() => Array.forEach(instancesOf(targetClass.class), add)),
           ),
-          Match.tag('TargetSubjectsOf', (t) =>
+          Match.tag('TargetSubjectsOf', (targetSubjectsOf) =>
             Effect.sync(() =>
-              Arr.forEach(Dataset.match(data, { predicate: t.predicate }), (q) => add(q.subject)),
+              Array.forEach(
+                Dataset.match(data, { predicate: targetSubjectsOf.predicate }),
+                (quad) => add(quad.subject),
+              ),
             ),
           ),
-          Match.tag('TargetObjectsOf', (t) =>
+          Match.tag('TargetObjectsOf', (targetObjectsOf) =>
             Effect.sync(() =>
-              Arr.forEach(Dataset.match(data, { predicate: t.predicate }), (q) => add(q.object)),
+              Array.forEach(Dataset.match(data, { predicate: targetObjectsOf.predicate }), (quad) =>
+                add(quad.object),
+              ),
             ),
           ),
-          Match.tag('SparqlTarget', (t) =>
+          Match.tag('SparqlTarget', (sparqlTarget) =>
             Option.match(evaluator, {
               onNone: () => unsupported(shape, 'sh:target'),
               onSome: (ev) =>
                 Effect.map(
-                  ev.selectTargets({ dataGraph: data, shapesGraph: shapes, shape, target: t.node }),
-                  (nodes) => Arr.forEach(nodes, add),
+                  ev.selectTargets({
+                    dataGraph: data,
+                    shapesGraph: shapes,
+                    shape,
+                    target: sparqlTarget.node,
+                  }),
+                  (nodes) => Array.forEach(nodes, add),
                 ),
             }),
           ),
@@ -863,6 +991,7 @@ const makeEngine = (
       }),
       { concurrency: 1, discard: true },
     );
+
     return valuesOf(out);
   });
 
@@ -888,6 +1017,7 @@ const prepare = Effect.fnUntraced(function* (
   const data =
     options.includeShapesGraph === true ? Dataset.union(dataGraph, shapes.dataset) : dataGraph;
   const evaluator = yield* Effect.serviceOption(Sparql.SparqlConstraintEvaluator);
+
   return { shapes, engine: makeEngine(data, shapes, options, evaluator) };
 });
 
@@ -916,7 +1046,7 @@ export const validate: (
   const perShape = yield* Effect.forEach(
     shapes.shapes,
     (shape) =>
-      shape.deactivated || Arr.isReadonlyArrayEmpty(shape.targets)
+      shape.deactivated || Array.isReadonlyArrayEmpty(shape.targets)
         ? Effect.succeed<ReadonlyArray<ValidationReport.ValidationResult>>([])
         : Effect.flatMap(engine.focusNodes(shape), (foci) =>
             Effect.map(
@@ -933,6 +1063,7 @@ export const validate: (
     'shacl.results': report.results.length,
     'shacl.conforms': report.conforms,
   });
+
   return report;
 });
 
@@ -952,6 +1083,7 @@ export const validateNode: (
 ) => Effect.Effect<ValidationReport.ValidationReport, ValidationError> = Effect.fnUntraced(
   function* (dataGraph, shapesGraph, shapeId, focusNode, options = {}) {
     const { shapes, engine } = yield* prepare(dataGraph, shapesGraph, options);
+
     const shape = Option.getOrUndefined(Shapes.get(shapes, shapeId));
     if (shape === undefined) return ValidationReport.make([]);
     return ValidationReport.make(yield* engine.validateShape(shape, focusNode));
@@ -969,7 +1101,10 @@ export const conforms = (
   shapesGraph: Dataset.Dataset | Shapes.ShapesGraph,
   options?: ValidateOptions,
 ): Effect.Effect<boolean, ValidationError> =>
-  Effect.map(validate(dataGraph, shapesGraph, options), (r) => r.conforms);
+  Effect.map(
+    validate(dataGraph, shapesGraph, options),
+    (validationReport) => validationReport.conforms,
+  );
 
 /**
  * Validates and fails with a `ConformanceError` (carrying the report) when
@@ -1037,6 +1172,7 @@ export const make: (
   defaults = {},
 ) {
   const compiled = yield* resolveShapes(shapesGraph);
+
   const merge = (options?: ValidateOptions) => ({ ...defaults, ...options });
   return Validator.of({
     shapesGraph: compiled,
@@ -1113,23 +1249,34 @@ export const schema = (
         decode: (data: Dataset.Dataset, parseOptions) =>
           validate(data, shapesGraph, options).pipe(
             Effect.mapError(
-              (e) => new SchemaIssue.InvalidValue({ message: e.message }, data, parseOptions),
+              (validationError) =>
+                new SchemaIssue.InvalidValue(
+                  { message: validationError.message },
+                  data,
+                  parseOptions,
+                ),
             ),
             Effect.flatMap((report) =>
-              Arr.match(
-                Arr.filter(report.results, (r) => severityRank(r.severity) >= threshold),
+              Array.match(
+                Array.filter(
+                  report.results,
+                  (result) => severityRank(result.severity) >= threshold,
+                ),
                 {
                   onEmpty: () => Effect.succeed(data),
                   onNonEmpty: (failing) =>
                     Effect.fail(
                       new SchemaIssue.Composite(
                         Dataset.DatasetSchema.ast,
-                        Arr.map(
+                        Array.map(
                           failing,
-                          (r) =>
+                          (validationResult) =>
                             new SchemaIssue.InvalidValue(
-                              { message: ValidationReport.formatResult(r), result: r },
-                              r,
+                              {
+                                message: ValidationReport.formatResult(validationResult),
+                                result: validationResult,
+                              },
+                              validationResult,
                               parseOptions,
                             ),
                         ),

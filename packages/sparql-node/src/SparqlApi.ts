@@ -31,7 +31,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Schema from 'effect/Schema';
 import * as SchemaTransformation from 'effect/SchemaTransformation';
 import * as HttpApi from 'effect/http-api/HttpApi';
@@ -60,8 +60,8 @@ import * as Protocol from '@thomasfosterau/effect-rdf/sparql/Protocol';
  * @since 0.1.0
  * @category media types
  */
-export const rdfMediaTypes: ReadonlyArray<string> = Arr.dedupe(
-  Arr.flatMap(ServerFormats.codecs, (codec) => codec.format.mediaTypes),
+export const rdfMediaTypes: ReadonlyArray<string> = Array.dedupe(
+  Array.flatMap(ServerFormats.codecs, (codec) => codec.format.mediaTypes),
 );
 
 /**
@@ -71,8 +71,8 @@ export const rdfMediaTypes: ReadonlyArray<string> = Arr.dedupe(
  * @since 0.1.0
  * @category media types
  */
-export const resultsMediaTypes: ReadonlyArray<string> = Arr.dedupe(
-  Arr.flatMap(Results.codecs, (codec) => codec.format.mediaTypes),
+export const resultsMediaTypes: ReadonlyArray<string> = Array.dedupe(
+  Array.flatMap(Results.codecs, (codec) => codec.format.mediaTypes),
 );
 
 /**
@@ -83,8 +83,8 @@ export const resultsMediaTypes: ReadonlyArray<string> = Arr.dedupe(
  * @since 0.1.0
  * @category media types
  */
-export const queryMediaTypes: ReadonlyArray<string> = Arr.dedupe(
-  Arr.appendAll(resultsMediaTypes, rdfMediaTypes),
+export const queryMediaTypes: ReadonlyArray<string> = Array.dedupe(
+  Array.appendAll(resultsMediaTypes, rdfMediaTypes),
 );
 
 // -----------------------------------------------------------------------------
@@ -268,7 +268,7 @@ const rdfDocument = (mediaType: string) =>
  * @since 0.1.0
  * @category schemas
  */
-export const RdfDocumentBody = Arr.map(rdfMediaTypes, rdfDocument);
+export const RdfDocumentBody = Array.map(rdfMediaTypes, rdfDocument);
 
 /**
  * The query string of a Graph Store request: `graph=<iri>` (indirect

@@ -7,7 +7,7 @@ const prefixes = `
 @prefix ex: <http://example.org/> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 `;
-const ttl = (s: string) => parseTurtle(prefixes + s);
+const ttl = (text: string) => parseTurtle(prefixes + text);
 
 const shapes = ttl(`
 ex:S a sh:NodeShape ; sh:targetNode ex:n ;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -11,13 +11,13 @@ import * as Store from '../../src/sparql/Store.ts';
 
 const ex = Namespace.make('http://example.org/');
 
-const people = Arr.makeBy(40, (i) => ex(`p${i}`));
+const people = Array.makeBy(40, (index) => ex(`p${index}`));
 const data = Dataset.make(
-  ...people.flatMap((p, i) => [
-    Term.quad(p, ex('knows'), people[(i * 7) % 40] ?? p),
-    Term.quad(p, ex('knows'), people[(i + 1) % 40] ?? p),
-    Term.quad(p, ex('age'), Xsd.integer(20 + (i % 9))),
-    Term.quad(p, ex('in'), ex(`team${i % 4}`), ex(`g${i % 3}`)),
+  ...people.flatMap((person, index) => [
+    Term.quad(person, ex('knows'), people[(index * 7) % 40] ?? person),
+    Term.quad(person, ex('knows'), people[(index + 1) % 40] ?? person),
+    Term.quad(person, ex('age'), Xsd.integer(20 + (index % 9))),
+    Term.quad(person, ex('in'), ex(`team${index % 4}`), ex(`g${index % 3}`)),
   ]),
   Term.quad(ex('p0'), ex('knows'), ex('p0')),
   Term.quad(ex('p1'), ex('knows'), ex('p2'), ex('g0')),
@@ -40,12 +40,13 @@ const rows = (engine: Engine.SparqlEngineShape, query: string) =>
   Effect.gen(function* () {
     const result = yield* engine.select(`PREFIX ex: <http://example.org/> ${query}`);
     const all = yield* Stream.runCollect(result.bindings);
-    return Arr.sort(
-      all.map((b) =>
-        Arr.sort(
-          Bindings.variables(b).map(
-            (v) =>
-              `${v}=${Option.match(Bindings.get(b, v), { onNone: () => '', onSome: (t) => t.key })}`,
+
+    return Array.sort(
+      all.map((bindings) =>
+        Array.sort(
+          Bindings.variables(bindings).map(
+            (variable) =>
+              `${variable}=${Option.match(Bindings.get(bindings, variable), { onNone: () => '', onSome: (groundTerm) => groundTerm.key })}`,
           ),
           Order.String,
         ).join(' '),
@@ -64,11 +65,11 @@ describe('BGP over a store snapshot', () => {
         (union) =>
           Effect.forEach(
             queries,
-            (q) =>
+            (query) =>
               Effect.gen(function* () {
-                const fast = yield* rows(Engine.make(store, { unionDefaultGraph: union }), q);
-                const slow = yield* rows(Engine.make(plain, { unionDefaultGraph: union }), q);
-                expect({ q, rows: fast }).toEqual({ q, rows: slow });
+                const fast = yield* rows(Engine.make(store, { unionDefaultGraph: union }), query);
+                const slow = yield* rows(Engine.make(plain, { unionDefaultGraph: union }), query);
+                expect({ q: query, rows: fast }).toEqual({ q: query, rows: slow });
               }),
             { concurrency: 1 },
           ),

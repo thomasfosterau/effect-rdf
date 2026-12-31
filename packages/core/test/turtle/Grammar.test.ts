@@ -4,9 +4,10 @@ import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 import { Grammar } from '../../src/turtle/index.ts';
 
-const parse = <A>(p: Parser.Parser<A>, input: string) =>
-  Result.getOrUndefined(Parser.parse(p, input));
-const fails = <A>(p: Parser.Parser<A>, input: string) => Result.isFailure(Parser.parse(p, input));
+const parse = <A>(parser: Parser.Parser<A>, input: string) =>
+  Result.getOrUndefined(Parser.parse(parser, input));
+const fails = <A>(parser: Parser.Parser<A>, input: string) =>
+  Result.isFailure(Parser.parse(parser, input));
 
 describe('Grammar', () => {
   it('IRIREF decodes UCHARs', () => {

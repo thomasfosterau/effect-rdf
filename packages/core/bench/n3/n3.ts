@@ -6,7 +6,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Order from 'effect/Order';
 import * as N3 from '../../src/n3/N3.ts';
@@ -17,28 +17,30 @@ const suites =
 
 const walk = (dir: string): Array<string> =>
   fs.existsSync(dir)
-    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const p = path.join(dir, e.name);
-        return e.isDirectory() ? walk(p) : [p];
+    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((dirent) => {
+        const joinText = path.join(dir, dirent.name);
+        return dirent.isDirectory() ? walk(joinText) : [joinText];
       })
     : [];
 
 const docs = walk(path.join(suites, 'N3'))
-  .filter((f) => f.endsWith('.n3') || f.endsWith('.ttl'))
-  .map((f) => ({ text: fs.readFileSync(f, 'utf8'), baseIri: `file://${f}` }));
+  .filter((field) => field.endsWith('.n3') || field.endsWith('.ttl'))
+  .map((field) => ({ text: fs.readFileSync(field, 'utf8'), baseIri: `file://${field}` }));
 
 const bench = (name: string, inputs: ReadonlyArray<{ text: string; baseIri: string }>) => {
-  const size = inputs.reduce((n, d) => n + d.text.length, 0);
+  const size = inputs.reduce((total, input) => total + input.text.length, 0);
   const run = () => {
-    inputs.forEach((d) => Effect.runSync(Effect.result(N3.parse(d.text, { baseIri: d.baseIri }))));
+    inputs.forEach((input) =>
+      Effect.runSync(Effect.result(N3.parse(input.text, { baseIri: input.baseIri }))),
+    );
   };
-  Arr.makeBy(3, run);
-  const samples = Arr.makeBy(9, () => {
-    const t = performance.now();
+  Array.makeBy(3, run);
+  const samples = Array.makeBy(9, () => {
+    const nowValue = performance.now();
     run();
-    return performance.now() - t;
+    return performance.now() - nowValue;
   });
-  const sorted = Arr.sort(samples, Order.Number);
+  const sorted = Array.sort(samples, Order.Number);
   const median = sorted[Math.floor(samples.length / 2)] ?? 0;
   console.log(
     `${name}: ${inputs.length} docs, ${(size / 1e6).toFixed(2)} MB, median ${median.toFixed(0)} ms` +

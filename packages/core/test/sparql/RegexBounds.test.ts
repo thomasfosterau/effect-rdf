@@ -30,7 +30,11 @@ layer(TestLayer)('SPARQL regular expression bounds', (test) => {
       );
       const rows = yield* Stream.runCollect(result.bindings);
       expect(
-        rows.map((b) => Option.map(Bindings.get(b, 's'), (t) => (Term.isTriple(t) ? '' : t.value))),
+        rows.map((row) =>
+          Option.map(Bindings.get(row, 's'), (groundTerm) =>
+            Term.isTriple(groundTerm) ? '' : groundTerm.value,
+          ),
+        ),
       ).toEqual([Option.some('http://example.org/matching')]);
     }),
   );
@@ -43,7 +47,11 @@ layer(TestLayer)('SPARQL regular expression bounds', (test) => {
       );
       const rows = yield* Stream.runCollect(result.bindings);
       expect(
-        rows.map((b) => Option.map(Bindings.get(b, 'r'), (t) => (Term.isTriple(t) ? '' : t.value))),
+        rows.map((row) =>
+          Option.map(Bindings.get(row, 'r'), (groundTerm) =>
+            Term.isTriple(groundTerm) ? '' : groundTerm.value,
+          ),
+        ),
       ).toEqual([Option.some(`${'a'.repeat(32)}!`), Option.some('x')]);
     }),
   );

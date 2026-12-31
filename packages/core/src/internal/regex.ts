@@ -28,7 +28,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
@@ -161,31 +161,33 @@ interface Fragment {
 
 const EMPTY: Fragment = { code: [], nullable: true };
 
-const instruction = (op: number, a: number, b: number, nullable: boolean): Fragment => ({
-  code: [op, a, b],
+const instruction = (op: number, value: number, second: number, nullable: boolean): Fragment => ({
+  code: [op, value, second],
   nullable,
 });
 
-const sizeOf = (f: Fragment): number => f.code.length / WIDTH;
+const sizeOf = (fragment: Fragment): number => fragment.code.length / WIDTH;
 
-const concat = (a: Fragment, b: Fragment): Fragment => ({
-  code: [...a.code, ...b.code],
-  nullable: a.nullable && b.nullable,
+const concat = (left: Fragment, right: Fragment): Fragment => ({
+  code: [...left.code, ...right.code],
+  nullable: left.nullable && right.nullable,
 });
 
-const alternate = (a: Fragment, b: Fragment): Fragment => ({
-  code: [SPLIT, 1, sizeOf(a) + 2, ...a.code, JMP, sizeOf(b) + 1, 0, ...b.code],
-  nullable: a.nullable || b.nullable,
+const alternate = (left: Fragment, right: Fragment): Fragment => ({
+  code: [SPLIT, 1, sizeOf(left) + 2, ...left.code, JMP, sizeOf(right) + 1, 0, ...right.code],
+  nullable: left.nullable || right.nullable,
 });
 
-const optional = (f: Fragment, greedy: boolean): Fragment => {
-  const skip = sizeOf(f) + 1;
-  return { code: [SPLIT, greedy ? 1 : skip, greedy ? skip : 1, ...f.code], nullable: true };
+const optional = (fragment: Fragment, greedy: boolean): Fragment => {
+  const skip = sizeOf(fragment) + 1;
+  return { code: [SPLIT, greedy ? 1 : skip, greedy ? skip : 1, ...fragment.code], nullable: true };
 };
 
 /** `f*`. A body that can match nothing is guarded, so an empty iteration ends the loop. */
-const star = (f: Fragment, greedy: boolean, register: number): Fragment => {
-  const body = f.nullable ? [MARK, register, 0, ...f.code, CHECK, register, 0] : f.code;
+const star = (fragment: Fragment, greedy: boolean, register: number): Fragment => {
+  const body = fragment.nullable
+    ? [MARK, register, 0, ...fragment.code, CHECK, register, 0]
+    : fragment.code;
   const exit = body.length / WIDTH + 2;
   return {
     code: [SPLIT, greedy ? 1 : exit, greedy ? exit : 1, ...body, JMP, 1 - exit, 0],
@@ -220,8 +222,8 @@ const isWordChar = (cp: number): boolean =>
   (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp === 95;
 
 const hasCase = (cp: number): boolean => {
-  const s = String.fromCodePoint(cp);
-  return s.toLowerCase() !== s || s.toUpperCase() !== s;
+  const codePoint = String.fromCodePoint(cp);
+  return codePoint.toLowerCase() !== codePoint || codePoint.toUpperCase() !== codePoint;
 };
 
 // -----------------------------------------------------------------------------
@@ -363,10 +365,10 @@ class Parser {
     return cp;
   }
 
-  checkSize(f: Fragment): Fragment {
-    return sizeOf(f) > MAX_INSTRUCTIONS
+  checkSize(fragment: Fragment): Fragment {
+    return sizeOf(fragment) > MAX_INSTRUCTIONS
       ? this.fail(`pattern is too large (more than ${MAX_INSTRUCTIONS} instructions)`)
-      : f;
+      : fragment;
   }
 
   /** The predicate for a one-character JavaScript pattern, built once per source. */
@@ -440,25 +442,26 @@ class Parser {
   /** `\k<name>` (cursor after the `k`). */
   namedBackreference(): Escape {
     const name = GROUP_NAME.exec(this.src.slice(this.i));
-    const group = Option.flatMap(Option.fromNullOr(name), (n) =>
-      MutableHashMap.get(this.names, n[1] ?? ''),
+    const group = Option.flatMap(Option.fromNullOr(name), (match) =>
+      MutableHashMap.get(this.names, match[1] ?? ''),
     );
     if (name === null || Option.isNone(group)) return this.fail('invalid named back-reference');
     this.i += name[0].length;
     return { kind: 'backref', group: group.value };
   }
 
-  /** The escapes with a letter that both dialects read the same way, if `c` is one. */
-  sharedEscape(c: string): Option.Option<Escape> {
-    const control = CONTROL_ESCAPES[c];
+  /** The escapes with a letter that both dialects read the same way, if `character` is one. */
+  sharedEscape(character: string): Option.Option<Escape> {
+    const control = CONTROL_ESCAPES[character];
     if (control !== undefined) return Option.some({ kind: 'char', cp: control });
-    if (c === 'p' || c === 'P') return Option.some(this.property(c === 'P'));
-    if (c === 'x') return Option.some({ kind: 'char', cp: this.hexDigits(2) });
-    if (c === 'u') return Option.some({ kind: 'char', cp: this.unicodeEscape() });
-    if (c === 'b') return Option.some({ kind: 'assert', assertion: AT_WORD_BOUNDARY });
-    if (c === 'B') return Option.some({ kind: 'assert', assertion: NOT_AT_WORD_BOUNDARY });
-    if (c === 'k') return Option.some(this.namedBackreference());
-    if (c >= '1' && c <= '9') return Option.some(this.backreference(c));
+    if (character === 'p' || character === 'P')
+      return Option.some(this.property(character === 'P'));
+    if (character === 'x') return Option.some({ kind: 'char', cp: this.hexDigits(2) });
+    if (character === 'u') return Option.some({ kind: 'char', cp: this.unicodeEscape() });
+    if (character === 'b') return Option.some({ kind: 'assert', assertion: AT_WORD_BOUNDARY });
+    if (character === 'B') return Option.some({ kind: 'assert', assertion: NOT_AT_WORD_BOUNDARY });
+    if (character === 'k') return Option.some(this.namedBackreference());
+    if (character >= '1' && character <= '9') return Option.some(this.backreference(character));
     return Option.none();
   }
 
@@ -466,19 +469,19 @@ class Parser {
   escape(): Escape {
     const start = this.i;
     const cp = this.codePoint();
-    const c = String.fromCodePoint(cp);
+    const codePoint = String.fromCodePoint(cp);
     const classes = this.xpath ? XPATH_CLASSES : ECMA_CLASSES;
-    const cls = classes[c];
+    const cls = classes[codePoint];
     if (cls !== undefined) return { kind: 'class', ...cls };
-    const shared = this.sharedEscape(c);
+    const shared = this.sharedEscape(codePoint);
     if (Option.isSome(shared)) return shared.value;
-    if (c === '0' && !this.xpath) return { kind: 'char', cp: 0 };
-    if (c === 'c' && /^[A-Za-z]$/.test(this.peek())) {
+    if (codePoint === '0' && !this.xpath) return { kind: 'char', cp: 0 };
+    if (codePoint === 'c' && /^[A-Za-z]$/.test(this.peek())) {
       return { kind: 'char', cp: this.codePoint() % 32 };
     }
-    if (!ALPHANUMERIC.test(c)) return { kind: 'char', cp };
+    if (!ALPHANUMERIC.test(codePoint)) return { kind: 'char', cp };
     this.i = start;
-    return this.fail(`invalid escape \\${c}`);
+    return this.fail(`invalid escape \\${codePoint}`);
   }
 
   // ---- character classes -----------------------------------------------------
@@ -487,10 +490,10 @@ class Parser {
   ecmaClass(): Fragment {
     const start = this.i - 1;
     for (;;) {
-      const c = this.peek();
-      if (c === '') this.fail('unterminated character class');
-      this.i += c === '\\' ? 2 : 1;
-      if (c === ']') break;
+      const peekText = this.peek();
+      if (peekText === '') this.fail('unterminated character class');
+      this.i += peekText === '\\' ? 2 : 1;
+      if (peekText === ']') break;
     }
     return this.predicate(this.src.slice(start, this.i));
   }
@@ -498,9 +501,9 @@ class Parser {
   /** One end of a range or a single member of an XPath class: a character, or a class escape. */
   classMember(): ClassMember {
     if (!this.eat('\\')) return { kind: 'char', cp: this.codePoint() };
-    const e = this.escape();
-    return e.kind === 'char' || e.kind === 'class'
-      ? e
+    const escape = this.escape();
+    return escape.kind === 'char' || escape.kind === 'class'
+      ? escape
       : this.fail('invalid escape in a character class');
   }
 
@@ -554,10 +557,10 @@ class Parser {
   group(): Fragment {
     this.depth++;
     if (this.depth > MAX_DEPTH) return this.fail('groups nest too deeply');
-    const f = this.groupBody();
+    const fragment = this.groupBody();
     if (!this.eat(')')) return this.fail('unterminated group');
     this.depth--;
-    return f;
+    return fragment;
   }
 
   groupBody(): Fragment {
@@ -574,17 +577,20 @@ class Parser {
       this.i += name[0].length;
       MutableHashMap.set(this.names, name[1] ?? '', index);
     }
-    const f = this.alternation();
+    const fragment = this.alternation();
     return {
-      code: [SAVE, index * 2, 0, ...f.code, SAVE, index * 2 + 1, 0],
-      nullable: f.nullable,
+      code: [SAVE, index * 2, 0, ...fragment.code, SAVE, index * 2 + 1, 0],
+      nullable: fragment.nullable,
     };
   }
 
   lookahead(negative: number): Fragment {
     this.backtracks = true;
-    const f = this.alternation();
-    return { code: [LOOK, sizeOf(f) + 2, negative, ...f.code, MATCH, 0, 0], nullable: true };
+    const fragment = this.alternation();
+    return {
+      code: [LOOK, sizeOf(fragment) + 2, negative, ...fragment.code, MATCH, 0, 0],
+      nullable: true,
+    };
   }
 
   dot(): Fragment {
@@ -593,12 +599,13 @@ class Parser {
   }
 
   escaped(): Fragment {
-    const e = this.escape();
-    if (e.kind === 'char') return this.literal(e.cp);
-    if (e.kind === 'class') return this.predicate(`[${e.negated ? '^' : ''}${e.body}]`);
-    if (e.kind === 'assert') return instruction(ASSERT, e.assertion, 0, true);
+    const escape = this.escape();
+    if (escape.kind === 'char') return this.literal(escape.cp);
+    if (escape.kind === 'class')
+      return this.predicate(`[${escape.negated ? '^' : ''}${escape.body}]`);
+    if (escape.kind === 'assert') return instruction(ASSERT, escape.assertion, 0, true);
     this.backtracks = true;
-    return instruction(BACKREF, e.group, 0, true);
+    return instruction(BACKREF, escape.group, 0, true);
   }
 
   /** `^` or `$`, if one is at the cursor. */
@@ -623,27 +630,28 @@ class Parser {
 
   /** The atom at the cursor. */
   atom(): Fragment {
-    const c = this.peek();
-    if (c === '*' || c === '+' || c === '?') return this.fail('nothing to repeat');
+    const peekText = this.peek();
+    if (peekText === '*' || peekText === '+' || peekText === '?')
+      return this.fail('nothing to repeat');
     return Option.getOrElse(this.compound(), () => {
       const cp = this.codePoint();
-      return this.extended && XPATH_SPACE.test(c) ? EMPTY : this.literal(cp);
+      return this.extended && XPATH_SPACE.test(peekText) ? EMPTY : this.literal(cp);
     });
   }
 
-  /** `f{min,max}` (`max` −1 for no upper bound), as copies of `f`. */
-  repeat(f: Fragment, min: number, max: number, greedy: boolean): Fragment {
+  /** `f{min,max}` (`max` −1 for no upper bound), as copies of `fragment`. */
+  repeat(fragment: Fragment, min: number, max: number, greedy: boolean): Fragment {
     if (max !== -1 && max < min) return this.fail('quantifier bounds are out of order');
     if (min > MAX_INSTRUCTIONS || max > MAX_INSTRUCTIONS) return this.checkSize(this.tooLarge());
-    let tail = max === -1 ? star(f, greedy, this.registers++) : EMPTY;
+    let tail = max === -1 ? star(fragment, greedy, this.registers++) : EMPTY;
     if (max !== -1) {
-      for (let k = 0; k < max - min; k++) {
-        tail = this.checkSize(optional(concat(f, tail), greedy));
+      for (let position = 0; position < max - min; position++) {
+        tail = this.checkSize(optional(concat(fragment, tail), greedy));
       }
     }
     let head = EMPTY;
-    for (let k = 0; k < min; k++) {
-      head = this.checkSize(concat(head, f));
+    for (let position = 0; position < min; position++) {
+      head = this.checkSize(concat(head, fragment));
     }
     return this.checkSize(concat(head, tail));
   }
@@ -651,7 +659,7 @@ class Parser {
   /** A fragment over the cap, for a bound that alone exceeds it. */
   tooLarge(): Fragment {
     return {
-      code: Array.from({ length: (MAX_INSTRUCTIONS + 1) * WIDTH }, () => 0),
+      code: globalThis.Array.from({ length: (MAX_INSTRUCTIONS + 1) * WIDTH }, () => 0),
       nullable: true,
     };
   }
@@ -661,34 +669,34 @@ class Parser {
     if (this.eat('*')) return Option.some([0, -1]);
     if (this.eat('+')) return Option.some([1, -1]);
     if (this.eat('?')) return Option.some([0, 1]);
-    const q = QUANTIFIER.exec(this.src.slice(this.i));
-    if (q === null) return Option.none();
-    this.i += q[0].length;
-    const min = Number(q[1]);
-    const upper = q[3] ?? '';
-    return Option.some([min, q[2] === undefined ? min : upper === '' ? -1 : Number(upper)]);
+    const match = QUANTIFIER.exec(this.src.slice(this.i));
+    if (match === null) return Option.none();
+    this.i += match[0].length;
+    const min = Number(match[1]);
+    const upper = match[3] ?? '';
+    return Option.some([min, match[2] === undefined ? min : upper === '' ? -1 : Number(upper)]);
   }
 
   /** An atom and the quantifiers after it. */
   quantified(): Fragment {
-    let f = this.atom();
+    let fragment = this.atom();
     for (;;) {
       const bounds = this.bounds();
       if (Option.isNone(bounds)) break;
       const [min, max] = bounds.value;
-      f = this.repeat(f, min, max, !this.eat('?'));
+      fragment = this.repeat(fragment, min, max, !this.eat('?'));
     }
-    return f;
+    return fragment;
   }
 
   sequence(): Fragment {
-    let f = EMPTY;
+    let currentEmpty = EMPTY;
     for (;;) {
-      const c = this.peek();
-      if (c === '' || c === '|' || c === ')') break;
-      f = this.checkSize(concat(f, this.quantified()));
+      const peekText = this.peek();
+      if (peekText === '' || peekText === '|' || peekText === ')') break;
+      currentEmpty = this.checkSize(concat(currentEmpty, this.quantified()));
     }
-    return f;
+    return currentEmpty;
   }
 
   alternation(): Fragment {
@@ -698,16 +706,16 @@ class Parser {
 
   /** A pattern taken literally (the XPath `q` flag). */
   quoted(): Fragment {
-    let f = EMPTY;
+    let currentEmpty = EMPTY;
     while (this.i < this.src.length) {
-      f = this.checkSize(concat(f, this.literal(this.codePoint())));
+      currentEmpty = this.checkSize(concat(currentEmpty, this.literal(this.codePoint())));
     }
-    return f;
+    return currentEmpty;
   }
 
   parse(literally: boolean): Fragment {
-    const f = literally ? this.quoted() : this.alternation();
-    return this.i < this.src.length ? this.fail('unmatched )') : f;
+    const fragment = literally ? this.quoted() : this.alternation();
+    return this.i < this.src.length ? this.fail('unmatched )') : fragment;
   }
 }
 
@@ -743,7 +751,7 @@ const assemble = (body: Fragment, groups: number): Array<number> => {
 const literalOf = (body: Fragment): Option.Option<string> => {
   const cps = body.code.filter((_, at) => at % WIDTH === 1);
   return body.code.every((op, at) => at % WIDTH !== 0 || op === CHAR) &&
-    Arr.isReadonlyArrayNonEmpty(cps)
+    Array.isReadonlyArrayNonEmpty(cps)
     ? Option.some(String.fromCodePoint(...cps))
     : Option.none();
 };
@@ -764,7 +772,7 @@ export const compile = (
   flags = '',
 ): Result.Result<Regex, string> => {
   const allowed = dialect === 'xpath' ? XPATH_FLAGS : 'i';
-  const unsupported = Array.from(flags).find((flag) => !allowed.includes(flag));
+  const unsupported = globalThis.Array.from(flags).find((flag) => !allowed.includes(flag));
   if (unsupported !== undefined) {
     return Result.fail(`unsupported regular expression flag '${unsupported}'`);
   }
@@ -791,7 +799,7 @@ export const compile = (
         generation: 0,
       };
     },
-    catch: (e) => (e instanceof SyntaxError ? e.message : String(e)),
+    catch: (entry) => (entry instanceof SyntaxError ? entry.message : String(entry)),
   });
 };
 
@@ -842,11 +850,11 @@ const holds = (kind: number, input: string, pos: number): boolean => {
 /** Whether the consuming instruction at `pc` accepts code point `cp` (−1 at the end of input). */
 const accepts = (re: Regex, pc: number, cp: number): boolean => {
   const op = re.code[pc];
-  const a = re.code[pc + 1] ?? 0;
+  const codeEntry = re.code[pc + 1] ?? 0;
   if (cp < 0) return false;
-  if (op === CHAR) return cp === a;
+  if (op === CHAR) return cp === codeEntry;
   if (op === ANY) return true;
-  const predicate = re.predicates[a];
+  const predicate = re.predicates[codeEntry];
   return op === SET && predicate !== undefined && predicate(cp);
 };
 
@@ -884,15 +892,15 @@ const addThread = (
   /** Follows the instruction at `pc` if it consumes nothing; false for one that joins the list. */
   const follow = (pc: number, caps: ReadonlyArray<number>): boolean => {
     const op = code[pc] ?? MATCH;
-    const a = code[pc + 1] ?? 0;
-    if (op === JMP) push(a, caps);
+    const codeEntry = code[pc + 1] ?? 0;
+    if (op === JMP) push(codeEntry, caps);
     else if (op === SPLIT) {
       push(code[pc + 2] ?? 0, caps);
-      push(a, caps);
-    } else if (op === SAVE) push(pc + WIDTH, tracking ? withSlot(caps, a, pos) : caps);
+      push(codeEntry, caps);
+    } else if (op === SAVE) push(pc + WIDTH, tracking ? withSlot(caps, codeEntry, pos) : caps);
     else if (op === MARK || op === CHECK) push(pc + WIDTH, caps);
     else if (op !== ASSERT) return false;
-    else if (holds(a, input, pos)) push(pc + WIDTH, caps);
+    else if (holds(codeEntry, input, pos)) push(pc + WIDTH, caps);
     return true;
   };
   push(pc0, caps0);
@@ -927,7 +935,7 @@ const pike = (
 ): number => {
   const tracking = Option.isSome(captures);
   const initial: ReadonlyArray<number> = tracking
-    ? Array.from({ length: re.slots }, () => -1)
+    ? globalThis.Array.from({ length: re.slots }, () => -1)
     : NO_CAPTURES;
   let current = re.current;
   let next = re.next;
@@ -955,7 +963,7 @@ const pike = (
 
 /** No thread is left and none can start: the search is over. */
 const exhausted = (re: Regex, current: Threads, matched: boolean): boolean =>
-  Arr.isReadonlyArrayEmpty(current.pcs) && (matched || re.anchored);
+  Array.isReadonlyArrayEmpty(current.pcs) && (matched || re.anchored);
 
 /** The code point at `pos`, or -1 at the end of the input. */
 const codePointOr = (input: string, pos: number): number =>
@@ -975,17 +983,18 @@ const stepThreads = (
   initial: ReadonlyArray<number>,
   captures: Option.Option<Array<number>>,
 ): boolean =>
-  live.pcs.some((pc, k) => {
+  live.pcs.some((pc, index) => {
     if (re.code[pc] === MATCH) {
-      if (Option.isSome(captures)) writeCaptures(captures.value, live.caps[k] ?? NO_CAPTURES);
+      if (Option.isSome(captures)) writeCaptures(captures.value, live.caps[index] ?? NO_CAPTURES);
       return true;
     }
-    if (accepts(re, pc, cp)) addThread(re, next, pc + WIDTH, input, after, live.caps[k] ?? initial);
+    if (accepts(re, pc, cp))
+      addThread(re, next, pc + WIDTH, input, after, live.caps[index] ?? initial);
     return false;
   });
 
 const classSet = (negated: boolean, members: string, extra: ReadonlyArray<string>): string =>
-  Arr.isReadonlyArrayEmpty(extra)
+  Array.isReadonlyArrayEmpty(extra)
     ? `[${negated ? '^' : ''}${members}]`
     : unionOf(negated, [...(members === '' ? [] : [`[${members}]`]), ...extra]);
 
@@ -1040,16 +1049,16 @@ class Backtracker {
   backtrack(): boolean {
     let resumed = false;
     for (;;) {
-      const b = this.trail.pop();
-      const a = this.trail.pop();
+      const firstPopValue = this.trail.pop();
+      const secondPopValue = this.trail.pop();
       const kind = this.trail.pop();
-      if (kind === undefined || a === undefined || b === undefined) break;
+      if (kind === undefined || secondPopValue === undefined || firstPopValue === undefined) break;
       if (kind === RESTORE) {
-        this.caps[a] = b;
+        this.caps[secondPopValue] = firstPopValue;
         continue;
       }
-      this.pc = a;
-      this.pos = b;
+      this.pc = secondPopValue;
+      this.pos = firstPopValue;
       resumed = true;
       break;
     }
@@ -1102,22 +1111,22 @@ class Backtracker {
   }
 
   /** Executes a non-consuming instruction; false when it fails here. */
-  advance(op: number, a: number, b: number): boolean {
-    if (op === JMP) this.pc = a;
+  advance(op: number, value: number, second: number): boolean {
+    if (op === JMP) this.pc = value;
     else if (op === SPLIT) {
-      this.trail.push(BRANCH, b, this.pos);
-      this.pc = a;
+      this.trail.push(BRANCH, second, this.pos);
+      this.pc = value;
     } else if (op === SAVE || op === MARK) {
-      this.set(a, this.pos);
+      this.set(value, this.pos);
       this.pc += WIDTH;
-    } else if (op === LOOK) return this.lookahead(a, b === 1);
+    } else if (op === LOOK) return this.lookahead(value, second === 1);
     else {
-      const length = op === BACKREF ? this.backreference(a) : 0;
+      const length = op === BACKREF ? this.backreference(value) : 0;
       const ok =
         op === CHECK
-          ? this.caps[a] !== this.pos
+          ? this.caps[value] !== this.pos
           : op === ASSERT
-            ? holds(a, this.input, this.pos)
+            ? holds(value, this.input, this.pos)
             : length >= 0;
       if (!ok) return false;
       this.pos += length;
@@ -1160,7 +1169,7 @@ const backtrackingSearch = (
   let outcome = UNMATCHED;
   let start = from;
   for (;;) {
-    const caps = Array.from({ length: re.slots }, () => -1);
+    const caps = globalThis.Array.from({ length: re.slots }, () => -1);
     outcome = new Backtracker(re, input, caps, budget, 0, start).run();
     if (outcome === MATCHED) writeCaptures(captures, caps);
     if (outcome !== UNMATCHED || start >= input.length || re.anchored) break;
@@ -1213,13 +1222,13 @@ export const exec = (re: Regex, input: string, from: number, captures: Array<num
     : backtrackingSearch(re, input, from, captures);
 
 /**
- * The text of group `n` in a match, none for a group that took no part.
+ * The text of group `count` in a match, none for a group that took no part.
  *
  * @internal
  */
-export const group = (input: string, captures: Captures, n: number): Option.Option<string> => {
-  const start = captures[n * 2] ?? -1;
-  const end = captures[n * 2 + 1] ?? -1;
+export const group = (input: string, captures: Captures, count: number): Option.Option<string> => {
+  const start = captures[count * 2] ?? -1;
+  const end = captures[count * 2 + 1] ?? -1;
   return start < 0 || end < 0 ? Option.none() : Option.some(input.slice(start, end));
 };
 
@@ -1274,7 +1283,7 @@ const REFERENCE = /\$(\$|&|\d{1,2})/g;
  * @internal
  */
 export const expand = (re: Regex, template: string, input: string, captures: Captures): string => {
-  const text = (n: number): string => Option.getOrElse(group(input, captures, n), () => '');
+  const text = (count: number): string => Option.getOrElse(group(input, captures, count), () => '');
   return template.replace(REFERENCE, (whole: string, reference: string) => {
     if (reference === '$') return '$';
     if (reference === '&') return text(0);

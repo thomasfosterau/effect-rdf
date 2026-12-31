@@ -182,9 +182,9 @@ const nonNegative = (
 ): Effect.Effect<Option.Option<number>, CliError> =>
   Option.match(value, {
     onNone: () => Effect.succeedNone,
-    onSome: (n) =>
-      Number.isInteger(n) && n >= 0
-        ? Effect.succeedSome(n)
+    onSome: (count) =>
+      Number.isInteger(count) && count >= 0
+        ? Effect.succeedSome(count)
         : Effect.fail(new CliError({ message: `--${name} expects a non-negative integer` })),
   });
 
@@ -217,9 +217,9 @@ export const defaults = {
 
 // A limit flag: its default when absent, none when 0.
 const limit = (name: string, value: Option.Option<number>, fallback: number) =>
-  Effect.map(nonNegative(name, value), (n) =>
+  Effect.map(nonNegative(name, value), (option) =>
     Option.filter(
-      Option.orElseSome(n, () => fallback),
+      Option.orElseSome(option, () => fallback),
       (chosen) => chosen !== 0,
     ),
   );
@@ -248,6 +248,7 @@ export const toArguments = (flags: Flags): Effect.Effect<Arguments, CliError> =>
     const updatePath = yield* endpointPath('update-path', flags.updatePath);
     const queryTimeout = yield* limit('timeout', flags.timeout, defaults.timeout);
     const maxResults = yield* limit('max-results', flags.maxResults, defaults.maxResults);
+
     const options: Types.Mutable<Options.Options> = {
       readOnly: !flags.writable,
       cors: flags.cors,
@@ -279,8 +280,8 @@ export const toArguments = (flags: Flags): Effect.Effect<Arguments, CliError> =>
 const fromCliError = (error: CliErrors.CliError): CliError =>
   new CliError({
     message: Match.value(error).pipe(
-      Match.tag('ShowHelp', (help) => help.errors.map((e) => e.message).join('\n')),
-      Match.orElse((e) => e.message),
+      Match.tag('ShowHelp', (help) => help.errors.map((entry) => entry.message).join('\n')),
+      Match.orElse((entry) => entry.message),
     ),
   });
 
@@ -317,7 +318,7 @@ export const parse = (argv: ReadonlyArray<string>): Effect.Effect<Arguments, Cli
           Effect.flatMap(toArguments(flags), (args) => Ref.set(parsed, Option.some(args))),
         );
         yield* Command.runWith(capture, { version: '', renderErrors: false })(argv).pipe(
-          Effect.catchIf(CliErrors.isCliError, (e) => Effect.fail(fromCliError(e))),
+          Effect.catchIf(CliErrors.isCliError, (cliError) => Effect.fail(fromCliError(cliError))),
           // Parsing is programmatic: the help `effect/cli` prints for a usage error stays quiet.
           Effect.provideService(Console.Console, silentConsole),
           Effect.provide(NodeServices.layer),
@@ -354,26 +355,32 @@ export const load = (
         if (Option.isNone(parser)) {
           return yield* new CliError({ message: `Unknown RDF file extension: ${file}` });
         }
-        const cannotRead = (e: PlatformError.PlatformError) =>
-          new CliError({ message: `Cannot read ${file}: ${e.message}` });
+        const cannotRead = (error: PlatformError.PlatformError) =>
+          new CliError({ message: `Cannot read ${file}: ${error.message}` });
         const url = (yield* paths
           .toFileUrl(paths.resolve(file))
-          .pipe(Effect.mapError((e) => cannotRead(new PlatformError.PlatformError(e))))).href;
+          .pipe(
+            Effect.mapError((badArgument) =>
+              cannotRead(new PlatformError.PlatformError(badArgument)),
+            ),
+          )).href;
         const result = yield* Serialization.readFile(file, {
           parser: parser.value,
           baseIri: url,
-        }).pipe(Effect.catchTag('PlatformError', (e) => Effect.fail(cannotRead(e))));
+        }).pipe(Effect.catchTag('PlatformError', (error) => Effect.fail(cannotRead(error))));
         const graph = graphPerFile ? Term.namedNode(url) : undefined;
-        const quads = Array.from(result.dataset, (q) =>
-          graph !== undefined && q.graph._tag === 'DefaultGraph'
-            ? new Term.Quad(q.subject, q.predicate, q.object, graph)
-            : q,
+        const quads = Array.from(result.dataset, (quad) =>
+          graph !== undefined && quad.graph._tag === 'DefaultGraph'
+            ? new Term.Quad(quad.subject, quad.predicate, quad.object, graph)
+            : quad,
         );
         yield* Effect.logInfo(`Loaded ${result.dataset.size} quads from ${file}`);
+
         return quads;
       }),
       { concurrency: 1 },
     );
+
     return Dataset.fromIterable(perFile.flat());
   });
 
@@ -419,6 +426,6 @@ export const run = (
   Command.runWith(command, { version: options?.version ?? 'unknown', renderErrors: false })(
     argv,
   ).pipe(
-    Effect.catchIf(CliErrors.isCliError, (e) => Effect.fail(fromCliError(e))),
+    Effect.catchIf(CliErrors.isCliError, (cliError) => Effect.fail(fromCliError(cliError))),
     Effect.provide(NodeServices.layer),
   );

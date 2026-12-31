@@ -17,7 +17,7 @@
  * @since 0.1.0
  */
 import { Dataset, Rdfs, Term, Vocab, Xsd } from '../index.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import * as Match from 'effect/Match';
@@ -263,7 +263,8 @@ export interface ShapesGraph {
  * @since 0.1.0
  * @category guards
  */
-export const isShapesGraph = (u: unknown): u is ShapesGraph => Predicate.isTagged(u, 'ShapesGraph');
+export const isShapesGraph = (input: unknown): input is ShapesGraph =>
+  Predicate.isTagged(input, 'ShapesGraph');
 
 /**
  * Looks up a shape by its identifier.
@@ -281,7 +282,7 @@ export const get = (self: ShapesGraph, id: Term.Term): Option.Option<Shape> =>
  * @category accessors
  */
 export const targetedShapes = (self: ShapesGraph): ReadonlyArray<Shape> =>
-  self.shapes.filter((s) => !s.deactivated && Arr.isReadonlyArrayNonEmpty(s.targets));
+  self.shapes.filter((shape) => !shape.deactivated && Array.isReadonlyArrayNonEmpty(shape.targets));
 
 /**
  * Whether the shapes graph uses SHACL-SPARQL features (SPARQL constraints,
@@ -292,10 +293,11 @@ export const targetedShapes = (self: ShapesGraph): ReadonlyArray<Shape> =>
  */
 export const usesSparql = (self: ShapesGraph): boolean =>
   self.shapes.some(
-    (s) =>
-      s.targets.some(Predicate.isTagged('SparqlTarget')) ||
-      s.constraints.some(
-        (c) => Predicate.isTagged(c, 'Sparql') || Predicate.isTagged(c, 'Component'),
+    (shape) =>
+      shape.targets.some(Predicate.isTagged('SparqlTarget')) ||
+      shape.constraints.some(
+        (constraint) =>
+          Predicate.isTagged(constraint, 'Sparql') || Predicate.isTagged(constraint, 'Component'),
       ),
   );
 
@@ -365,7 +367,7 @@ class ParseFailure {
 const TRUE = Term.literal('true', xsd.boolean).key;
 
 const nodeKinds: Record.ReadonlyRecord<string, NodeKind> = Record.fromEntries(
-  Arr.map(
+  Array.map(
     [
       'BlankNode',
       'IRI',
@@ -374,7 +376,7 @@ const nodeKinds: Record.ReadonlyRecord<string, NodeKind> = Record.fromEntries(
       'BlankNodeOrLiteral',
       'IRIOrLiteral',
     ] as const,
-    (k) => [SH + k, k] as const,
+    (key) => [SH + key, key] as const,
   ),
 );
 
@@ -465,16 +467,16 @@ export const parseResult = (
 ): Result.Result<ShapesGraph, ShapesGraphError> =>
   Result.try({
     try: () => parseUnsafe(dataset),
-    catch: (e) => {
-      if (e instanceof ParseFailure) {
+    catch: (entry) => {
+      if (entry instanceof ParseFailure) {
         return new ShapesGraphError(
-          Option.match(e.node, {
-            onNone: () => ({ message: e.message }),
-            onSome: (node) => ({ message: e.message, node: node.key }),
+          Option.match(entry.node, {
+            onNone: () => ({ message: entry.message }),
+            onSome: (node) => ({ message: entry.message, node: node.key }),
           }),
         );
       }
-      throw e;
+      throw entry;
     },
   });
 
@@ -493,30 +495,41 @@ const failShapes = (message: string, node?: Term.Term): never => {
   throw new ParseFailure(message, Option.fromUndefinedOr(node));
 };
 
-const isTrue = (t: Term.Term): boolean => t.key === TRUE;
+const isTrue = (term: Term.Term): boolean => term.key === TRUE;
 
-const isTrueOption = (t: Option.Option<Term.Term>): boolean => Option.exists(t, isTrue);
+const isTrueOption = (option: Option.Option<Term.Term>): boolean => Option.exists(option, isTrue);
 
-const shapeRef = (owner: Term.Term, p: Term.NamedNode, t: Term.Term): ShapeId =>
-  isShapeId(t)
-    ? t
-    : failShapes(`the value of ${p.key} on ${owner.key} must be an IRI or blank node`, owner);
+const shapeRef = (owner: Term.Term, namedNode: Term.NamedNode, term: Term.Term): ShapeId =>
+  isShapeId(term)
+    ? term
+    : failShapes(
+        `the value of ${namedNode.key} on ${owner.key} must be an IRI or blank node`,
+        owner,
+      );
 
-const resourceOf = (owner: Term.Term, t: Term.Term, message: string): Term.Resource =>
-  Term.isResource(t) ? t : failShapes(message, owner);
+const resourceOf = (owner: Term.Term, term: Term.Term, message: string): Term.Resource =>
+  Term.isResource(term) ? term : failShapes(message, owner);
 
-const iriOf = (owner: Term.Term, p: Term.NamedNode, t: Term.Term): Term.NamedNode =>
-  Term.isNamedNode(t)
-    ? t
-    : failShapes(`the value of ${p.key} on ${owner.key} must be an IRI`, owner);
+const iriOf = (owner: Term.Term, namedNode: Term.NamedNode, term: Term.Term): Term.NamedNode =>
+  Term.isNamedNode(term)
+    ? term
+    : failShapes(`the value of ${namedNode.key} on ${owner.key} must be an IRI`, owner);
 
-const nonNegativeInteger = (owner: Term.Term, p: Term.NamedNode, t: Term.Term): number => {
-  if (Term.isLiteral(t) && Xsd.isIntegerDatatype(t.datatype.value) && Xsd.isWellFormed(t)) {
-    const n = Number(t.value);
-    if (n >= 0) return n;
+const nonNegativeInteger = (
+  owner: Term.Term,
+  namedNode: Term.NamedNode,
+  term: Term.Term,
+): number => {
+  if (
+    Term.isLiteral(term) &&
+    Xsd.isIntegerDatatype(term.datatype.value) &&
+    Xsd.isWellFormed(term)
+  ) {
+    const count = Number(term.value);
+    if (count >= 0) return count;
   }
   return failShapes(
-    `the value of ${p.key} on ${owner.key} must be a non-negative xsd:integer`,
+    `the value of ${namedNode.key} on ${owner.key} must be a non-negative xsd:integer`,
     owner,
   );
 };
@@ -533,197 +546,212 @@ interface Reader {
   readonly single: (s: Term.Term, p: Term.NamedNode) => Option.Option<Term.GroundTerm>;
 }
 
-const makeReader = (g: Dataset.Dataset): Reader => {
-  const objects = (s: Term.Term, p: Term.NamedNode): ReadonlyArray<Term.GroundTerm> =>
-    isShapeId(s) ? Dataset.objectsOf(g, s, p) : [];
+const makeReader = (dataset: Dataset.Dataset): Reader => {
+  const objects = (term: Term.Term, namedNode: Term.NamedNode): ReadonlyArray<Term.GroundTerm> =>
+    isShapeId(term) ? Dataset.objectsOf(dataset, term, namedNode) : [];
   const list = (
     owner: Term.Term,
     head: Term.Term,
-    p: Term.NamedNode,
+    namedNode: Term.NamedNode,
   ): ReadonlyArray<Term.GroundTerm> => {
-    const items = Term.isObject(head) ? Dataset.list(g, head) : Option.none();
+    const items = Term.isObject(head) ? Dataset.list(dataset, head) : Option.none();
     if (Option.isNone(items))
       return failShapes(
-        `the value of ${p.key} on ${owner.key} must be a well-formed RDF list`,
+        `the value of ${namedNode.key} on ${owner.key} must be a well-formed RDF list`,
         owner,
       );
     return items.value;
   };
-  const single = (s: Term.Term, p: Term.NamedNode): Option.Option<Term.GroundTerm> => {
-    const vs = objects(s, p);
-    if (vs.length > 1) failShapes(`${s.key} has more than one value for ${p.key}`, s);
-    return Arr.head(vs);
+  const single = (term: Term.Term, namedNode: Term.NamedNode): Option.Option<Term.GroundTerm> => {
+    const vs = objects(term, namedNode);
+    if (vs.length > 1) failShapes(`${term.key} has more than one value for ${namedNode.key}`, term);
+    return Array.head(vs);
   };
-  return { g, objects, list, single };
+  return { g: dataset, objects, list, single };
 };
 
 // --- Custom constraint components -------------------------------------------
 
-const parameterPath = (r: Reader, c: Term.Term, param: Term.GroundTerm): Term.NamedNode =>
-  Option.getOrElse(Option.filter(r.single(param, sh.path), Term.isNamedNode), () =>
-    failShapes(`parameter ${param.key} of ${c.key} must have an IRI sh:path`, param),
+const parameterPath = (reader: Reader, term: Term.Term, param: Term.GroundTerm): Term.NamedNode =>
+  Option.getOrElse(Option.filter(reader.single(param, sh.path), Term.isNamedNode), () =>
+    failShapes(`parameter ${param.key} of ${term.key} must have an IRI sh:path`, param),
   );
 
-const componentDeclarations = (r: Reader): ReadonlyArray<ComponentDeclaration> =>
-  Arr.flatMap(Rdfs.instancesOf(r.g, sh.ConstraintComponent), (c) => {
-    if (!isShapeId(c) || (Term.isNamedNode(c) && c.value.startsWith(SH))) return [];
-    const parameters = Arr.map(r.objects(c, sh.parameter), (param) => {
-      const path = parameterPath(r, c, param);
-      return { path, optional: isTrueOption(r.single(param, sh.optional)) };
+const componentDeclarations = (reader: Reader): ReadonlyArray<ComponentDeclaration> =>
+  Array.flatMap(Rdfs.instancesOf(reader.g, sh.ConstraintComponent), (subject) => {
+    if (!isShapeId(subject) || (Term.isNamedNode(subject) && subject.value.startsWith(SH)))
+      return [];
+    const parameters = Array.map(reader.objects(subject, sh.parameter), (param) => {
+      const path = parameterPath(reader, subject, param);
+      return { path, optional: isTrueOption(reader.single(param, sh.optional)) };
     });
-    const mandatory = Arr.map(
-      Arr.filter(parameters, (p) => !p.optional),
-      (p) => p.path,
+    const mandatory = Array.map(
+      Array.filter(parameters, (parameter) => !parameter.optional),
+      (parameter) => parameter.path,
     );
-    const optional = Arr.map(
-      Arr.filter(parameters, (p) => p.optional),
-      (p) => p.path,
+    const optional = Array.map(
+      Array.filter(parameters, (parameter) => parameter.optional),
+      (parameter) => parameter.path,
     );
-    return Arr.isReadonlyArrayNonEmpty(mandatory) ? [{ component: c, mandatory, optional }] : [];
+    return Array.isReadonlyArrayNonEmpty(mandatory)
+      ? [{ component: subject, mandatory, optional }]
+      : [];
   });
 
 // --- Collect shapes (§2.1) --------------------------------------------------
 
 const collectCandidates = (
-  r: Reader,
+  reader: Reader,
   components: ReadonlyArray<ComponentDeclaration>,
 ): ReadonlyArray<ShapeId> => {
   const candidates = MutableHashMap.empty<string, ShapeId>();
-  const addCandidate = (t: Term.Term, reason: string) => {
-    if (!isShapeId(t)) failShapes(`${t.key} cannot be a shape (${reason})`, t);
-    else if (!MutableHashMap.has(candidates, t.key)) MutableHashMap.set(candidates, t.key, t);
+  const addCandidate = (term: Term.Term, reason: string) => {
+    if (!isShapeId(term)) failShapes(`${term.key} cannot be a shape (${reason})`, term);
+    else if (!MutableHashMap.has(candidates, term.key))
+      MutableHashMap.set(candidates, term.key, term);
   };
-  Arr.forEach([sh.NodeShape, sh.PropertyShape], (cls) =>
-    Arr.forEach(Rdfs.instancesOf(r.g, cls), (s) => addCandidate(s, `instance of ${cls.key}`)),
+  Array.forEach([sh.NodeShape, sh.PropertyShape], (cls) =>
+    Array.forEach(Rdfs.instancesOf(reader.g, cls), (subject) =>
+      addCandidate(subject, `instance of ${cls.key}`),
+    ),
   );
   const subjectTriggers = [
     ...targetPredicates,
     ...coreParameters,
-    ...components.flatMap((c) => c.mandatory),
+    ...components.flatMap((component) => component.mandatory),
   ];
-  Arr.forEach(subjectTriggers, (p) =>
-    Arr.forEach(Dataset.match(r.g, { predicate: p }), (q) => {
-      if (!Term.isTriple(q.subject)) addCandidate(q.subject, `subject of ${p.key}`);
+  Array.forEach(subjectTriggers, (subjectTrigger) =>
+    Array.forEach(Dataset.match(reader.g, { predicate: subjectTrigger }), (quad) => {
+      if (!Term.isTriple(quad.subject))
+        addCandidate(quad.subject, `subject of ${subjectTrigger.key}`);
     }),
   );
-  Arr.forEach([sh.node, sh.property, sh.qualifiedValueShape, sh.not], (p) =>
-    Arr.forEach(Dataset.match(r.g, { predicate: p }), (q) =>
-      addCandidate(q.object, `value of ${p.key}`),
+  Array.forEach([sh.node, sh.property, sh.qualifiedValueShape, sh.not], (namedNode) =>
+    Array.forEach(Dataset.match(reader.g, { predicate: namedNode }), (quad) =>
+      addCandidate(quad.object, `value of ${namedNode.key}`),
     ),
   );
-  Arr.forEach([sh.and, sh.or, sh.xone], (p) =>
-    Arr.forEach(Dataset.match(r.g, { predicate: p }), (q) =>
-      Arr.forEach(r.list(q.subject, q.object, p), (member) =>
-        addCandidate(member, `member of ${p.key}`),
+  Array.forEach([sh.and, sh.or, sh.xone], (namedNode) =>
+    Array.forEach(Dataset.match(reader.g, { predicate: namedNode }), (quad) =>
+      Array.forEach(reader.list(quad.subject, quad.object, namedNode), (member) =>
+        addCandidate(member, `member of ${namedNode.key}`),
       ),
     ),
   );
-  return Arr.sort(MutableHashMap.values(candidates), Term.compare);
+  return Array.sort(MutableHashMap.values(candidates), Term.compare);
 };
 
 // --- Parse each shape -------------------------------------------------------
 
 const parseTargets = (
-  r: Reader,
+  reader: Reader,
   id: ShapeId,
   classInstances: MutableHashSet.MutableHashSet<string>,
 ): ReadonlyArray<Target> => [
-  ...Arr.map(objects(r, id, sh.targetNode), (node): Target => ({ _tag: 'TargetNode', node })),
-  ...Arr.map(objects(r, id, sh.targetClass), (c): Target => ({
+  ...Array.map(objects(reader, id, sh.targetNode), (node): Target => ({
+    _tag: 'TargetNode',
+    node,
+  })),
+  ...Array.map(objects(reader, id, sh.targetClass), (groundTerm): Target => ({
     _tag: 'TargetClass',
-    class: resourceOf(id, c, `the value of sh:targetClass on ${id.key} must be an IRI`),
+    class: resourceOf(id, groundTerm, `the value of sh:targetClass on ${id.key} must be an IRI`),
     implicit: false,
   })),
   ...(Term.isNamedNode(id) && MutableHashSet.has(classInstances, id.key)
     ? [{ _tag: 'TargetClass', class: id, implicit: true } satisfies Target]
     : []),
-  ...Arr.map(objects(r, id, sh.targetSubjectsOf), (p): Target => ({
+  ...Array.map(objects(reader, id, sh.targetSubjectsOf), (groundTerm): Target => ({
     _tag: 'TargetSubjectsOf',
-    predicate: iriOf(id, sh.targetSubjectsOf, p),
+    predicate: iriOf(id, sh.targetSubjectsOf, groundTerm),
   })),
-  ...Arr.map(objects(r, id, sh.targetObjectsOf), (p): Target => ({
+  ...Array.map(objects(reader, id, sh.targetObjectsOf), (groundTerm): Target => ({
     _tag: 'TargetObjectsOf',
-    predicate: iriOf(id, sh.targetObjectsOf, p),
+    predicate: iriOf(id, sh.targetObjectsOf, groundTerm),
   })),
-  ...Arr.map(objects(r, id, sh.target), (node): Target => ({ _tag: 'SparqlTarget', node })),
+  ...Array.map(objects(reader, id, sh.target), (node): Target => ({ _tag: 'SparqlTarget', node })),
 ];
 
-const objects = (r: Reader, s: Term.Term, p: Term.NamedNode) => r.objects(s, p);
+const objects = (reader: Reader, term: Term.Term, namedNode: Term.NamedNode) =>
+  reader.objects(term, namedNode);
 
-const valueConstraints = (r: Reader, id: ShapeId): ReadonlyArray<Constraint> => [
-  ...Arr.map(objects(r, id, sh.class), (c): Constraint => ({
+const valueConstraints = (reader: Reader, id: ShapeId): ReadonlyArray<Constraint> => [
+  ...Array.map(objects(reader, id, sh.class), (groundTerm): Constraint => ({
     _tag: 'Class',
-    class: resourceOf(id, c, `the value of sh:class on ${id.key} must be an IRI`),
+    class: resourceOf(id, groundTerm, `the value of sh:class on ${id.key} must be an IRI`),
   })),
-  ...Arr.map(objects(r, id, sh.datatype), (d): Constraint => ({
+  ...Array.map(objects(reader, id, sh.datatype), (groundTerm): Constraint => ({
     _tag: 'Datatype',
-    datatype: iriOf(id, sh.datatype, d),
+    datatype: iriOf(id, sh.datatype, groundTerm),
   })),
-  ...Arr.map(objects(r, id, sh.nodeKind), (k): Constraint => ({
+  ...Array.map(objects(reader, id, sh.nodeKind), (groundTerm): Constraint => ({
     _tag: 'NodeKind',
-    nodeKind: Option.getOrElse(Record.get(nodeKinds, Term.isNamedNode(k) ? k.value : ''), () =>
-      failShapes(`${k.key} is not a valid sh:nodeKind`, id),
+    nodeKind: Option.getOrElse(
+      Record.get(nodeKinds, Term.isNamedNode(groundTerm) ? groundTerm.value : ''),
+      () => failShapes(`${groundTerm.key} is not a valid sh:nodeKind`, id),
     ),
   })),
-  ...Arr.map(objects(r, id, sh.minCount), (n): Constraint => ({
+  ...Array.map(objects(reader, id, sh.minCount), (groundTerm): Constraint => ({
     _tag: 'MinCount',
-    minCount: nonNegativeInteger(id, sh.minCount, n),
+    minCount: nonNegativeInteger(id, sh.minCount, groundTerm),
   })),
-  ...Arr.map(objects(r, id, sh.maxCount), (n): Constraint => ({
+  ...Array.map(objects(reader, id, sh.maxCount), (groundTerm): Constraint => ({
     _tag: 'MaxCount',
-    maxCount: nonNegativeInteger(id, sh.maxCount, n),
+    maxCount: nonNegativeInteger(id, sh.maxCount, groundTerm),
   })),
-  ...Arr.flatMap(rangeParameters, ([p, tag]) =>
-    Arr.map(objects(r, id, p), (v): Constraint =>
-      Term.isLiteral(v)
-        ? { _tag: tag, value: v }
-        : failShapes(`the value of ${p.key} on ${id.key} must be a literal`, id),
+  ...Array.flatMap(rangeParameters, ([namedNode, tag]) =>
+    Array.map(objects(reader, id, namedNode), (groundTerm): Constraint =>
+      Term.isLiteral(groundTerm)
+        ? { _tag: tag, value: groundTerm }
+        : failShapes(`the value of ${namedNode.key} on ${id.key} must be a literal`, id),
     ),
   ),
-  ...Arr.map(objects(r, id, sh.minLength), (n): Constraint => ({
+  ...Array.map(objects(reader, id, sh.minLength), (groundTerm): Constraint => ({
     _tag: 'MinLength',
-    minLength: nonNegativeInteger(id, sh.minLength, n),
+    minLength: nonNegativeInteger(id, sh.minLength, groundTerm),
   })),
-  ...Arr.map(objects(r, id, sh.maxLength), (n): Constraint => ({
+  ...Array.map(objects(reader, id, sh.maxLength), (groundTerm): Constraint => ({
     _tag: 'MaxLength',
-    maxLength: nonNegativeInteger(id, sh.maxLength, n),
+    maxLength: nonNegativeInteger(id, sh.maxLength, groundTerm),
   })),
-  ...patternConstraints(r, id),
-  ...Arr.map(objects(r, id, sh.languageIn), (l): Constraint => ({
+  ...patternConstraints(reader, id),
+  ...Array.map(objects(reader, id, sh.languageIn), (groundTerm): Constraint => ({
     _tag: 'LanguageIn',
-    languages: Arr.map(r.list(id, l, sh.languageIn), (t) =>
-      Term.isLiteral(t)
-        ? t.value
+    languages: Array.map(reader.list(id, groundTerm, sh.languageIn), (target) =>
+      Term.isLiteral(target)
+        ? target.value
         : failShapes(`sh:languageIn members of ${id.key} must be literals`, id),
     ),
   })),
-  ...Arr.flatMap(objects(r, id, sh.uniqueLang), (u): ReadonlyArray<Constraint> =>
-    isTrue(u) ? [{ _tag: 'UniqueLang' }] : [],
+  ...Array.flatMap(objects(reader, id, sh.uniqueLang), (groundTerm): ReadonlyArray<Constraint> =>
+    isTrue(groundTerm) ? [{ _tag: 'UniqueLang' }] : [],
   ),
-  ...Arr.flatMap(pairParameters, ([p, tag]) =>
-    Arr.map(objects(r, id, p), (v): Constraint => ({ _tag: tag, predicate: iriOf(id, p, v) })),
+  ...Array.flatMap(pairParameters, ([namedNode, tag]) =>
+    Array.map(objects(reader, id, namedNode), (groundTerm): Constraint => ({
+      _tag: tag,
+      predicate: iriOf(id, namedNode, groundTerm),
+    })),
   ),
 ];
 
-const patternConstraints = (r: Reader, id: ShapeId): ReadonlyArray<Constraint> => {
-  const patterns = objects(r, id, sh.pattern);
-  if (Arr.isReadonlyArrayEmpty(patterns)) return [];
-  const flags = Option.match(r.single(id, sh.flags), {
+const patternConstraints = (reader: Reader, id: ShapeId): ReadonlyArray<Constraint> => {
+  const patterns = objects(reader, id, sh.pattern);
+  if (Array.isReadonlyArrayEmpty(patterns)) return [];
+  const flags = Option.match(reader.single(id, sh.flags), {
     onNone: () => '',
-    onSome: (f) =>
-      Term.isLiteral(f)
-        ? f.value
+    onSome: (groundTerm) =>
+      Term.isLiteral(groundTerm)
+        ? groundTerm.value
         : failShapes(`the value of sh:flags on ${id.key} must be a literal`, id),
   });
-  return Arr.map(patterns, (p): Constraint => {
-    if (!Term.isLiteral(p))
+  return Array.map(patterns, (pattern): Constraint => {
+    if (!Term.isLiteral(pattern))
       return failShapes(`the value of sh:pattern on ${id.key} must be a literal`, id);
-    return Result.match(Regex.compileCached(p.value, 'xpath', flags), {
+    return Result.match(Regex.compileCached(pattern.value, 'xpath', flags), {
       onFailure: (error) =>
         failShapes(`invalid regular expression: ${error} (sh:pattern on ${id.key})`, id),
       onSuccess: (regex) => ({
         _tag: 'Pattern',
-        pattern: p.value,
+        pattern: pattern.value,
         flags,
         test: (value) => Regex.test(regex, value),
       }),
@@ -731,61 +759,65 @@ const patternConstraints = (r: Reader, id: ShapeId): ReadonlyArray<Constraint> =
   });
 };
 
-const shapeConstraints = (r: Reader, id: ShapeId): ReadonlyArray<Constraint> => [
-  ...Arr.map(objects(r, id, sh.not), (s): Constraint => ({
+const shapeConstraints = (reader: Reader, id: ShapeId): ReadonlyArray<Constraint> => [
+  ...Array.map(objects(reader, id, sh.not), (groundTerm): Constraint => ({
     _tag: 'Not',
-    shape: shapeRef(id, sh.not, s),
+    shape: shapeRef(id, sh.not, groundTerm),
   })),
-  ...Arr.flatMap(logicalParameters, ([p, tag]) =>
-    Arr.map(objects(r, id, p), (l): Constraint => ({
+  ...Array.flatMap(logicalParameters, ([namedNode, tag]) =>
+    Array.map(objects(reader, id, namedNode), (groundTerm): Constraint => ({
       _tag: tag,
-      shapes: r.list(id, l, p).map((m) => shapeRef(id, p, m)),
+      shapes: reader.list(id, groundTerm, namedNode).map((match) => shapeRef(id, namedNode, match)),
     })),
   ),
-  ...Arr.map(objects(r, id, sh.node), (s): Constraint => ({
+  ...Array.map(objects(reader, id, sh.node), (groundTerm): Constraint => ({
     _tag: 'Node',
-    shape: shapeRef(id, sh.node, s),
+    shape: shapeRef(id, sh.node, groundTerm),
   })),
-  ...Arr.map(objects(r, id, sh.property), (s): Constraint => ({
+  ...Array.map(objects(reader, id, sh.property), (groundTerm): Constraint => ({
     _tag: 'Property',
-    shape: shapeRef(id, sh.property, s),
+    shape: shapeRef(id, sh.property, groundTerm),
   })),
 ];
 
 /** The other qualified value shapes of the property shapes beside `id`. */
-const siblingShapes = (r: Reader, id: ShapeId, q: ShapeId): ReadonlyArray<ShapeId> => {
+const siblingShapes = (reader: Reader, id: ShapeId, shapeId: ShapeId): ReadonlyArray<ShapeId> => {
   const siblings = MutableHashMap.empty<string, ShapeId>();
-  Arr.forEach(Dataset.subjectsOf(r.g, sh.property, id), (parent) =>
-    Arr.forEach(objects(r, parent, sh.property), (sibling) =>
-      Arr.forEach(objects(r, sibling, sh.qualifiedValueShape), (sq) => {
-        if (sq.key !== q.key && isShapeId(sq)) MutableHashMap.set(siblings, sq.key, sq);
+  Array.forEach(Dataset.subjectsOf(reader.g, sh.property, id), (parent) =>
+    Array.forEach(objects(reader, parent, sh.property), (sibling) =>
+      Array.forEach(objects(reader, sibling, sh.qualifiedValueShape), (sq) => {
+        if (sq.key !== shapeId.key && isShapeId(sq)) MutableHashMap.set(siblings, sq.key, sq);
       }),
     ),
   );
-  return Arr.fromIterable(MutableHashMap.values(siblings));
+  return Array.fromIterable(MutableHashMap.values(siblings));
 };
 
-const qualifiedConstraints = (r: Reader, id: ShapeId): ReadonlyArray<Constraint> => {
-  const qualifiedShapes = objects(r, id, sh.qualifiedValueShape);
-  if (Arr.isReadonlyArrayEmpty(qualifiedShapes)) return [];
-  const minNode = r.single(id, sh.qualifiedMinCount);
-  const maxNode = r.single(id, sh.qualifiedMaxCount);
-  const disjoint = isTrueOption(r.single(id, sh.qualifiedValueShapesDisjoint));
-  return Arr.flatMap(qualifiedShapes, (qNode) => {
-    const q = shapeRef(id, sh.qualifiedValueShape, qNode);
-    const common = { shape: q, disjoint, siblings: disjoint ? siblingShapes(r, id, q) : [] };
+const qualifiedConstraints = (reader: Reader, id: ShapeId): ReadonlyArray<Constraint> => {
+  const qualifiedShapes = objects(reader, id, sh.qualifiedValueShape);
+  if (Array.isReadonlyArrayEmpty(qualifiedShapes)) return [];
+  const minNode = reader.single(id, sh.qualifiedMinCount);
+  const maxNode = reader.single(id, sh.qualifiedMaxCount);
+  const disjoint = isTrueOption(reader.single(id, sh.qualifiedValueShapesDisjoint));
+  return Array.flatMap(qualifiedShapes, (qNode) => {
+    const shapeId = shapeRef(id, sh.qualifiedValueShape, qNode);
+    const common = {
+      shape: shapeId,
+      disjoint,
+      siblings: disjoint ? siblingShapes(reader, id, shapeId) : [],
+    };
     return [
       ...Option.toArray(
-        Option.map(minNode, (n): Constraint => ({
+        Option.map(minNode, (groundTerm): Constraint => ({
           _tag: 'QualifiedMinCount',
-          count: nonNegativeInteger(id, sh.qualifiedMinCount, n),
+          count: nonNegativeInteger(id, sh.qualifiedMinCount, groundTerm),
           ...common,
         })),
       ),
       ...Option.toArray(
-        Option.map(maxNode, (n): Constraint => ({
+        Option.map(maxNode, (groundTerm): Constraint => ({
           _tag: 'QualifiedMaxCount',
-          count: nonNegativeInteger(id, sh.qualifiedMaxCount, n),
+          count: nonNegativeInteger(id, sh.qualifiedMaxCount, groundTerm),
           ...common,
         })),
       ),
@@ -793,58 +825,67 @@ const qualifiedConstraints = (r: Reader, id: ShapeId): ReadonlyArray<Constraint>
   });
 };
 
-const closedConstraints = (r: Reader, id: ShapeId): ReadonlyArray<Constraint> => {
-  if (!isTrueOption(r.single(id, sh.closed))) return [];
-  const ignoredProperties = Option.match(r.single(id, sh.ignoredProperties), {
+const closedConstraints = (reader: Reader, id: ShapeId): ReadonlyArray<Constraint> => {
+  if (!isTrueOption(reader.single(id, sh.closed))) return [];
+  const ignoredProperties = Option.match(reader.single(id, sh.ignoredProperties), {
     onNone: (): ReadonlyArray<Term.NamedNode> => [],
     onSome: (node) =>
-      Arr.map(r.list(id, node, sh.ignoredProperties), (t) => iriOf(id, sh.ignoredProperties, t)),
+      Array.map(reader.list(id, node, sh.ignoredProperties), (groundTerm) =>
+        iriOf(id, sh.ignoredProperties, groundTerm),
+      ),
   });
   const allowed = MutableHashMap.empty<string, Term.NamedNode>();
-  Arr.forEach(objects(r, id, sh.property), (p) =>
-    Arr.forEach(objects(r, p, sh.path), (path) => {
+  Array.forEach(objects(reader, id, sh.property), (groundTerm) =>
+    Array.forEach(objects(reader, groundTerm, sh.path), (path) => {
       if (Term.isNamedNode(path)) MutableHashMap.set(allowed, path.key, path);
     }),
   );
-  Arr.forEach(ignoredProperties, (p) => {
-    MutableHashMap.set(allowed, p.key, p);
+  Array.forEach(ignoredProperties, (ignoredProperty) => {
+    MutableHashMap.set(allowed, ignoredProperty.key, ignoredProperty);
   });
   return [
     {
       _tag: 'Closed',
       ignoredProperties,
-      allowedProperties: Arr.fromIterable(MutableHashMap.values(allowed)),
+      allowedProperties: Array.fromIterable(MutableHashMap.values(allowed)),
     },
   ];
 };
 
-const sparqlConstraints = (r: Reader, id: ShapeId): ReadonlyArray<Constraint> =>
-  Arr.flatMap(objects(r, id, sh.sparql), (s): ReadonlyArray<Constraint> => {
-    if (!isShapeId(s))
+const sparqlConstraints = (reader: Reader, id: ShapeId): ReadonlyArray<Constraint> =>
+  Array.flatMap(objects(reader, id, sh.sparql), (groundTerm): ReadonlyArray<Constraint> => {
+    if (!isShapeId(groundTerm))
       return failShapes(`the value of sh:sparql on ${id.key} must be an IRI or blank node`, id);
-    return isTrueOption(r.single(s, sh.deactivated)) ? [] : [{ _tag: 'Sparql', node: s }];
+    return isTrueOption(reader.single(groundTerm, sh.deactivated))
+      ? []
+      : [{ _tag: 'Sparql', node: groundTerm }];
   });
 
 const noParameters: ReadonlyArray<ReadonlyArray<ComponentParameter>> = [[]];
 
 const componentConstraints = (
-  r: Reader,
+  reader: Reader,
   id: ShapeId,
   components: ReadonlyArray<ComponentDeclaration>,
 ): ReadonlyArray<Constraint> =>
-  Arr.flatMap(components, (decl): ReadonlyArray<Constraint> => {
-    const bindings = Arr.map(
+  Array.flatMap(components, (decl): ReadonlyArray<Constraint> => {
+    const bindings = Array.map(
       [...decl.mandatory, ...decl.optional],
-      (p) => [p, objects(r, id, p)] as const,
+      (namedNode) => [namedNode, objects(reader, id, namedNode)] as const,
     );
-    if (decl.mandatory.some((p) => Arr.isReadonlyArrayEmpty(objects(r, id, p)))) return [];
+    if (
+      decl.mandatory.some((namedNode) => Array.isReadonlyArrayEmpty(objects(reader, id, namedNode)))
+    )
+      return [];
     // One constraint per combination of parameter values.
-    const combos = Arr.reduce(bindings, noParameters, (acc, [path, values]) =>
-      Arr.isReadonlyArrayEmpty(values)
+    const combos = Array.reduce(bindings, noParameters, (acc, [path, values]) =>
+      Array.isReadonlyArrayEmpty(values)
         ? acc
-        : Arr.flatMap(acc, (combo) => values.map((value) => Arr.append(combo, { path, value }))),
+        : Array.flatMap(acc, (combo) =>
+            values.map((value) => Array.append(combo, { path, value })),
+          ),
     );
-    return Arr.map(combos, (parameters): Constraint => ({
+    return Array.map(combos, (parameters): Constraint => ({
       _tag: 'Component',
       component: decl.component,
       parameters,
@@ -852,37 +893,40 @@ const componentConstraints = (
   });
 
 const parseShape = (
-  r: Reader,
+  reader: Reader,
   components: ReadonlyArray<ComponentDeclaration>,
   classInstances: MutableHashSet.MutableHashSet<string>,
   id: ShapeId,
 ): Shape => {
-  const targets = parseTargets(r, id, classInstances);
+  const targets = parseTargets(reader, id, classInstances);
 
   // Shape characteristics
-  const severity = Option.match(r.single(id, sh.severity), {
+  const severity = Option.match(reader.single(id, sh.severity), {
     onNone: () => sh.Violation,
     onSome: (node) => iriOf(id, sh.severity, node),
   });
-  const messages = objects(r, id, sh.message).filter(Term.isLiteral);
-  const deactivated = isTrueOption(r.single(id, sh.deactivated));
+  const messages = objects(reader, id, sh.message).filter(Term.isLiteral);
+  const deactivated = isTrueOption(reader.single(id, sh.deactivated));
 
   const constraints: ReadonlyArray<Constraint> = [
-    ...valueConstraints(r, id),
-    ...shapeConstraints(r, id),
-    ...qualifiedConstraints(r, id),
-    ...closedConstraints(r, id),
-    ...Arr.map(objects(r, id, sh.hasValue), (v): Constraint => ({ _tag: 'HasValue', value: v })),
-    ...Arr.map(objects(r, id, sh.in), (l): Constraint => ({
-      _tag: 'In',
-      values: r.list(id, l, sh.in),
+    ...valueConstraints(reader, id),
+    ...shapeConstraints(reader, id),
+    ...qualifiedConstraints(reader, id),
+    ...closedConstraints(reader, id),
+    ...Array.map(objects(reader, id, sh.hasValue), (groundTerm): Constraint => ({
+      _tag: 'HasValue',
+      value: groundTerm,
     })),
-    ...sparqlConstraints(r, id),
-    ...componentConstraints(r, id, components),
+    ...Array.map(objects(reader, id, sh.in), (groundTerm): Constraint => ({
+      _tag: 'In',
+      values: reader.list(id, groundTerm, sh.in),
+    })),
+    ...sparqlConstraints(reader, id),
+    ...componentConstraints(reader, id, components),
   ];
 
   // Property shape?
-  return Option.match(r.single(id, sh.path), {
+  return Option.match(reader.single(id, sh.path), {
     onNone: (): Shape => ({
       _tag: 'NodeShape',
       id,
@@ -895,7 +939,7 @@ const parseShape = (
     onSome: (pathNode): Shape => ({
       _tag: 'PropertyShape',
       id,
-      path: Result.getOrElse(Path.fromRdf(r.g, pathNode), (failure) =>
+      path: Result.getOrElse(Path.fromRdf(reader.g, pathNode), (failure) =>
         failShapes(`ill-formed sh:path of ${id.key}: ${failure.message}`, id),
       ),
       targets,
@@ -907,14 +951,14 @@ const parseShape = (
   });
 };
 
-const parseUnsafe = (g: Dataset.Dataset): ShapesGraph => {
-  const r = makeReader(g);
-  const components = componentDeclarations(r);
-  const candidates = collectCandidates(r, components);
+const parseUnsafe = (dataset: Dataset.Dataset): ShapesGraph => {
+  const reader = makeReader(dataset);
+  const components = componentDeclarations(reader);
+  const candidates = collectCandidates(reader, components);
   const classInstances = MutableHashSet.fromIterable(
-    Arr.map(Rdfs.instancesOf(g, rdfs.Class), (c) => c.key),
+    Array.map(Rdfs.instancesOf(dataset, rdfs.Class), (subject) => subject.key),
   );
-  const shapes = Arr.map(candidates, (id) => parseShape(r, components, classInstances, id));
-  const index = HashMap.fromIterable(shapes.map((s) => [s.id.key, s] as const));
-  return { _tag: 'ShapesGraph', dataset: g, shapes, index };
+  const shapes = Array.map(candidates, (id) => parseShape(reader, components, classInstances, id));
+  const index = HashMap.fromIterable(shapes.map((shape) => [shape.id.key, shape] as const));
+  return { _tag: 'ShapesGraph', dataset, shapes, index };
 };

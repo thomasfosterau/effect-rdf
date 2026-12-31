@@ -14,18 +14,18 @@ const Variable = Schema.Literals(['s', 'x1', '_', '1st', 'é', 'a_b', '\u{1d11e}
 // Queries and updates built around generated terms (core's arbitraries, whose pools hold values
 // that need escaping), in the positions SPARQL allows each kind.
 const texts = (
-  v: string,
-  s: string,
-  p: string,
-  o: string,
+  text: string,
+  state: string,
+  path: string,
+  output: string,
   value: string,
 ): ReadonlyArray<string> => [
-  `SELECT ?${v} WHERE { ?${v} ${p} ${o} }`,
-  `SELECT * WHERE { ${s} ?${v} ${o} FILTER(?${v} != ${value}) }`,
-  `CONSTRUCT { ${s} ${p} ?${v} } WHERE { OPTIONAL { ${s} ${p} ?${v} } BIND(${value} AS ?b) }`,
-  `ASK { GRAPH ?g { ?${v} ${p} ${o} } VALUES ?${v} { ${value} UNDEF } }`,
-  `INSERT DATA { GRAPH ${p} { ${s} ${p} ${o} } }`,
-  `DELETE { ?${v} ${p} ${value} } INSERT { ${s} ${p} ${o} } WHERE { ?${v} ${p} ${value} }`,
+  `SELECT ?${text} WHERE { ?${text} ${path} ${output} }`,
+  `SELECT * WHERE { ${state} ?${text} ${output} FILTER(?${text} != ${value}) }`,
+  `CONSTRUCT { ${state} ${path} ?${text} } WHERE { OPTIONAL { ${state} ${path} ?${text} } BIND(${value} AS ?b) }`,
+  `ASK { GRAPH ?g { ?${text} ${path} ${output} } VALUES ?${text} { ${value} UNDEF } }`,
+  `INSERT DATA { GRAPH ${path} { ${state} ${path} ${output} } }`,
+  `DELETE { ?${text} ${path} ${value} } INSERT { ${state} ${path} ${output} } WHERE { ?${text} ${path} ${value} }`,
 ];
 
 const isUpdate = (text: string): boolean => text.startsWith('INSERT') || text.startsWith('DELETE');
@@ -33,7 +33,7 @@ const isUpdate = (text: string): boolean => text.startsWith('INSERT') || text.st
 const parse = (text: string): Result.Result<Ast.Query | Ast.Update, Parser.SparqlParseError> =>
   isUpdate(text) ? Parser.parseUpdateResult(text) : Parser.parseQueryResult(text);
 
-const term = (t: Term.Term): string => Option.getOrElse(formatTerm(t), () => '');
+const term = (target: Term.Term): string => Option.getOrElse(formatTerm(target), () => '');
 
 // The printer encodes a label that is not a valid BLANK_NODE_LABEL (or that starts with `x_`,
 // the encoding's own prefix), so labels may change between prints; they are numbered in order of
@@ -60,8 +60,8 @@ describe('generator round trip (property)', () => {
       object: Term.GroundTermSchema,
       value: Schema.Union([Term.NamedNodeSchema, Term.LiteralSchema]),
     },
-    ({ v, subject, predicate, object, value }) =>
-      texts(v, term(subject), term(predicate), term(object), term(value)).every((text) => {
+    ({ v: innerValue, subject, predicate, object, value }) =>
+      texts(innerValue, term(subject), term(predicate), term(object), term(value)).every((text) => {
         const parsed = parse(text);
         if (Result.isFailure(parsed)) return assert.fail(`${parsed.failure.message}\n${text}`);
         const printed = Generator.print(parsed.success);

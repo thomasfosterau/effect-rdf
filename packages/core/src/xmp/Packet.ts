@@ -10,7 +10,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 
@@ -96,12 +96,16 @@ const isLittleEndian = (encoding: Encoding): boolean => encoding.endsWith('le');
 /** One ASCII code unit in an encoding: the code, zero-padded to the unit's width. */
 const asciiUnit = (code: number, encoding: Encoding): ReadonlyArray<number> => {
   // `Arr.replicate` never returns an empty array, and UTF-8 needs none.
-  const padding = Array.from({ length: WIDTHS[encoding] - 1 }, () => 0);
+  const padding = globalThis.Array.from({ length: WIDTHS[encoding] - 1 }, () => 0);
   return isLittleEndian(encoding) ? [code, ...padding] : [...padding, code];
 };
 
 const encodeAscii = (text: string, encoding: Encoding): Uint8Array =>
-  Uint8Array.from(Arr.flatMap(Arr.fromIterable(text), (c) => asciiUnit(c.charCodeAt(0), encoding)));
+  Uint8Array.from(
+    Array.flatMap(Array.fromIterable(text), (character) =>
+      asciiUnit(character.charCodeAt(0), encoding),
+    ),
+  );
 
 /**
  * Decodes UTF-32, which the WHATWG `TextDecoder` does not support. A code
@@ -111,8 +115,8 @@ const encodeAscii = (text: string, encoding: Encoding): Uint8Array =>
 const decodeUtf32 = (bytes: Uint8Array, littleEndian: boolean): string => {
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const units = Math.floor(bytes.length / 4);
-  return Array.from({ length: units }, (_, i) => {
-    const code = data.getUint32(i * 4, littleEndian);
+  return globalThis.Array.from({ length: units }, (_, index) => {
+    const code = data.getUint32(index * 4, littleEndian);
     return code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)
       ? '\uFFFD'
       : String.fromCodePoint(code);
@@ -132,26 +136,26 @@ const marker = (text: string, encoding: Encoding): string =>
   bytesToString(encodeAscii(text, encoding));
 
 const indexIn = (haystack: string, needle: string, from: number): Option.Option<number> => {
-  const i = haystack.indexOf(needle, from);
-  return i < 0 ? Option.none() : Option.some(i);
+  const found = haystack.indexOf(needle, from);
+  return found < 0 ? Option.none() : Option.some(found);
 };
 
 const isWritable = (text: string, trailer: number): boolean =>
   text.charAt(trailer + TRAILER.length + 1) === 'w';
 
 const findIn = (bytes: Uint8Array, haystack: string, from: number): Option.Option<Packet> => {
-  const starts = Arr.getSomes(
-    Arr.map(ENCODINGS, (encoding) =>
+  const starts = Array.getSomes(
+    Array.map(ENCODINGS, (encoding) =>
       Option.map(indexIn(haystack, marker(HEADER, encoding), from), (offset) => ({
         offset,
         encoding,
       })),
     ),
   );
-  const first = Arr.head(
-    Arr.sort(
+  const first = Array.head(
+    Array.sort(
       starts,
-      Order.mapInput(Order.Number, (s: { readonly offset: number }) => s.offset),
+      Order.mapInput(Order.Number, (state: { readonly offset: number }) => state.offset),
     ),
   );
   return Option.flatMap(first, ({ offset, encoding }) => {
@@ -198,8 +202,11 @@ export const find = (bytes: Uint8Array, fromIndex: number = 0): Option.Option<Pa
  */
 export const findAll = (bytes: Uint8Array): ReadonlyArray<Packet> => {
   const haystack = bytesToString(bytes);
-  return Arr.unfold(0, (from) =>
-    Option.map(findIn(bytes, haystack, from), (p) => [p, p.offset + p.length] as const),
+  return Array.unfold(0, (from) =>
+    Option.map(
+      findIn(bytes, haystack, from),
+      (packet) => [packet, packet.offset + packet.length] as const,
+    ),
   );
 };
 

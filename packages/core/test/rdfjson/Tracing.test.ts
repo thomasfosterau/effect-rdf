@@ -15,6 +15,7 @@ const traced = <A, E>(self: Effect.Effect<A, E>) =>
       },
     });
     const value = yield* Effect.withTracer(self, tracer);
+
     return { value, spans };
   });
 
@@ -26,7 +27,9 @@ describe('spans', () => {
     Effect.gen(function* () {
       const json = '{"http://a/s": {"http://a/p": [{"type": "literal", "value": "o"}]}}';
       const { spans } = yield* traced(
-        Effect.flatMap(RdfJson.parse(json), (r) => RdfJson.serialize(r.dataset)),
+        Effect.flatMap(RdfJson.parse(json), (parseResult) =>
+          RdfJson.serialize(parseResult.dataset),
+        ),
       );
       expect(named(spans, 'RdfJson.parse')?.attributes.get('rdf.quads')).toBe(1);
       expect(named(spans, 'RdfJson.serialize')).toBeDefined();

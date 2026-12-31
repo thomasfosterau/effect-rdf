@@ -8,7 +8,7 @@
  */
 import * as Html from '@thomasfosterau/effect-xml/Html';
 import * as Xml from '@thomasfosterau/effect-xml/Xml';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Dataset from '../Dataset.ts';
@@ -90,7 +90,10 @@ const recoverDocumentError = (options?: ParseOptions) => (error: Serialization.R
           processorGraph(
             [{ kind: 'DocumentError', description: error.message }],
             blankNodePrefix,
-          ).map(([s, p, o]) => new Term.Quad(s, p, o, options?.graph ?? Term.defaultGraph)),
+          ).map(
+            ([blankNode, namedNode, value]) =>
+              new Term.Quad(blankNode, namedNode, value, options?.graph ?? Term.defaultGraph),
+          ),
         ),
       }))
     : Effect.fail(error);
@@ -152,20 +155,24 @@ const run = (
         const statements = [
           ...(options?.rdfaGraph === 'processor'
             ? []
-            : output.triples.map((t) => [t.subject, t.predicate, t.object] as const)),
+            : output.triples.map(
+                (triple) => [triple.subject, triple.predicate, triple.object] as const,
+              )),
           ...(wantsProcessor(options) ? processorGraph(output.messages, blankNodePrefix) : []),
         ];
         return {
           dataset: Dataset.fromIterable(
-            statements.map(([s, p, o]) => new Term.Quad(s, p, o, graph)),
+            statements.map(
+              ([resource, namedNode, value]) => new Term.Quad(resource, namedNode, value, graph),
+            ),
           ),
           prefixes: PrefixMap.make(output.prefixes),
           baseIri: Option.fromUndefinedOr(options?.baseIri),
         };
       },
-      catch: (e) => {
-        if (e instanceof Processor.TooDeep) return parseError(e.message);
-        throw e;
+      catch: (entry) => {
+        if (entry instanceof Processor.TooDeep) return parseError(entry.message);
+        throw entry;
       },
     }),
   );
@@ -200,7 +207,7 @@ export const parseXmlDocument = (
  * @category parsing
  * @example
  * ```ts
- * import * as Arr from 'effect/Array';
+ * import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
  * import { Rdfa } from '@thomasfosterau/effect-rdf/rdfa';
  *
@@ -234,7 +241,7 @@ export const parseXml = (
  * @category parsing
  * @example
  * ```ts
- * import * as Arr from 'effect/Array';
+ * import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
  * import { Rdfa } from '@thomasfosterau/effect-rdf/rdfa';
  *
@@ -286,7 +293,8 @@ export interface SerializeOptions extends Serialization.SerializeOptions {
 const serializeError = (message: string) =>
   new Serialization.RdfSerializeError({ format: FORMAT_NAME, message });
 
-const toSerializeError = (e: Writer.Unrepresentable) => serializeError(e.message);
+const toSerializeError = (unrepresentable: Writer.Unrepresentable) =>
+  serializeError(unrepresentable.message);
 
 /**
  * An element describing one subject in HTML+RDFa, for a document writer to
@@ -333,7 +341,7 @@ export const describe = (
 ): Effect.Effect<Html.HtmlElement, Serialization.RdfSerializeError> =>
   Effect.suspend(() => {
     const names = new Writer.Names(options?.prefixes ?? PrefixMap.empty);
-    const about = Arr.fromIterable(quads).filter((q) => q.subject.equals(subject));
+    const about = Array.fromIterable(quads).filter((quad) => quad.subject.equals(subject));
     return Writer.describe(names, subject, about, options?.element ?? 'div').pipe(
       Effect.map((element) => {
         const prefix = Writer.prefixAttribute(names);
@@ -362,8 +370,8 @@ export const serialize = (
   options?: SerializeOptions,
 ): Effect.Effect<string, Serialization.RdfSerializeError> =>
   Effect.gen(function* () {
-    const all = Arr.fromIterable(quads);
-    const named = all.find((q) => !Term.isDefaultGraph(q.graph));
+    const all = Array.fromIterable(quads);
+    const named = all.find((quad) => !Term.isDefaultGraph(quad.graph));
     if (named !== undefined)
       return yield* Effect.fail(
         new Writer.Unrepresentable(
@@ -371,9 +379,9 @@ export const serialize = (
         ),
       );
     const names = new Writer.Names(options?.prefixes ?? PrefixMap.empty);
-    const subjects = Arr.dedupeWith(
-      all.map((q) => q.subject),
-      (a, b) => a.equals(b),
+    const subjects = Array.dedupeWith(
+      all.map((quad) => quad.subject),
+      (left, right) => left.equals(right),
     );
     const elements = yield* Effect.forEach(
       subjects,
@@ -383,12 +391,13 @@ export const serialize = (
         return Writer.describe(
           names,
           subject,
-          all.filter((q) => q.subject.equals(subject)),
+          all.filter((quad) => quad.subject.equals(subject)),
           options?.element ?? 'div',
         );
       },
       { concurrency: 1 },
     );
+
     const prefix = Writer.prefixAttribute(names);
     return Html.serializeFragment([
       Writer.element('div', prefix === '' ? [] : [Writer.attribute('prefix', prefix)], elements),

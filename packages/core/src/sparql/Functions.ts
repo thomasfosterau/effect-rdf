@@ -9,7 +9,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as BigDecimal from 'effect/BigDecimal';
 import * as Equal from 'effect/Equal';
 import * as Option from 'effect/Option';
@@ -101,55 +101,56 @@ export const registry = (functions: Readonly<Record<string, ExtensionFunction>>)
 type Slot<T extends Term.Term = Term.Term> = T | undefined;
 
 /** The term in a position, failing when the call has no such argument. */
-const arg = <T extends Term.Term>(t: Slot<T>): T => t ?? V.fail('Missing argument');
+const arg = <T extends Term.Term>(value: Slot<T>): T => value ?? V.fail('Missing argument');
 
-const literalArg = (t: Slot): Term.Literal => {
-  const x = arg(t);
-  return Term.isLiteral(x) ? x : V.fail('Expected a literal');
+const literalArg = (term: Slot): Term.Literal => {
+  const argResult = arg(term);
+  return Term.isLiteral(argResult) ? argResult : V.fail('Expected a literal');
 };
 
-const stringArg = (t: Slot): Term.Literal => {
-  const x = arg(t);
-  return V.isStringLiteral(x) ? x : V.fail('Expected a string literal');
+const stringArg = (term: Slot): Term.Literal => {
+  const argResult = arg(term);
+  return V.isStringLiteral(argResult) ? argResult : V.fail('Expected a string literal');
 };
 
-const simpleArg = (t: Slot): Term.Literal => {
-  const x = arg(t);
-  return V.isSimpleString(x) ? x : V.fail('Expected a simple literal');
+const simpleArg = (term: Slot): Term.Literal => {
+  const argResult = arg(term);
+  return V.isSimpleString(argResult) ? argResult : V.fail('Expected a simple literal');
 };
 
 /** Argument compatibility (SPARQL 1.1 §17.4.3.1.2). */
-const compatible = (a: Term.Literal, b: Term.Literal): boolean =>
-  b.language === '' || (a.language === b.language && Equal.equals(a.direction, b.direction));
+const compatible = (left: Term.Literal, right: Term.Literal): boolean =>
+  right.language === '' ||
+  (left.language === right.language && Equal.equals(left.direction, right.direction));
 
-const codepoints = (s: string): Array<string> => Array.from(s);
+const codepoints = (text: string): Array<string> => globalThis.Array.from(text);
 
-const intLiteral = (n: number | bigint): Term.Literal =>
-  new Term.Literal(BigInt(n).toString(), V.dt.integer);
+const intLiteral = (count: number | bigint): Term.Literal =>
+  new Term.Literal(BigInt(count).toString(), V.dt.integer);
 
-const numArg = (t: Slot): V.Num => V.requireNum(arg(t));
+const numArg = (term: Slot): V.Num => V.requireNum(arg(term));
 
 const roundNum = (
-  t: Slot,
+  term: Slot,
   mode: 'ceil' | 'floor' | 'half-ceil',
   fn: (x: number) => number,
 ): Term.Literal => {
-  const n = numArg(t);
+  const num = numArg(term);
   return V.numLiteral(
-    n.kind === 0
-      ? n
-      : n.kind === 1
-        ? { kind: 1, v: BigDecimal.round(n.v, { scale: 0, mode }) }
-        : n.kind === 2
-          ? { kind: 2, v: fn(n.v) }
-          : { kind: 3, v: fn(n.v) },
+    num.kind === 0
+      ? num
+      : num.kind === 1
+        ? { kind: 1, v: BigDecimal.round(num.v, { scale: 0, mode }) }
+        : num.kind === 2
+          ? { kind: 2, v: fn(num.v) }
+          : { kind: 3, v: fn(num.v) },
   );
 };
 
-const xpathRound = (x: number): number => {
-  if (!Number.isFinite(x) || Object.is(x, -0)) return x;
-  const r = Math.floor(x + 0.5);
-  return r === 0 && x < 0 ? -0 : r;
+const xpathRound = (xValue: number): number => {
+  if (!Number.isFinite(xValue) || Object.is(xValue, -0)) return xValue;
+  const whole = Math.floor(xValue + 0.5);
+  return whole === 0 && xValue < 0 ? -0 : whole;
 };
 
 /**
@@ -165,64 +166,64 @@ const compileRegex = (pattern: string, flags: string): Regex.Regex =>
 const exhausted = (): never => V.fail('Regular expression exceeded its step budget');
 
 /** The flags argument of `REGEX` / `REPLACE`, absent beyond the arguments given. */
-const regexFlags = (args: BuiltInArgs, i: number): string => {
-  const t = Option.fromUndefinedOr(args[i]);
-  return Option.isSome(t) ? simpleArg(t.value).value : '';
+const regexFlags = (args: BuiltInArgs, index: number): string => {
+  const undefinedOr = Option.fromUndefinedOr(args[index]);
+  return Option.isSome(undefinedOr) ? simpleArg(undefinedOr.value).value : '';
 };
 
-const parseDateParts = (t: Slot) => {
-  const lit = literalArg(t);
-  const d = lit.datatype.value;
+const parseDateParts = (term: Slot) => {
+  const lit = literalArg(term);
+  const value = lit.datatype.value;
   if (
     !(
-      d === `${V.XSD}dateTime` ||
-      d === `${V.XSD}date` ||
-      d === `${V.XSD}time` ||
-      d === `${V.XSD}dateTimeStamp`
+      value === `${V.XSD}dateTime` ||
+      value === `${V.XSD}date` ||
+      value === `${V.XSD}time` ||
+      value === `${V.XSD}dateTimeStamp`
     ) ||
-    !Xsd.isValidLexical(d, lit.value)
+    !Xsd.isValidLexical(value, lit.value)
   ) {
     return V.fail('Expected an xsd:dateTime');
   }
-  const m =
+  const match =
     /^(?:(-?\d{4,})-(\d\d)-(\d\d))?T?(?:(\d\d):(\d\d):(\d\d(?:\.\d+)?))?(Z|[+-]\d\d:\d\d)?$/.exec(
       lit.value,
     );
-  if (m === null) return V.fail('Invalid date/time');
+  if (match === null) return V.fail('Invalid date/time');
   return {
-    year: m[1],
-    month: m[2],
-    day: m[3],
-    hours: m[4],
-    minutes: m[5],
-    seconds: m[6],
-    tz: m[7],
+    year: match[1],
+    month: match[2],
+    day: match[3],
+    hours: match[4],
+    minutes: match[5],
+    seconds: match[6],
+    tz: match[7],
   };
 };
 
 const timezoneDuration = (tz: string): string => {
   if (tz === 'Z') return 'PT0S';
   const sign = tz.startsWith('-') ? '-' : '';
-  const h = Number(tz.slice(1, 3));
+  const numberValue = Number(tz.slice(1, 3));
   const mi = Number(tz.slice(4, 6));
-  if (h === 0 && mi === 0) return 'PT0S';
-  return `${sign}PT${h > 0 ? `${h}H` : ''}${mi > 0 ? `${mi}M` : ''}`;
+  if (numberValue === 0 && mi === 0) return 'PT0S';
+  return `${sign}PT${numberValue > 0 ? `${numberValue}H` : ''}${mi > 0 ? `${mi}M` : ''}`;
 };
 
-const encodeForUri = (s: string): string =>
-  encodeURIComponent(s).replace(
+const encodeForUri = (text: string): string =>
+  encodeURIComponent(text).replace(
     /[!'()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
 const uuid = (random: () => number): string => {
   // Version 4 (byte 6) and the RFC 4122 variant (byte 8).
-  const bytes = Array.from({ length: 16 }, (_, i) => {
-    const b = Math.floor(random() * 256);
-    return i === 6 ? (b & 0x0f) | 0x40 : i === 8 ? (b & 0x3f) | 0x80 : b;
+  const bytes = globalThis.Array.from({ length: 16 }, (_, index) => {
+    const whole = Math.floor(random() * 256);
+    return index === 6 ? (whole & 0x0f) | 0x40 : index === 8 ? (whole & 0x3f) | 0x80 : whole;
   });
-  const h = bytes.map((b) => b.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  const joinText = bytes.map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${joinText.slice(0, 8)}-${joinText.slice(8, 12)}-${joinText.slice(12, 16)}-${joinText.slice(16, 20)}-${joinText.slice(20)}`;
 };
 
 const LANG_TAG = /^[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*$/;
@@ -253,10 +254,15 @@ export type BuiltIn = (
 ) => Term.GroundTerm;
 
 /** The two string arguments of a string function, which must be compatible (§17.4.3.1.2). */
-const compatibleStrings = ([a, b]: BuiltInArgs): readonly [Term.Literal, Term.Literal] => {
-  const x = stringArg(a);
-  const y = stringArg(b);
-  return compatible(x, y) ? [x, y] : V.fail('Incompatible arguments');
+const compatibleStrings = ([firstGroundTerm, secondGroundTerm]: BuiltInArgs): readonly [
+  Term.Literal,
+  Term.Literal,
+] => {
+  const firstLiteral = stringArg(firstGroundTerm);
+  const secondLiteral = stringArg(secondGroundTerm);
+  return compatible(firstLiteral, secondLiteral)
+    ? [firstLiteral, secondLiteral]
+    : V.fail('Incompatible arguments');
 };
 
 /**
@@ -267,21 +273,23 @@ const around = (
   args: BuiltInArgs,
   part: (value: string, search: string, index: number) => string,
 ): Term.Literal => {
-  const [x, y] = compatibleStrings(args);
-  const i = x.value.indexOf(y.value);
-  return i === -1 ? V.simple('') : V.stringLike(part(x.value, y.value, i), x);
+  const [firstLiteral, secondLiteral] = compatibleStrings(args);
+  const found = firstLiteral.value.indexOf(secondLiteral.value);
+  return found === -1
+    ? V.simple('')
+    : V.stringLike(part(firstLiteral.value, secondLiteral.value, found), firstLiteral);
 };
 
-const iriFn: BuiltIn = ([a], ctx) => {
-  if (Term.isNamedNode(a)) return a;
-  const s = simpleArg(a).value;
-  return Term.namedNode(ctx.baseIri !== undefined ? Iri.resolve(s, ctx.baseIri) : s);
+const iriFn: BuiltIn = ([groundTerm], ctx) => {
+  if (Term.isNamedNode(groundTerm)) return groundTerm;
+  const value = simpleArg(groundTerm).value;
+  return Term.namedNode(ctx.baseIri !== undefined ? Iri.resolve(value, ctx.baseIri) : value);
 };
 
 const hashFn =
-  (f: (s: string) => string): BuiltIn =>
-  ([a]) =>
-    V.simple(f(simpleArg(a).value));
+  (transform: (s: string) => string): BuiltIn =>
+  ([groundTerm]) =>
+    V.simple(transform(simpleArg(groundTerm).value));
 
 /**
  * The strict built-in functions, keyed by canonical name. Functional forms
@@ -292,39 +300,41 @@ const hashFn =
  * @category built-ins
  */
 export const builtIns: Partial<Record<Ast.BuiltInName, BuiltIn>> = {
-  STR: ([a]) =>
-    Term.isNamedNode(a) || Term.isLiteral(a)
-      ? V.simple(a.value)
+  STR: ([groundTerm]) =>
+    Term.isNamedNode(groundTerm) || Term.isLiteral(groundTerm)
+      ? V.simple(groundTerm.value)
       : V.fail('STR of a blank node or triple term'),
-  LANG: ([a]) => V.simple(literalArg(a).language),
-  LANGDIR: ([a]) => V.simple(Option.getOrElse(literalArg(a).direction, () => '')),
+  LANG: ([groundTerm]) => V.simple(literalArg(groundTerm).language),
+  LANGDIR: ([groundTerm]) => V.simple(Option.getOrElse(literalArg(groundTerm).direction, () => '')),
   LANGMATCHES: ([tag, range]) => {
-    const t = simpleArg(tag).value.toLowerCase();
-    const r = simpleArg(range).value.toLowerCase();
-    if (r === '*') return V.bool(t !== '');
-    return V.bool(t === r || t.startsWith(`${r}-`));
+    const firstLowerCase = simpleArg(tag).value.toLowerCase();
+    const secondLowerCase = simpleArg(range).value.toLowerCase();
+    if (secondLowerCase === '*') return V.bool(firstLowerCase !== '');
+    return V.bool(
+      firstLowerCase === secondLowerCase || firstLowerCase.startsWith(`${secondLowerCase}-`),
+    );
   },
-  DATATYPE: ([a]) => literalArg(a).datatype,
+  DATATYPE: ([groundTerm]) => literalArg(groundTerm).datatype,
   IRI: iriFn,
   URI: iriFn,
   BNODE: (args, ctx, sol) =>
-    ctx.blankNode(Arr.isReadonlyArrayEmpty(args) ? undefined : simpleArg(args[0]).value, sol),
+    ctx.blankNode(Array.isReadonlyArrayEmpty(args) ? undefined : simpleArg(args[0]).value, sol),
   RAND: (_, ctx) => V.numLiteral({ kind: 3, v: ctx.random() }),
-  ABS: ([a]) => {
-    const n = numArg(a);
+  ABS: ([groundTerm]) => {
+    const num = numArg(groundTerm);
     return V.numLiteral(
-      n.kind === 0
-        ? { kind: 0, v: n.v < 0n ? -n.v : n.v }
-        : n.kind === 1
-          ? { kind: 1, v: BigDecimal.abs(n.v) }
-          : n.kind === 2
-            ? { kind: 2, v: Math.abs(n.v) }
-            : { kind: 3, v: Math.abs(n.v) },
+      num.kind === 0
+        ? { kind: 0, v: num.v < 0n ? -num.v : num.v }
+        : num.kind === 1
+          ? { kind: 1, v: BigDecimal.abs(num.v) }
+          : num.kind === 2
+            ? { kind: 2, v: Math.abs(num.v) }
+            : { kind: 3, v: Math.abs(num.v) },
     );
   },
-  CEIL: ([a]) => roundNum(a, 'ceil', Math.ceil),
-  FLOOR: ([a]) => roundNum(a, 'floor', Math.floor),
-  ROUND: ([a]) => roundNum(a, 'half-ceil', xpathRound),
+  CEIL: ([groundTerm]) => roundNum(groundTerm, 'ceil', Math.ceil),
+  FLOOR: ([groundTerm]) => roundNum(groundTerm, 'floor', Math.floor),
+  ROUND: ([groundTerm]) => roundNum(groundTerm, 'half-ceil', xpathRound),
   CONCAT: (args) => {
     const lits = args.map(stringArg);
     const first = lits[0];
@@ -332,90 +342,93 @@ export const builtIns: Partial<Record<Ast.BuiltInName, BuiltIn>> = {
       first !== undefined &&
       first.language !== '' &&
       lits.every(
-        (l) => l.language === first.language && Equal.equals(l.direction, first.direction),
+        (lit) => lit.language === first.language && Equal.equals(lit.direction, first.direction),
       );
-    const value = lits.map((l) => l.value).join('');
+    const value = lits.map((lit) => lit.value).join('');
     return sameLang ? V.stringLike(value, first) : V.simple(value);
   },
-  SUBSTR: ([s, start, len]) => {
-    const str = stringArg(s);
+  SUBSTR: ([groundTerm, start, len]) => {
+    const str = stringArg(groundTerm);
     const chars = codepoints(str.value);
     const st = V.toNumber(numArg(start));
     const from = xpathRound(st);
     let to = Infinity;
     if (len !== undefined) to = from + xpathRound(V.toNumber(numArg(len)));
     if (Number.isNaN(from) || Number.isNaN(to)) return V.stringLike('', str);
-    const out = chars.filter((_, i) => i + 1 >= from && i + 1 < to).join('');
+    const out = chars.filter((_, index) => index + 1 >= from && index + 1 < to).join('');
     return V.stringLike(out, str);
   },
-  STRLEN: ([a]) => intLiteral(codepoints(stringArg(a).value).length),
+  STRLEN: ([groundTerm]) => intLiteral(codepoints(stringArg(groundTerm).value).length),
   REPLACE: (args) => {
-    const [s, pattern, replacement] = args;
-    const str = stringArg(s);
+    const [groundTerm, pattern, replacement] = args;
+    const str = stringArg(groundTerm);
     const re = compileRegex(simpleArg(pattern).value, regexFlags(args, 3));
     if (Regex.test(re, '')) return V.fail('REPLACE pattern matches the empty string');
-    const repl = simpleArg(replacement).value.replace(/\\(\$|\\)|\$/g, (m, esc) =>
-      esc === '$' ? '$$' : esc === '\\' ? '\\' : m,
+    const repl = simpleArg(replacement).value.replace(/\\(\$|\\)|\$/g, (message, esc) =>
+      esc === '$' ? '$$' : esc === '\\' ? '\\' : message,
     );
     const replaced = Regex.replaceAll(re, str.value, (captures) =>
       Regex.expand(re, repl, str.value, captures),
     );
     return V.stringLike(Option.getOrElse(replaced, exhausted), str);
   },
-  UCASE: ([a]) => {
-    const s = stringArg(a);
-    return V.stringLike(s.value.toUpperCase(), s);
+  UCASE: ([groundTerm]) => {
+    const literal = stringArg(groundTerm);
+    return V.stringLike(literal.value.toUpperCase(), literal);
   },
-  LCASE: ([a]) => {
-    const s = stringArg(a);
-    return V.stringLike(s.value.toLowerCase(), s);
+  LCASE: ([groundTerm]) => {
+    const literal = stringArg(groundTerm);
+    return V.stringLike(literal.value.toLowerCase(), literal);
   },
-  ENCODE_FOR_URI: ([a]) => V.simple(encodeForUri(stringArg(a).value)),
+  ENCODE_FOR_URI: ([groundTerm]) => V.simple(encodeForUri(stringArg(groundTerm).value)),
   CONTAINS: (args) => {
-    const [x, y] = compatibleStrings(args);
-    return V.bool(x.value.includes(y.value));
+    const [firstLiteral, secondLiteral] = compatibleStrings(args);
+    return V.bool(firstLiteral.value.includes(secondLiteral.value));
   },
   STRSTARTS: (args) => {
-    const [x, y] = compatibleStrings(args);
-    return V.bool(x.value.startsWith(y.value));
+    const [firstLiteral, secondLiteral] = compatibleStrings(args);
+    return V.bool(firstLiteral.value.startsWith(secondLiteral.value));
   },
   STRENDS: (args) => {
-    const [x, y] = compatibleStrings(args);
-    return V.bool(x.value.endsWith(y.value));
+    const [firstLiteral, secondLiteral] = compatibleStrings(args);
+    return V.bool(firstLiteral.value.endsWith(secondLiteral.value));
   },
-  STRBEFORE: (args) => around(args, (x, _y, i) => x.slice(0, i)),
-  STRAFTER: (args) => around(args, (x, y, i) => x.slice(i + y.length)),
-  YEAR: ([a]) => {
-    const p = parseDateParts(a);
-    return p.year !== undefined ? intLiteral(BigInt(p.year)) : V.fail('No year');
+  STRBEFORE: (args) => around(args, (text, _y, index) => text.slice(0, index)),
+  STRAFTER: (args) =>
+    around(args, (firstText, secondText, index) => firstText.slice(index + secondText.length)),
+  YEAR: ([groundTerm]) => {
+    const dateParts = parseDateParts(groundTerm);
+    return dateParts.year !== undefined ? intLiteral(BigInt(dateParts.year)) : V.fail('No year');
   },
-  MONTH: ([a]) => {
-    const p = parseDateParts(a);
-    return p.month !== undefined ? intLiteral(Number(p.month)) : V.fail('No month');
+  MONTH: ([groundTerm]) => {
+    const dateParts = parseDateParts(groundTerm);
+    return dateParts.month !== undefined ? intLiteral(Number(dateParts.month)) : V.fail('No month');
   },
-  DAY: ([a]) => {
-    const p = parseDateParts(a);
-    return p.day !== undefined ? intLiteral(Number(p.day)) : V.fail('No day');
+  DAY: ([groundTerm]) => {
+    const dateParts = parseDateParts(groundTerm);
+    return dateParts.day !== undefined ? intLiteral(Number(dateParts.day)) : V.fail('No day');
   },
-  HOURS: ([a]) => {
-    const p = parseDateParts(a);
-    return p.hours !== undefined ? intLiteral(Number(p.hours)) : V.fail('No hours');
+  HOURS: ([groundTerm]) => {
+    const dateParts = parseDateParts(groundTerm);
+    return dateParts.hours !== undefined ? intLiteral(Number(dateParts.hours)) : V.fail('No hours');
   },
-  MINUTES: ([a]) => {
-    const p = parseDateParts(a);
-    return p.minutes !== undefined ? intLiteral(Number(p.minutes)) : V.fail('No minutes');
+  MINUTES: ([groundTerm]) => {
+    const dateParts = parseDateParts(groundTerm);
+    return dateParts.minutes !== undefined
+      ? intLiteral(Number(dateParts.minutes))
+      : V.fail('No minutes');
   },
-  SECONDS: ([a]) => {
-    const p = parseDateParts(a);
-    if (p.seconds === undefined) return V.fail('No seconds');
-    return V.numLiteral({ kind: 1, v: BigDecimal.fromStringUnsafe(p.seconds) });
+  SECONDS: ([groundTerm]) => {
+    const dateParts = parseDateParts(groundTerm);
+    if (dateParts.seconds === undefined) return V.fail('No seconds');
+    return V.numLiteral({ kind: 1, v: BigDecimal.fromStringUnsafe(dateParts.seconds) });
   },
-  TIMEZONE: ([a]) => {
-    const p = parseDateParts(a);
-    if (p.tz === undefined) return V.fail('No timezone');
-    return new Term.Literal(timezoneDuration(p.tz), V.dt.dayTimeDuration);
+  TIMEZONE: ([groundTerm]) => {
+    const dateParts = parseDateParts(groundTerm);
+    if (dateParts.tz === undefined) return V.fail('No timezone');
+    return new Term.Literal(timezoneDuration(dateParts.tz), V.dt.dayTimeDuration);
   },
-  TZ: ([a]) => V.simple(parseDateParts(a).tz ?? ''),
+  TZ: ([groundTerm]) => V.simple(parseDateParts(groundTerm).tz ?? ''),
   NOW: (_, ctx) => new Term.Literal(ctx.now.toISOString(), V.dt.dateTime),
   UUID: (_, ctx) => Term.namedNode(`urn:uuid:${uuid(ctx.random)}`),
   STRUUID: (_, ctx) => V.simple(uuid(ctx.random)),
@@ -424,54 +437,59 @@ export const builtIns: Partial<Record<Ast.BuiltInName, BuiltIn>> = {
   SHA256: hashFn(Hash.sha256),
   SHA384: hashFn(Hash.sha384),
   SHA512: hashFn(Hash.sha512),
-  STRLANG: ([s, lang]) => {
-    const lex = simpleArg(s).value;
+  STRLANG: ([groundTerm, lang]) => {
+    const lex = simpleArg(groundTerm).value;
     const tag = simpleArg(lang).value;
     if (!LANG_TAG.test(tag)) return V.fail('Invalid language tag');
     return Term.literal(lex, tag);
   },
-  STRLANGDIR: ([s, lang, dir]) => {
-    const lex = simpleArg(s).value;
+  STRLANGDIR: ([groundTerm, lang, dir]) => {
+    const lex = simpleArg(groundTerm).value;
     const tag = simpleArg(lang).value;
-    const d = simpleArg(dir).value;
+    const value = simpleArg(dir).value;
     if (!LANG_TAG.test(tag)) return V.fail('Invalid language tag');
-    if (d !== 'ltr' && d !== 'rtl') return V.fail('Invalid base direction');
-    return Term.literal(lex, { language: tag, direction: d });
+    if (value !== 'ltr' && value !== 'rtl') return V.fail('Invalid base direction');
+    return Term.literal(lex, { language: tag, direction: value });
   },
-  STRDT: ([s, datatype]) => {
-    const lex = simpleArg(s).value;
+  STRDT: ([groundTerm, datatype]) => {
+    const lex = simpleArg(groundTerm).value;
     if (!Term.isNamedNode(datatype)) return V.fail('STRDT requires an IRI');
     if (datatype.value === V.dt.langString.value || datatype.value === V.dt.dirLangString.value) {
       return V.fail('STRDT cannot create language-tagged strings');
     }
     return new Term.Literal(lex, datatype);
   },
-  SAMETERM: ([a, b]) => V.bool(arg(a).key === arg(b).key),
-  ISIRI: ([a]) => V.bool(Term.isNamedNode(a)),
-  ISURI: ([a]) => V.bool(Term.isNamedNode(a)),
-  ISBLANK: ([a]) => V.bool(Term.isBlankNode(a)),
-  ISLITERAL: ([a]) => V.bool(Term.isLiteral(a)),
-  ISNUMERIC: ([a]) => V.bool(V.isNumeric(arg(a))),
-  HASLANG: ([a]) => V.bool(Term.isLiteral(a) && a.language !== ''),
-  HASLANGDIR: ([a]) => V.bool(Term.isLiteral(a) && Option.isSome(a.direction)),
+  SAMETERM: ([firstGroundTerm, secondGroundTerm]) =>
+    V.bool(arg(firstGroundTerm).key === arg(secondGroundTerm).key),
+  ISIRI: ([groundTerm]) => V.bool(Term.isNamedNode(groundTerm)),
+  ISURI: ([groundTerm]) => V.bool(Term.isNamedNode(groundTerm)),
+  ISBLANK: ([groundTerm]) => V.bool(Term.isBlankNode(groundTerm)),
+  ISLITERAL: ([groundTerm]) => V.bool(Term.isLiteral(groundTerm)),
+  ISNUMERIC: ([groundTerm]) => V.bool(V.isNumeric(arg(groundTerm))),
+  HASLANG: ([groundTerm]) => V.bool(Term.isLiteral(groundTerm) && groundTerm.language !== ''),
+  HASLANGDIR: ([groundTerm]) =>
+    V.bool(Term.isLiteral(groundTerm) && Option.isSome(groundTerm.direction)),
   REGEX: (args) => {
-    const [s, pattern] = args;
-    const str = stringArg(s);
+    const [groundTerm, pattern] = args;
+    const str = stringArg(groundTerm);
     const re = compileRegex(simpleArg(pattern).value, regexFlags(args, 2));
     const outcome = Regex.search(re, str.value);
     return outcome === Regex.EXHAUSTED ? exhausted() : V.bool(outcome === Regex.MATCHED);
   },
-  ISTRIPLE: ([a]) => V.bool(Term.isTriple(a)),
-  TRIPLE: ([s, p, o]) => {
-    if (!Term.isNamedNode(s) && !Term.isBlankNode(s)) {
+  ISTRIPLE: ([groundTerm]) => V.bool(Term.isTriple(groundTerm)),
+  TRIPLE: ([firstGroundTerm, secondGroundTerm, thirdGroundTerm]) => {
+    if (!Term.isNamedNode(firstGroundTerm) && !Term.isBlankNode(firstGroundTerm)) {
       return V.fail('TRIPLE subject must be an IRI or blank node');
     }
-    if (!Term.isNamedNode(p)) return V.fail('TRIPLE predicate must be an IRI');
-    return Term.triple(s, p, arg(o));
+    if (!Term.isNamedNode(secondGroundTerm)) return V.fail('TRIPLE predicate must be an IRI');
+    return Term.triple(firstGroundTerm, secondGroundTerm, arg(thirdGroundTerm));
   },
-  SUBJECT: ([a]) => (Term.isTriple(a) ? a.subject : V.fail('Not a triple term')),
-  PREDICATE: ([a]) => (Term.isTriple(a) ? a.predicate : V.fail('Not a triple term')),
-  OBJECT: ([a]) => (Term.isTriple(a) ? a.object : V.fail('Not a triple term')),
+  SUBJECT: ([groundTerm]) =>
+    Term.isTriple(groundTerm) ? groundTerm.subject : V.fail('Not a triple term'),
+  PREDICATE: ([groundTerm]) =>
+    Term.isTriple(groundTerm) ? groundTerm.predicate : V.fail('Not a triple term'),
+  OBJECT: ([groundTerm]) =>
+    Term.isTriple(groundTerm) ? groundTerm.object : V.fail('Not a triple term'),
 };
 
 // -----------------------------------------------------------------------------
@@ -492,36 +510,41 @@ const XSD_INTEGER_TYPE_NAMES: ReadonlyArray<string> = [
   'unsignedInt',
   'unsignedShort',
   'unsignedByte',
-].map((t) => V.XSD + t);
+].map((text) => V.XSD + text);
 const XSD_INTEGER_TYPES = StringMap.setOf(XSD_INTEGER_TYPE_NAMES);
 
 /** The XPath string form of a float/double (`fn:string`). */
-const xpathDoubleString = (v: number): string => {
-  if (Number.isNaN(v)) return 'NaN';
-  if (!Number.isFinite(v)) return v > 0 ? 'INF' : '-INF';
-  const abs = Math.abs(v);
-  if (abs === 0) return Object.is(v, -0) ? '-0' : '0';
-  if (abs >= 1e-6 && abs < 1e6) return String(v);
-  return Xsd.canonicalDouble(v);
+const xpathDoubleString = (value: number): string => {
+  if (Number.isNaN(value)) return 'NaN';
+  if (!Number.isFinite(value)) return value > 0 ? 'INF' : '-INF';
+  const abs = Math.abs(value);
+  if (abs === 0) return Object.is(value, -0) ? '-0' : '0';
+  if (abs >= 1e-6 && abs < 1e6) return String(value);
+  return Xsd.canonicalDouble(value);
 };
 
-const castString = (a: Term.Term): string => {
-  if (Term.isNamedNode(a)) return a.value;
-  const l = literalArg(a);
-  const numeric = V.numeric(l);
+const castString = (term: Term.Term): string => {
+  if (Term.isNamedNode(term)) return term.value;
+  const literal = literalArg(term);
+  const numeric = V.numeric(literal);
   if (Option.isSome(numeric)) {
-    const n = numeric.value;
-    if (n.kind === 0) return n.v.toString();
-    if (n.kind === 1) {
-      const s = Xsd.canonicalDecimal(n.v);
-      return s.endsWith('.0') ? s.slice(0, -2) : s;
+    const value = numeric.value;
+    if (value.kind === 0) return value.v.toString();
+    if (value.kind === 1) {
+      const canonicalDecimalText = Xsd.canonicalDecimal(value.v);
+      return canonicalDecimalText.endsWith('.0')
+        ? canonicalDecimalText.slice(0, -2)
+        : canonicalDecimalText;
     }
-    return xpathDoubleString(n.v);
+    return xpathDoubleString(value.v);
   }
-  if (l.datatype.value === V.dt.boolean.value && Xsd.isValidLexical(l.datatype.value, l.value)) {
-    return l.value === 'true' || l.value === '1' ? 'true' : 'false';
+  if (
+    literal.datatype.value === V.dt.boolean.value &&
+    Xsd.isValidLexical(literal.datatype.value, literal.value)
+  ) {
+    return literal.value === 'true' || literal.value === '1' ? 'true' : 'false';
   }
-  return l.value;
+  return literal.value;
 };
 
 /** A literal being cast, with the readings of it the casts share. */
@@ -538,20 +561,28 @@ interface CastSource {
   readonly lexical: string;
 }
 
-const castBoolean = ({ l, numeric, isBool, boolValue, fromString, lexical }: CastSource) => {
+const castBoolean = ({
+  l: literal,
+  numeric,
+  isBool,
+  boolValue,
+  fromString,
+  lexical,
+}: CastSource) => {
   if (isBool) return V.bool(boolValue);
-  if (Option.isSome(numeric)) return V.bool(V.ebv(l));
+  if (Option.isSome(numeric)) return V.bool(V.ebv(literal));
   if (fromString && /^(true|false|1|0)$/.test(lexical)) {
     return V.bool(lexical === 'true' || lexical === '1');
   }
   return V.fail('Invalid boolean cast');
 };
 
-const integerOf = (n: V.Num): bigint => {
-  if (n.kind === 0) return n.v;
-  if (n.kind === 1) return BigInt(BigDecimal.format(BigDecimal.truncate(n.v)).split('.')[0] ?? '0');
-  if (!Number.isFinite(n.v)) return V.fail('Cannot cast NaN/INF to integer');
-  return BigInt(Math.trunc(n.v));
+const integerOf = (num: V.Num): bigint => {
+  if (num.kind === 0) return num.v;
+  if (num.kind === 1)
+    return BigInt(BigDecimal.format(BigDecimal.truncate(num.v)).split('.')[0] ?? '0');
+  if (!Number.isFinite(num.v)) return V.fail('Cannot cast NaN/INF to integer');
+  return BigInt(Math.trunc(num.v));
 };
 
 const castInteger = (source: CastSource): Term.Literal => {
@@ -572,10 +603,11 @@ const castInteger = (source: CastSource): Term.Literal => {
 const castDecimal = ({ numeric, isBool, boolValue, fromString, lexical }: CastSource) => {
   if (isBool) return V.numLiteral({ kind: 1, v: BigDecimal.fromBigInt(boolValue ? 1n : 0n) });
   if (Option.isSome(numeric)) {
-    const n = numeric.value;
-    if (n.kind === 0 || n.kind === 1) return V.numLiteral({ kind: 1, v: V.toDecimal(n) });
-    if (!Number.isFinite(n.v)) return V.fail('Cannot cast NaN/INF to decimal');
-    return V.numLiteral({ kind: 1, v: BigDecimal.fromNumberUnsafe(n.v) });
+    const value = numeric.value;
+    if (value.kind === 0 || value.kind === 1)
+      return V.numLiteral({ kind: 1, v: V.toDecimal(value) });
+    if (!Number.isFinite(value.v)) return V.fail('Cannot cast NaN/INF to decimal');
+    return V.numLiteral({ kind: 1, v: BigDecimal.fromNumberUnsafe(value.v) });
   }
   if (fromString && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(lexical)) {
     return V.numLiteral({ kind: 1, v: BigDecimal.fromStringUnsafe(lexical.replace(/\.$/, '')) });
@@ -605,44 +637,61 @@ const castFloating = (source: CastSource): Term.Literal => {
   return V.numLiteral({ kind, v: kind === 2 ? Math.fround(value) : value });
 };
 
-const castDateTime = ({ target, dtNode, l, fromString, lexical }: CastSource): Term.Literal => {
-  if (l.datatype.value === target && Xsd.isValidLexical(target, l.value)) return l;
-  if (l.datatype.value === `${V.XSD}date` && Xsd.isValidLexical(l.datatype.value, l.value)) {
+const castDateTime = ({
+  target,
+  dtNode,
+  l: literal,
+  fromString,
+  lexical,
+}: CastSource): Term.Literal => {
+  if (literal.datatype.value === target && Xsd.isValidLexical(target, literal.value))
+    return literal;
+  if (
+    literal.datatype.value === `${V.XSD}date` &&
+    Xsd.isValidLexical(literal.datatype.value, literal.value)
+  ) {
     // A valid `xsd:date` always matches.
-    const m = /^(-?\d+-\d\d-\d\d)(.*)$/.exec(l.value);
-    if (m === null) return V.fail('Invalid date');
-    return new Term.Literal(`${m[1]}T00:00:00${m[2]}`, dtNode);
+    const match = /^(-?\d+-\d\d-\d\d)(.*)$/.exec(literal.value);
+    if (match === null) return V.fail('Invalid date');
+    return new Term.Literal(`${match[1]}T00:00:00${match[2]}`, dtNode);
   }
   if (fromString && Xsd.isValidLexical(target, lexical)) return new Term.Literal(lexical, dtNode);
   return V.fail('Invalid dateTime cast');
 };
 
 /** Other XSD types: from strings with a valid lexical form, or the same type. */
-const castOther = ({ target, dtNode, l, fromString, lexical }: CastSource): Term.Literal => {
-  if (l.datatype.value === target) return l;
+const castOther = ({
+  target,
+  dtNode,
+  l: literal,
+  fromString,
+  lexical,
+}: CastSource): Term.Literal => {
+  if (literal.datatype.value === target) return literal;
   if (fromString && Xsd.isValidLexical(target, lexical)) return new Term.Literal(lexical, dtNode);
   return V.fail(`Invalid cast to ${target}`);
 };
 
-const castTo = (target: string, a: Term.Term): Term.Literal => {
+const castTo = (target: string, term: Term.Term): Term.Literal => {
   if (target === Term.XSD_STRING) {
-    if (Term.isLiteral(a) && a.language !== '')
+    if (Term.isLiteral(term) && term.language !== '')
       return V.fail('Cannot cast a language-tagged string');
-    return V.simple(castString(a));
+    return V.simple(castString(term));
   }
-  const l = literalArg(a);
-  if (l.language !== '') return V.fail('Cannot cast a language-tagged string');
+  const literal = literalArg(term);
+  if (literal.language !== '') return V.fail('Cannot cast a language-tagged string');
   const isBool =
-    l.datatype.value === V.dt.boolean.value && Xsd.isValidLexical(l.datatype.value, l.value);
+    literal.datatype.value === V.dt.boolean.value &&
+    Xsd.isValidLexical(literal.datatype.value, literal.value);
   const source: CastSource = {
     target,
     dtNode: Term.namedNode(target),
-    l,
-    numeric: V.numeric(l),
+    l: literal,
+    numeric: V.numeric(literal),
     isBool,
-    boolValue: isBool && (l.value === 'true' || l.value === '1'),
-    fromString: V.isSimpleString(l),
-    lexical: l.value.trim(),
+    boolValue: isBool && (literal.value === 'true' || literal.value === '1'),
+    fromString: V.isSimpleString(literal),
+    lexical: literal.value.trim(),
   };
   if (target === V.dt.boolean.value) return castBoolean(source);
   if (XSD_INTEGER_TYPES.has(target)) return castInteger(source);

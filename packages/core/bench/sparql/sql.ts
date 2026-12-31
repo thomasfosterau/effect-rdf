@@ -4,7 +4,7 @@
  *
  *   node --experimental-strip-types bench/sparql/sql.ts [triples]
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
@@ -17,13 +17,13 @@ import * as SqlStore from '../../src/sparql/sql/SqlStore.ts';
 const triples = Number(process.argv[2] ?? 100_000);
 const people = Math.floor(triples / 4);
 const ex = (local: string) => Term.namedNode(`http://example.org/${local}`);
-const data = Arr.flatMap(
-  Arr.makeBy(people, (i) => i),
-  (i) => [
-    Term.quad(ex(`person/${i}`), ex('name'), Term.literal(`Person ${i}`)),
-    Term.quad(ex(`person/${i}`), ex('age'), Xsd.integer(i % 90)),
-    Term.quad(ex(`person/${i}`), ex('knows'), ex(`person/${(i * 7 + 1) % people}`)),
-    Term.quad(ex(`person/${i}`), ex('type'), ex(i % 3 === 0 ? 'Student' : 'Employee')),
+const data = Array.flatMap(
+  Array.makeBy(people, (index) => index),
+  (index) => [
+    Term.quad(ex(`person/${index}`), ex('name'), Term.literal(`Person ${index}`)),
+    Term.quad(ex(`person/${index}`), ex('age'), Xsd.integer(index % 90)),
+    Term.quad(ex(`person/${index}`), ex('knows'), ex(`person/${(index * 7 + 1) % people}`)),
+    Term.quad(ex(`person/${index}`), ex('type'), ex(index % 3 === 0 ? 'Student' : 'Employee')),
   ],
 );
 

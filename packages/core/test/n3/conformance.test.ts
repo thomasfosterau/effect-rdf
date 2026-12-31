@@ -15,7 +15,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { assert, describe, expect, it } from 'vite-plus/test';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as MutableHashSet from 'effect/MutableHashSet';
@@ -45,8 +45,10 @@ interface Entry {
 }
 
 /** The IRI of a manifest term (manifest types, actions and results are IRIs). */
-const iriOf = (t: Model.N3Term): string =>
-  Term.isNamedNode(t) ? t.value : assert.fail(`Expected an IRI in the manifest, found ${t.key}`);
+const iriOf = (n3Term: Model.N3Term): string =>
+  Term.isNamedNode(n3Term)
+    ? n3Term.value
+    : assert.fail(`Expected an IRI in the manifest, found ${n3Term.key}`);
 
 const localPath = (iri: string): string => path.join(root, iri.slice(BASE.length));
 
@@ -58,26 +60,32 @@ const readManifest = (relative: string): ReadonlyArray<Entry> => {
   const exit = parseFile(iri);
   if (!Exit.isSuccess(exit)) assert.fail(`Cannot parse manifest ${relative}`);
   const statements = exit.value.formula.statements;
-  const objects = (s: Model.N3Term, p: string) =>
+  const objects = (n3Term: Model.N3Term, text: string) =>
     statements
-      .filter((t) => t.subject.key === s.key && t.predicate.key === `<${p}>`)
-      .map((t) => t.object);
-  const one = (s: Model.N3Term, p: string) => objects(s, p)[0];
+      .filter(
+        (statement) =>
+          statement.subject.key === n3Term.key && statement.predicate.key === `<${text}>`,
+      )
+      .map((statement) => statement.object);
+  const one = (n3Term: Model.N3Term, text: string) => objects(n3Term, text)[0];
   const manifest = new Term.NamedNode(iri);
   const entries = one(manifest, `${MF}entries`);
   if (!Model.isCollection(entries)) return [];
-  return entries.items.map((e) => {
-    const types = objects(e, `${RDF}type`).map(iriOf);
+  return entries.items.map((item) => {
+    const types = objects(item, `${RDF}type`).map(iriOf);
     const type =
-      types.map((t) => t.replace(TEST, '').replace(RDFT, '')).find((t) => t.startsWith('Test')) ??
-      '';
-    const action = one(e, `${MF}action`);
+      types
+        .map((text) => text.replace(TEST, '').replace(RDFT, ''))
+        .find((text) => text.startsWith('Test')) ?? '';
+    const action = one(item, `${MF}action`);
     return {
-      id: Term.isNamedNode(e) ? e.value.slice(e.value.lastIndexOf('#') + 1) : e.key,
+      id: Term.isNamedNode(item) ? item.value.slice(item.value.lastIndexOf('#') + 1) : item.key,
       type,
-      action: action === undefined ? assert.fail(`No action for ${e.key}`) : iriOf(action),
-      result: Option.map(Option.fromUndefinedOr(one(e, `${MF}result`)), iriOf),
-      rejected: objects(e, `${RDFT}approval`).some((a) => a.key === `<${RDFT}Rejected>`),
+      action: action === undefined ? assert.fail(`No action for ${item.key}`) : iriOf(action),
+      result: Option.map(Option.fromUndefinedOr(one(item, `${MF}result`)), iriOf),
+      rejected: objects(item, `${RDFT}approval`).some(
+        (n3Term) => n3Term.key === `<${RDFT}Rejected>`,
+      ),
     };
   });
 };
@@ -143,10 +151,10 @@ const skip: Reasons = {
  * Dataset isomorphism via the N3 isomorphism (iterative, so it copes with the
  * large graphs in the suite).
  */
-const datasetsIsomorphic = (a: Dataset.Dataset, b: Dataset.Dataset): boolean =>
+const datasetsIsomorphic = (left: Dataset.Dataset, right: Dataset.Dataset): boolean =>
   Isomorphism.isomorphic(
-    Effect.runSync(Mapping.fromDataset(a)),
-    Effect.runSync(Mapping.fromDataset(b)),
+    Effect.runSync(Mapping.fromDataset(left)),
+    Effect.runSync(Mapping.fromDataset(right)),
   );
 
 const roundTrip = (entry: Entry, doc: Model.Document): void => {
@@ -210,14 +218,14 @@ const loaded = exists
 
 describe.skipIf(!exists)('N3 test suite', () => {
   loaded.forEach(({ manifest, entries }) => {
-    const active = entries.filter((e) => skip[e.id] === undefined);
+    const active = entries.filter((entry) => skip[entry.id] === undefined);
     describe(manifest, () => {
-      it.each(active.filter((e) => !e.rejected))('$type $id', (entry) => {
+      it.each(active.filter((entry) => !entry.rejected))('$type $id', (entry) => {
         expect(() => run(entry)).not.toThrow();
       });
     });
-    const rejected = active.filter((e) => e.rejected);
-    describe.skipIf(Arr.isReadonlyArrayEmpty(rejected))(
+    const rejected = active.filter((entry) => entry.rejected);
+    describe.skipIf(Array.isReadonlyArrayEmpty(rejected))(
       `${manifest} (rdft:Rejected, legacy compatibility)`,
       () => {
         it.each(rejected)('$type $id', (entry) => {
@@ -229,7 +237,7 @@ describe.skipIf(!exists)('N3 test suite', () => {
 
   it('documents every skipped test', () => {
     const ids = MutableHashSet.fromIterable(
-      loaded.flatMap(({ entries }) => entries.map((e) => e.id)),
+      loaded.flatMap(({ entries }) => entries.map((entry) => entry.id)),
     );
     Record.keys(skip).forEach((id) => expect(MutableHashSet.has(ids, id)).toBe(true));
     Record.keys(validInN3).forEach((id) => expect(MutableHashSet.has(ids, id)).toBe(true));

@@ -9,7 +9,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Data from 'effect/Data';
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
@@ -217,7 +217,7 @@ const trimCell = (value: string, trim: Metadata.Trim): string =>
         : value;
 
 const emptyColumn = (titles: Metadata.LanguageMap): Metadata.Column => ({
-  ...Option.match(Option.flatMap(Arr.head(Record.values(titles)), Arr.head), {
+  ...Option.match(Option.flatMap(Array.head(Record.values(titles)), Array.head), {
     onNone: () => ({}),
     onSome: (titleName) => ({ titleName }),
   }),
@@ -239,57 +239,59 @@ const emptyColumn = (titles: Metadata.LanguageMap): Metadata.Column => ({
  */
 export const read = (source: Source, dialect: Metadata.Dialect, lang: string): Embedded => {
   const prefix = Option.fromNullishOr(dialect.commentPrefix);
-  const content = (cells: ReadonlyArray<string>) => Arr.join(cells, dialect.delimiter);
+  const content = (cells: ReadonlyArray<string>) => Array.join(cells, dialect.delimiter);
   const comment = (cells: ReadonlyArray<string>): Option.Option<string> =>
-    Option.flatMap(prefix, (p) => {
-      const c = content(cells);
-      return c.startsWith(p) ? Option.some(c.slice(p.length).trim()) : Option.none();
+    Option.flatMap(prefix, (path) => {
+      const contentText = content(cells);
+      return contentText.startsWith(path)
+        ? Option.some(contentText.slice(path.length).trim())
+        : Option.none();
     });
   const cellsOf = (cells: ReadonlyArray<string>) =>
-    Arr.map(Arr.drop(cells, dialect.skipColumns), (c) => trimCell(c, dialect.trim));
-  const numbered = Arr.map(source.rows, (cells, i) => ({ cells, sourceNumber: i + 1 }));
-  const [skipped, rest] = Arr.splitAt(numbered, dialect.skipRows);
-  const skippedComments = Arr.flatMap(skipped, ({ cells }) =>
+    Array.map(Array.drop(cells, dialect.skipColumns), (cell) => trimCell(cell, dialect.trim));
+  const numbered = Array.map(source.rows, (cells, index) => ({ cells, sourceNumber: index + 1 }));
+  const [skipped, rest] = Array.splitAt(numbered, dialect.skipRows);
+  const skippedComments = Array.flatMap(skipped, ({ cells }) =>
     Option.match(comment(cells), {
-      onSome: (c) => [c],
+      onSome: (character) => [character],
       onNone: () => {
-        const c = content(cells).trim();
-        return c === '' ? [] : [c];
+        const trimText = content(cells).trim();
+        return trimText === '' ? [] : [trimText];
       },
     }),
   );
   // Header rows are the first `headerRowCount` rows that are not comments.
   const initial: Reading = { headers: [], comments: [], rows: [] };
-  const state = Arr.reduce(rest, initial, (acc, { cells, sourceNumber }) => {
-    const c = comment(cells);
-    if (Option.isSome(c)) {
-      acc.comments.push(c.value);
+  const state = Array.reduce(rest, initial, (acc, { cells, sourceNumber }) => {
+    const option = comment(cells);
+    if (Option.isSome(option)) {
+      acc.comments.push(option.value);
       return acc;
     }
-    if (Arr.length(acc.headers) < dialect.headerRowCount) {
+    if (Array.length(acc.headers) < dialect.headerRowCount) {
       acc.headers.push(cellsOf(cells));
       return acc;
     }
     const data = cellsOf(cells);
-    if (dialect.shouldSkipBlankRows && Arr.every(data, (v) => v === '')) return acc;
+    if (dialect.shouldSkipBlankRows && Array.every(data, (datum) => datum === '')) return acc;
     acc.rows.push({ sourceNumber, cells: data });
     return acc;
   });
   const width = Math.max(
     0,
-    ...Arr.map(state.headers, Arr.length),
-    ...Arr.map(Arr.take(state.rows, 1), (r) => Arr.length(r.cells)),
+    ...Array.map(state.headers, Array.length),
+    ...Array.map(Array.take(state.rows, 1), (row) => Array.length(row.cells)),
   );
-  const columns = Arr.makeBy(width, (i) => {
-    const titles = Arr.filter(
-      Arr.map(state.headers, (h) => ((h[i] ?? '').trim() === '' ? '' : (h[i] ?? ''))),
-      (t) => t !== '',
+  const columns = Array.makeBy(width, (index) => {
+    const titles = Array.filter(
+      Array.map(state.headers, (h) => ((h[index] ?? '').trim() === '' ? '' : (h[index] ?? ''))),
+      (text) => text !== '',
     );
-    return emptyColumn(Arr.isReadonlyArrayNonEmpty(titles) ? { [lang]: titles } : {});
+    return emptyColumn(Array.isReadonlyArrayNonEmpty(titles) ? { [lang]: titles } : {});
   });
   return {
-    columns: dialect.headerRowCount === 0 ? Arr.map(columns, () => emptyColumn({})) : columns,
-    comments: Arr.appendAll(skippedComments, state.comments),
+    columns: dialect.headerRowCount === 0 ? Array.map(columns, () => emptyColumn({})) : columns,
+    comments: Array.appendAll(skippedComments, state.comments),
     rows: state.rows,
   };
 };
@@ -309,8 +311,8 @@ const annotateColumn = (
   inherited: ReadonlyArray<Metadata.Inherited>,
   tableDirection: Metadata.TableDirection,
 ): Column => {
-  const p = Metadata.inherit(column.inherited, ...inherited);
-  const direction = p.textDirection ?? 'inherit';
+  const inheritResult = Metadata.inherit(column.inherited, ...inherited);
+  const direction = inheritResult.textDirection ?? 'inherit';
   return {
     number,
     sourceNumber,
@@ -319,17 +321,17 @@ const annotateColumn = (
     titles: column.titles,
     isVirtual: column.isVirtual,
     isSuppressed: column.isSuppressed,
-    datatype: p.datatype ?? Datatype.string,
-    default: p.default ?? '',
-    lang: p.lang ?? 'und',
-    null: p.null ?? [''],
-    ordered: p.ordered ?? false,
-    required: p.required ?? false,
-    separator: Option.fromNullishOr(p.separator),
+    datatype: inheritResult.datatype ?? Datatype.string,
+    default: inheritResult.default ?? '',
+    lang: inheritResult.lang ?? 'und',
+    null: inheritResult.null ?? [''],
+    ordered: inheritResult.ordered ?? false,
+    required: inheritResult.required ?? false,
+    separator: Option.fromNullishOr(inheritResult.separator),
     textDirection: direction === 'inherit' ? tableDirection : direction,
-    aboutUrl: Option.fromNullishOr(p.aboutUrl),
-    propertyUrl: Option.fromNullishOr(p.propertyUrl),
-    valueUrl: Option.fromNullishOr(p.valueUrl),
+    aboutUrl: Option.fromNullishOr(inheritResult.aboutUrl),
+    propertyUrl: Option.fromNullishOr(inheritResult.propertyUrl),
+    valueUrl: Option.fromNullishOr(inheritResult.valueUrl),
     common: column.common,
   };
 };
@@ -339,7 +341,7 @@ const annotateColumn = (
 // -----------------------------------------------------------------------------
 
 const keepsWhitespace = (base: string): boolean =>
-  Arr.contains(['string', 'json', 'xml', 'html', 'anyAtomicType'], Datatype.canonicalName(base));
+  Array.contains(['string', 'json', 'xml', 'html', 'anyAtomicType'], Datatype.canonicalName(base));
 
 const normalizeWhitespace = (value: string, base: string): string => {
   if (keepsWhitespace(base)) return value;
@@ -360,15 +362,15 @@ interface ParsedItem {
 }
 
 const parseItem = (text: string, column: Column): ParsedItem => {
-  const s = text === '' ? column.default : text;
-  if (Arr.contains(column.null, s)) return { value: Option.none(), errors: [] };
+  const columnDefault = text === '' ? column.default : text;
+  if (Array.contains(column.null, columnDefault)) return { value: Option.none(), errors: [] };
   const language = Option.some(column.lang);
-  return Result.match(Datatype.parse(s, column.datatype, language), {
+  return Result.match(Datatype.parse(columnDefault, column.datatype, language), {
     onSuccess: (value) => ({ value: Option.some(value), errors: [] }),
     onFailure: (errors) => ({
       value: Option.some(
         Datatype.stringValue(
-          s,
+          columnDefault,
           Datatype.canonicalName(column.datatype.base) === 'string' ? language : Option.none(),
         ),
       ),
@@ -388,17 +390,17 @@ const parseItem = (text: string, column: Column): ParsedItem => {
 export const parseCell = (stringValue: string, column: Column): Parsed => {
   const base = column.datatype.base;
   const normalized = normalizeWhitespace(stringValue, base);
-  const s = normalized === '' ? column.default : normalized;
+  const columnDefault = normalized === '' ? column.default : normalized;
   const required = (value: CellValue, errors: ReadonlyArray<string>): Parsed => ({
     value,
     errors:
       column.required && CellValue.$is('Null')(value)
-        ? Arr.append(errors, 'a required cell is null')
+        ? Array.append(errors, 'a required cell is null')
         : errors,
   });
   return Option.match(column.separator, {
     onNone: () => {
-      const item = parseItem(s, column);
+      const item = parseItem(columnDefault, column);
       return required(
         Option.match(item.value, {
           onNone: () => nullValue,
@@ -408,19 +410,19 @@ export const parseCell = (stringValue: string, column: Column): Parsed => {
       );
     },
     onSome: (separator) => {
-      if (s === '')
+      if (columnDefault === '')
         return {
           value: CellValue.List({ values: [] }),
           errors: column.required ? ['a required cell is empty'] : [],
         };
-      if (Arr.contains(column.null, s)) return required(nullValue, []);
-      const strip = !Arr.contains(['string', 'anyAtomicType'], Datatype.canonicalName(base));
-      const items = Arr.map(s.split(separator), (part) =>
+      if (Array.contains(column.null, columnDefault)) return required(nullValue, []);
+      const strip = !Array.contains(['string', 'anyAtomicType'], Datatype.canonicalName(base));
+      const items = Array.map(columnDefault.split(separator), (part) =>
         parseItem(strip ? part.trim() : part, column),
       );
       return {
-        value: CellValue.List({ values: Arr.getSomes(Arr.map(items, (i) => i.value)) }),
-        errors: Arr.flatMap(items, (i) => i.errors),
+        value: CellValue.List({ values: Array.getSomes(Array.map(items, (item) => item.value)) }),
+        errors: Array.flatMap(items, (item) => item.errors),
       };
     },
   });
@@ -429,8 +431,8 @@ export const parseCell = (stringValue: string, column: Column): Parsed => {
 const templateValue = (value: CellValue): Option.Option<UriTemplate.Value> =>
   CellValue.$match(value, {
     Null: () => Option.none(),
-    Single: ({ value: v }) => Option.some(v.lexical),
-    List: ({ values }) => Option.some(Arr.map(values, (v) => v.lexical)),
+    Single: ({ value: innerValue }) => Option.some(innerValue.lexical),
+    List: ({ values }) => Option.some(Array.map(values, (innerValue) => innerValue.lexical)),
   });
 
 const expandTemplate = (
@@ -494,56 +496,62 @@ export const annotate = (
   const schema = Metadata.schemaOfTable(group, table);
   const dialect = Metadata.dialectOfTable(group, table);
   const tableInherited = Metadata.inherit(table.inherited, group.inherited);
-  const schemaInherited = Option.match(schema, { onNone: () => ({}), onSome: (s) => s.inherited });
+  const schemaInherited = Option.match(schema, {
+    onNone: () => ({}),
+    onSome: (state) => state.inherited,
+  });
   const lang = Metadata.inherit(schemaInherited, tableInherited).lang ?? 'und';
   const embedded = read(source, dialect, lang);
   const tableDirection = table.tableDirection ?? group.tableDirection ?? 'auto';
-  const compatibility = Option.flatMap(schema, (s) =>
-    Metadata.checkCompatible(s.columns, embedded.columns, validate),
+  const compatibility = Option.flatMap(schema, (state) =>
+    Metadata.checkCompatible(state.columns, embedded.columns, validate),
   );
   const described = Option.match(schema, {
     onNone: () => embedded.columns,
-    onSome: (s) => s.columns,
+    onSome: (state) => state.columns,
   });
-  const real = Arr.filter(described, (c) => !c.isVirtual);
-  const virtual = Arr.filter(described, (c) => c.isVirtual);
-  const width = Math.max(Arr.length(real), Arr.length(embedded.columns));
+  const real = Array.filter(described, (current) => !current.isVirtual);
+  const virtual = Array.filter(described, (current) => current.isVirtual);
+  const width = Math.max(Array.length(real), Array.length(embedded.columns));
   const inherited = [schemaInherited, table.inherited, group.inherited];
-  const realColumns = Arr.makeBy(width, (i) =>
+  const realColumns = Array.makeBy(width, (index) =>
     annotateColumn(
-      real[i] ?? emptyColumn({}),
-      i + 1,
-      Option.some(dialect.skipColumns + i + 1),
+      real[index] ?? emptyColumn({}),
+      index + 1,
+      Option.some(dialect.skipColumns + index + 1),
       inherited,
       tableDirection,
     ),
   );
-  const columns = Arr.appendAll(
+  const columns = Array.appendAll(
     realColumns,
-    Arr.map(virtual, (c, i) =>
-      annotateColumn(c, width + i + 1, Option.none(), inherited, tableDirection),
+    Array.map(virtual, (current, index) =>
+      annotateColumn(current, width + index + 1, Option.none(), inherited, tableDirection),
     ),
   );
   const rowTitles = Option.getOrElse(
-    Option.flatMap(schema, (s) => Option.fromNullishOr(s.rowTitles)),
+    Option.flatMap(schema, (state) => Option.fromNullishOr(state.rowTitles)),
     () => [],
   );
-  const issues: Array<Report.Issue> = Arr.fromOption(
+  const issues: Array<Report.Issue> = Array.fromOption(
     Option.map(compatibility, (message) => level(message, { table: table.url })),
   );
-  const rows = Arr.map(embedded.rows, ({ sourceNumber, cells }, index): Row => {
-    const parsed = Arr.map(columns, (column, i) =>
-      parseCell(column.isVirtual ? '' : (cells[i] ?? ''), column),
+  const rows = Array.map(embedded.rows, ({ sourceNumber, cells }, index): Row => {
+    const parsed = Array.map(columns, (column, position) =>
+      parseCell(column.isVirtual ? '' : (cells[position] ?? ''), column),
     );
     const variables: Record<string, UriTemplate.Value> = Record.fromEntries(
-      Arr.flatMap(columns, (c, i) =>
-        Arr.fromOption(
-          Option.map(templateValue(parsed[i]?.value ?? nullValue), (v) => [c.name, v] as const),
+      Array.flatMap(columns, (column, position) =>
+        Array.fromOption(
+          Option.map(
+            templateValue(parsed[position]?.value ?? nullValue),
+            (value) => [column.name, value] as const,
+          ),
         ),
       ),
     );
-    const annotated = Arr.map(columns, (column, i): Cell => {
-      const p = parsed[i] ?? { value: nullValue, errors: [] };
+    const annotated = Array.map(columns, (column, position): Cell => {
+      const parsedEntry = parsed[position] ?? { value: nullValue, errors: [] };
       const vars = {
         ...variables,
         _column: String(column.number),
@@ -552,9 +560,9 @@ export const annotate = (
         _sourceRow: String(sourceNumber),
         _name: Url.decodeName(column.name),
       };
-      const expand = (t: Option.Option<string>) =>
-        Option.map(t, (template) => expandTemplate(template, vars, table.url));
-      Arr.forEach(p.errors, (message) =>
+      const expand = (option: Option.Option<string>) =>
+        Option.map(option, (template) => expandTemplate(template, vars, table.url));
+      Array.forEach(parsedEntry.errors, (message) =>
         issues.push(
           level(`${column.name}: ${message}`, {
             table: table.url,
@@ -564,27 +572,27 @@ export const annotate = (
         ),
       );
       return {
-        column: i,
-        stringValue: column.isVirtual ? '' : (cells[i] ?? ''),
-        value: p.value,
-        errors: p.errors,
+        column: position,
+        stringValue: column.isVirtual ? '' : (cells[position] ?? ''),
+        value: parsedEntry.value,
+        errors: parsedEntry.errors,
         aboutUrl: expand(column.aboutUrl),
         propertyUrl: expand(column.propertyUrl),
         valueUrl:
-          CellValue.$is('Null')(p.value) && !column.isVirtual
+          CellValue.$is('Null')(parsedEntry.value) && !column.isVirtual
             ? Option.none()
             : expand(column.valueUrl),
         ordered: column.ordered,
         textDirection: column.textDirection,
       };
     });
-    const titles = Arr.flatMap(rowTitles, (name) =>
+    const titles = Array.flatMap(rowTitles, (name) =>
       Option.match(
-        Arr.findFirstIndex(columns, (c) => c.name === name),
+        Array.findFirstIndex(columns, (column) => column.name === name),
         {
           onNone: () => [],
-          onSome: (i) =>
-            CellValue.$match(annotated[i]?.value ?? nullValue, {
+          onSome: (position) =>
+            CellValue.$match(annotated[position]?.value ?? nullValue, {
               Null: () => [],
               Single: ({ value }) => [value],
               List: ({ values }) => values,
@@ -594,12 +602,12 @@ export const annotate = (
     );
     return { number: index + 1, sourceNumber, cells: annotated, titles };
   });
-  const common = Arr.isReadonlyArrayNonEmpty(embedded.comments)
+  const common = Array.isReadonlyArrayNonEmpty(embedded.comments)
     ? {
         ...table.common,
-        'rdfs:comment': Arr.appendAll(
-          Arr.ensure(table.common['rdfs:comment'] ?? []),
-          Arr.map(embedded.comments, (c): Schema.Json => ({ '@value': c })),
+        'rdfs:comment': Array.appendAll(
+          Array.ensure(table.common['rdfs:comment'] ?? []),
+          Array.map(embedded.comments, (comment): Schema.Json => ({ '@value': comment })),
         ),
       }
     : table.common;
@@ -607,7 +615,7 @@ export const annotate = (
     table: {
       url: table.url,
       id: Option.fromNullishOr(table.id),
-      schemaId: Option.flatMap(schema, (s) => Option.fromNullishOr(s.id)),
+      schemaId: Option.flatMap(schema, (state) => Option.fromNullishOr(state.id)),
       isSuppressed: table.isSuppressed,
       tableDirection,
       dialect,
@@ -616,11 +624,11 @@ export const annotate = (
       columns,
       rows,
       primaryKey: Option.getOrElse(
-        Option.flatMap(schema, (s) => Option.fromNullishOr(s.primaryKey)),
+        Option.flatMap(schema, (state) => Option.fromNullishOr(state.primaryKey)),
         () => [],
       ),
-      foreignKeys: Option.match(schema, { onNone: () => [], onSome: (s) => s.foreignKeys }),
-      transformations: Arr.appendAll(table.transformations, group.transformations),
+      foreignKeys: Option.match(schema, { onNone: () => [], onSome: (state) => state.foreignKeys }),
+      transformations: Array.appendAll(table.transformations, group.transformations),
     },
     issues,
   };
@@ -631,14 +639,14 @@ export const annotate = (
 // -----------------------------------------------------------------------------
 
 const keyOf = (row: Row, indexes: ReadonlyArray<number>): string =>
-  Arr.join(
-    Arr.map(indexes, (i) =>
-      CellValue.$match(row.cells[i]?.value ?? nullValue, {
+  Array.join(
+    Array.map(indexes, (index) =>
+      CellValue.$match(row.cells[index]?.value ?? nullValue, {
         Null: () => '\u0000',
         Single: ({ value }) => value.lexical,
         List: ({ values }) =>
-          Arr.join(
-            Arr.map(values, (v) => v.lexical),
+          Array.join(
+            Array.map(values, (value) => value.lexical),
             '\u0001',
           ),
       }),
@@ -650,10 +658,14 @@ const indexesOf = (
   table: Table,
   names: ReadonlyArray<string>,
 ): Option.Option<ReadonlyArray<number>> =>
-  Option.all(Arr.map(names, (n) => Arr.findFirstIndex(table.columns, (c) => c.name === n)));
+  Option.all(
+    Array.map(names, (name) =>
+      Array.findFirstIndex(table.columns, (column) => column.name === name),
+    ),
+  );
 
 const countKeys = (table: Table, indexes: ReadonlyArray<number>): HashMap.HashMap<string, number> =>
-  Arr.reduce(table.rows, HashMap.empty<string, number>(), (map, row) => {
+  Array.reduce(table.rows, HashMap.empty<string, number>(), (map, row) => {
     const key = keyOf(row, indexes);
     return HashMap.set(map, key, Option.getOrElse(HashMap.get(map, key), () => 0) + 1);
   });
@@ -671,11 +683,13 @@ export const referencedTable = (
 ): Option.Option<Table> => {
   if (reference.resource !== undefined) {
     const url = Url.normalize(reference.resource);
-    return Arr.findFirst(tables, (t) => Url.normalize(t.url) === url);
+    return Array.findFirst(tables, (table) => Url.normalize(table.url) === url);
   }
   const schema = reference.schemaReference;
-  const matching = Arr.filter(tables, (t) => Option.exists(t.schemaId, (id) => id === schema));
-  return Arr.length(matching) === 1 ? Arr.head(matching) : Option.none();
+  const matching = Array.filter(tables, (table) =>
+    Option.exists(table.schemaId, (id) => id === schema),
+  );
+  return Array.length(matching) === 1 ? Array.head(matching) : Option.none();
 };
 
 /**
@@ -686,8 +700,8 @@ export const referencedTable = (
  * @category keys
  */
 export const checkForeignKeyTargets = (tables: ReadonlyArray<Table>): ReadonlyArray<string> =>
-  Arr.flatMap(tables, (table) =>
-    Arr.flatMap(table.foreignKeys, (fk) =>
+  Array.flatMap(tables, (table) =>
+    Array.flatMap(table.foreignKeys, (fk) =>
       Option.match(referencedTable(tables, fk.reference), {
         onNone: () => [`${table.url}: a foreign key references a table that is not in the group`],
         onSome: (target) =>
@@ -707,13 +721,13 @@ export const checkForeignKeyTargets = (tables: ReadonlyArray<Table>): ReadonlyAr
  * @category keys
  */
 export const validateKeys = (tables: ReadonlyArray<Table>): ReadonlyArray<Report.Issue> => {
-  const primary = Arr.flatMap(tables, (table) =>
+  const primary = Array.flatMap(tables, (table) =>
     Option.match(indexesOf(table, table.primaryKey), {
       onNone: () => [],
       onSome: (indexes) => {
-        if (!Arr.isReadonlyArrayNonEmpty(indexes)) return [];
+        if (!Array.isReadonlyArrayNonEmpty(indexes)) return [];
         const counts = countKeys(table, indexes);
-        return Arr.flatMap(table.rows, (row) =>
+        return Array.flatMap(table.rows, (row) =>
           Option.getOrElse(HashMap.get(counts, keyOf(row, indexes)), () => 0) > 1
             ? [Report.error('duplicate primary key', { table: table.url, row: row.sourceNumber })]
             : [],
@@ -721,8 +735,8 @@ export const validateKeys = (tables: ReadonlyArray<Table>): ReadonlyArray<Report
       },
     }),
   );
-  const foreign = Arr.flatMap(tables, (table) =>
-    Arr.flatMap(table.foreignKeys, (fk) =>
+  const foreign = Array.flatMap(tables, (table) =>
+    Array.flatMap(table.foreignKeys, (fk) =>
       Option.match(
         Option.all([
           indexesOf(table, fk.columnReference),
@@ -737,15 +751,15 @@ export const validateKeys = (tables: ReadonlyArray<Table>): ReadonlyArray<Report
           onNone: () => [],
           onSome: ([indexes, [target, targetIndexes]]) => {
             const counts = countKeys(target, targetIndexes);
-            return Arr.flatMap(table.rows, (row) => {
-              const n = Option.getOrElse(HashMap.get(counts, keyOf(row, indexes)), () => 0);
-              return n === 1
+            return Array.flatMap(table.rows, (row) => {
+              const orElse = Option.getOrElse(HashMap.get(counts, keyOf(row, indexes)), () => 0);
+              return orElse === 1
                 ? []
                 : [
                     Report.error(
-                      n === 0
+                      orElse === 0
                         ? `foreign key references no row of ${target.url}`
-                        : `foreign key references ${n} rows of ${target.url}`,
+                        : `foreign key references ${orElse} rows of ${target.url}`,
                       { table: table.url, row: row.sourceNumber },
                     ),
                   ];
@@ -755,5 +769,5 @@ export const validateKeys = (tables: ReadonlyArray<Table>): ReadonlyArray<Report
       ),
     ),
   );
-  return Arr.appendAll(primary, foreign);
+  return Array.appendAll(primary, foreign);
 };

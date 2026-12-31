@@ -29,23 +29,23 @@ const loadTests = (): Array<TestCase> => {
   if (!exists) return [];
   const seen = MutableHashSet.empty<string>();
   return manifests
-    .flatMap((m) => readManifest(path.join(sparqlDir, m)))
-    .filter((t) => {
+    .flatMap((manifest) => readManifest(path.join(sparqlDir, manifest)))
+    .filter((testCase) => {
       if (
-        !MutableHashSet.has(SYNTAX_TYPES, t.type) ||
-        MutableHashSet.has(seen, t.id) ||
-        t.query === undefined
+        !MutableHashSet.has(SYNTAX_TYPES, testCase.type) ||
+        MutableHashSet.has(seen, testCase.id) ||
+        testCase.query === undefined
       ) {
         return false;
       }
-      MutableHashSet.add(seen, t.id);
+      MutableHashSet.add(seen, testCase.id);
       return true;
     });
 };
 
 const tests = loadTests();
-const positive = tests.filter((t) => t.type.startsWith('Positive'));
-const negative = tests.filter((t) => t.type.startsWith('Negative'));
+const positive = tests.filter((test) => test.type.startsWith('Positive'));
+const negative = tests.filter((test) => test.type.startsWith('Negative'));
 
 const parse = (
   text: string,
@@ -58,15 +58,19 @@ const parse = (
   return update ? Parser.parseUpdateResult(text, options) : Parser.parseQueryResult(text, options);
 };
 
-const isUpdate = (t: TestCase): boolean =>
-  t.type.includes('Update') || queryFile(t).endsWith('.ru');
+const isUpdate = (testCase: TestCase): boolean =>
+  testCase.type.includes('Update') || queryFile(testCase).endsWith('.ru');
 
 /** Parses, prints, re-parses and re-prints; returns both printed texts. */
-const roundTrip = (t: TestCase): readonly [string, string] => {
-  const parsed = parse(fs.readFileSync(queryFile(t), 'utf8'), queryFile(t), isUpdate(t));
+const roundTrip = (testCase: TestCase): readonly [string, string] => {
+  const parsed = parse(
+    fs.readFileSync(queryFile(testCase), 'utf8'),
+    queryFile(testCase),
+    isUpdate(testCase),
+  );
   if (Result.isFailure(parsed)) return expect.fail(parsed.failure.message);
   const printed = Generator.print(parsed.success);
-  const reparsed = parse(printed, queryFile(t), isUpdate(t));
+  const reparsed = parse(printed, queryFile(testCase), isUpdate(testCase));
   if (Result.isFailure(reparsed)) {
     return expect.fail(`Re-parse failed: ${reparsed.failure.message}\n${printed}`);
   }
@@ -74,18 +78,22 @@ const roundTrip = (t: TestCase): readonly [string, string] => {
 };
 
 const cases = (list: ReadonlyArray<TestCase>) =>
-  list.map((t) => [path.relative(sparqlDir, queryFile(t)), t] as const);
+  list.map((testCase) => [path.relative(sparqlDir, queryFile(testCase)), testCase] as const);
 
 describe.skipIf(!exists)('SPARQL syntax conformance (positive)', () => {
-  it.each(cases(positive))('%s', (_, t) => {
-    const [printed, reprinted] = roundTrip(t);
+  it.each(cases(positive))('%s', (_, testCase) => {
+    const [printed, reprinted] = roundTrip(testCase);
     expect(reprinted).toBe(printed);
   });
 });
 
 describe.skipIf(!exists)('SPARQL syntax conformance (negative)', () => {
-  it.each(cases(negative))('%s', (_, t) => {
-    const result = parse(fs.readFileSync(queryFile(t), 'utf8'), queryFile(t), isUpdate(t));
+  it.each(cases(negative))('%s', (_, testCase) => {
+    const result = parse(
+      fs.readFileSync(queryFile(testCase), 'utf8'),
+      queryFile(testCase),
+      isUpdate(testCase),
+    );
     expect(Result.isFailure(result)).toBe(true);
   });
 });

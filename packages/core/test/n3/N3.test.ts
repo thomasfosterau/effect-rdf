@@ -1,6 +1,6 @@
 import * as Option from 'effect/Option';
 import { describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Equal from 'effect/Equal';
 import * as Exit from 'effect/Exit';
@@ -18,13 +18,13 @@ const prefix = `@prefix : <${EX}> .\n`;
 
 const parse = (text: string) => Effect.runSync(N3.parse(prefix + text));
 const statements = (text: string) => parse(text).formula.statements;
-const keys = (text: string) => statements(text).map((s) => s.key);
+const keys = (text: string) => statements(text).map((statement) => statement.key);
 
 describe('N3.parse', () => {
   it.effect('parses Turtle-style triples', () =>
     Effect.gen(function* () {
       const doc = yield* N3.parse(`${prefix}:a :b :c, :d ; a :T .`);
-      expect(doc.formula.statements.map((s) => s.key)).toEqual([
+      expect(doc.formula.statements.map((statement) => statement.key)).toEqual([
         `<${EX}a> <${EX}b> <${EX}c>`,
         `<${EX}a> <${EX}b> <${EX}d>`,
         `<${EX}a> <${rdf.type.value}> <${EX}T>`,
@@ -45,10 +45,10 @@ describe('N3.parse', () => {
   });
 
   it('parses formulas, variables and rule shorthands', () => {
-    const rule = Arr.getUnsafe(statements('{ ?x a :Man } => { ?x a :Mortal } .'), 0);
+    const rule = Array.getUnsafe(statements('{ ?x a :Man } => { ?x a :Mortal } .'), 0);
     expect(rule.predicate).toEqual(Vocab.log.implies);
     expect(Model.isFormula(rule.subject)).toBe(true);
-    expect(Model.variables(rule).map((v) => v.value)).toEqual(['x']);
+    expect(Model.variables(rule).map((variable) => variable.value)).toEqual(['x']);
     expect(statements(':a <= :b .')[0]?.predicate).toEqual(Vocab.log.isImpliedBy);
     expect(statements(':a = :b .')[0]?.predicate).toEqual(Vocab.sameAs);
   });
@@ -61,10 +61,10 @@ describe('N3.parse', () => {
     const [s1, s2, s3] = statements(':joe!:hasMother^:hasMother a :Person .');
     expect(s1?.subject).toEqual(ex('joe'));
     expect(s1?.predicate).toEqual(ex('hasMother'));
-    const m = s1?.object;
-    expect(m).toBeDefined();
+    const s1Object = s1?.object;
+    expect(s1Object).toBeDefined();
     expect(s2?.predicate).toEqual(ex('hasMother'));
-    expect(s2?.object).toEqual(m);
+    expect(s2?.object).toEqual(s1Object);
     expect(s3?.subject).toEqual(s2?.subject);
     expect(s3?.subject).toBeDefined();
     expect(s3?.object).toEqual(ex('Person'));
@@ -86,16 +86,16 @@ describe('N3.parse', () => {
   });
 
   it('allows literals, formulas and collections in any position', () => {
-    const s = Arr.getUnsafe(statements('"x" ( 1 2 ) { :a :b :c } .'), 0);
-    expect(s.subject).toEqual(Term.literal('x'));
-    expect(Model.isCollection(s.predicate)).toBe(true);
-    expect(Model.isFormula(s.object)).toBe(true);
+    const statement = Array.getUnsafe(statements('"x" ( 1 2 ) { :a :b :c } .'), 0);
+    expect(statement.subject).toEqual(Term.literal('x'));
+    expect(Model.isCollection(statement.predicate)).toBe(true);
+    expect(Model.isFormula(statement.object)).toBe(true);
   });
 
   it('parses literals', () => {
     const objects = statements(
       ':s :p 1, -2.5, 1e3, true, "a"@EN, "b"^^:dt, """multi\nline""", \'q\', "x"^^<https://www.w3.org/ns/i18n#ar-eg_rtl> .',
-    ).map((s) => s.object.key);
+    ).map((statement) => statement.object.key);
     expect(objects).toEqual([
       `"1"^^<${xsd.integer.value}>`,
       `"-2.5"^^<${xsd.decimal.value}>`,
@@ -121,7 +121,7 @@ describe('N3.parse', () => {
       const doc = yield* N3.parse(
         '@base <http://a.org/x/> . <y> <p> <z> . BASE <q/> <r> <p> <s> .',
       );
-      expect(doc.formula.statements.map((s) => s.subject.key)).toEqual([
+      expect(doc.formula.statements.map((statement) => statement.subject.key)).toEqual([
         '<http://a.org/x/y>',
         '<http://a.org/x/q/r>',
       ]);
@@ -130,15 +130,17 @@ describe('N3.parse', () => {
   );
 
   it('scopes blank node labels to the document', () => {
-    const a = Arr.getUnsafe(statements('_:x :p { _:x :q :r } .'), 0);
-    expect(Model.isFormula(a.object)).toBe(true);
-    expect(a.subject).toEqual(Model.isFormula(a.object) && a.object.statements[0]?.subject);
+    const statement = Array.getUnsafe(statements('_:x :p { _:x :q :r } .'), 0);
+    expect(Model.isFormula(statement.object)).toBe(true);
+    expect(statement.subject).toEqual(
+      Model.isFormula(statement.object) && statement.object.statements[0]?.subject,
+    );
   });
 
   it('maps legacy @forAll / @forSome', () => {
-    const [s] = statements('@forAll :x . @forSome :y . :x :p :y .');
-    expect(s?.subject).toEqual(Term.variable('x'));
-    expect(s?.object._tag).toBe('BlankNode');
+    const [statement] = statements('@forAll :x . @forSome :y . :x :p :y .');
+    expect(statement?.subject).toEqual(Term.variable('x'));
+    expect(statement?.object._tag).toBe('BlankNode');
   });
 
   it.effect('rejects IRIs whose escapes encode disallowed characters', () =>
@@ -180,7 +182,7 @@ describe('N3.parse', () => {
           Effect.map(Effect.exit(N3.parse(bad)), (exit) => ({ bad, failed: Exit.isFailure(exit) })),
         { concurrency: 1 },
       );
-      expect(failed.filter((r) => !r.failed)).toEqual([]);
+      expect(failed.filter((result) => !result.failed)).toEqual([]);
     }),
   );
 });
@@ -223,14 +225,14 @@ describe('N3.serializeDocument', () => {
   );
 
   it('serialises formulas built programmatically', () => {
-    const f = Model.formula([
+    const formula = Model.formula([
       Model.statement(
         Model.formula([Model.statement(Term.variable('s'), ex('p'), Term.literal('x\ny'))]),
         Vocab.log.implies,
         Model.emptyFormula,
       ),
     ]);
-    expect(N3.serializeDocument(f)).toBe(
+    expect(N3.serializeDocument(formula)).toBe(
       '{\n    ?s <http://example.org/p> """x\ny""" .\n} => {} .\n',
     );
   });
@@ -243,10 +245,10 @@ describe('Mapping', () => {
       const dataset = yield* Mapping.toDataset(doc);
       const graphs = Dataset.graphs(dataset).filter(Term.isBlankNode);
       expect(graphs.length).toBe(1);
-      expect(Dataset.count(dataset, { graph: Arr.getUnsafe(graphs, 0) })).toBe(1);
+      expect(Dataset.count(dataset, { graph: Array.getUnsafe(graphs, 0) })).toBe(1);
       const back = yield* Mapping.fromDataset(dataset);
       expect(Isomorphism.isomorphic(back, doc.formula)).toBe(true);
-      expect(back.statements.some((s) => Model.isCollection(s.object))).toBe(true);
+      expect(back.statements.some((statement) => Model.isCollection(statement.object))).toBe(true);
     }),
   );
 
@@ -281,10 +283,10 @@ describe('N3 codec', () => {
 
   it.effect('serialises datasets with nested formulas', () =>
     Effect.gen(function* () {
-      const g = Term.blankNode('g');
+      const blankNode = Term.blankNode('g');
       const dataset = Dataset.make(
-        Term.quad(ex('alice'), ex('says'), g),
-        Term.quad(ex('bob'), ex('knows'), ex('carol'), g),
+        Term.quad(ex('alice'), ex('says'), blankNode),
+        Term.quad(ex('bob'), ex('knows'), ex('carol'), blankNode),
       );
       const text = yield* N3.serialize(dataset, { prefixes: PrefixMap.make({ '': EX }) });
       expect(text).toBe(
@@ -304,19 +306,19 @@ describe('N3 codec', () => {
 
 describe('Isomorphism', () => {
   it('relabels blank nodes and variables, including inside formulas', () => {
-    const a = parse('{ ?x :p _:b } => { ?x :q _:b } . _:c :r ( 1 _:c ) .').formula;
-    const b = parse('{ ?y :p _:z } => { ?y :q _:z } . _:d :r ( 1 _:d ) .').formula;
-    const c = parse('{ ?y :p _:z } => { ?w :q _:z } . _:d :r ( 1 _:d ) .').formula;
-    expect(Isomorphism.isomorphic(a, b)).toBe(true);
-    expect(Isomorphism.isomorphic(a, c)).toBe(false);
+    const firstFormula = parse('{ ?x :p _:b } => { ?x :q _:b } . _:c :r ( 1 _:c ) .').formula;
+    const secondFormula = parse('{ ?y :p _:z } => { ?y :q _:z } . _:d :r ( 1 _:d ) .').formula;
+    const thirdFormula = parse('{ ?y :p _:z } => { ?w :q _:z } . _:d :r ( 1 _:d ) .').formula;
+    expect(Isomorphism.isomorphic(firstFormula, secondFormula)).toBe(true);
+    expect(Isomorphism.isomorphic(firstFormula, thirdFormula)).toBe(false);
   });
 
   it('compares collections with explicit RDF lists', () => {
-    const a = parse(':s :p ( 1 2 ) .').formula;
-    const b = parse(
+    const firstFormula = parse(':s :p ( 1 2 ) .').formula;
+    const secondFormula = parse(
       `:s :p _:l1 . _:l1 <${rdf.first.value}> 1 ; <${rdf.rest.value}> _:l2 . _:l2 <${rdf.first.value}> 2 ; <${rdf.rest.value}> <${rdf.nil.value}> .`,
     ).formula;
-    expect(Isomorphism.isomorphic(a, b)).toBe(true);
+    expect(Isomorphism.isomorphic(firstFormula, secondFormula)).toBe(true);
   });
 });
 
@@ -359,7 +361,7 @@ describe('Reasoner', () => {
         { :a :tall true } => { { ?y :cm ?c } => { ?y :measured true } } .
       `);
       const { inferred } = yield* Reasoner.reason(doc);
-      const inferredKeys = inferred.statements.map((s) => s.key);
+      const inferredKeys = inferred.statements.map((statement) => statement.key);
       expect(inferredKeys).toContain(`<${EX}a> <${EX}m> "1.8"^^<${xsd.decimal.value}>`);
       expect(inferredKeys).toContain(`<${EX}a> <${EX}greeting> "Hello, Ann"`);
       expect(inferredKeys).toContain(`<${EX}big> <${EX}item> "3"^^<${xsd.integer.value}>`);
@@ -377,13 +379,13 @@ describe('Reasoner', () => {
   it('answers queries', () => {
     const doc = parse(':a :knows :b . :b :knows :c .');
     const answers = Reasoner.query(doc.formula, parse('?x :knows [ :knows ?z ] .').formula);
-    expect(answers.map((b) => [b.get('x')?.key, b.get('z')?.key])).toEqual([
+    expect(answers.map((answer) => [answer.get('x')?.key, answer.get('z')?.key])).toEqual([
       [`<${EX}a>`, `<${EX}c>`],
     ]);
   });
 });
 
-const exIri = (l: string) => Term.namedNode(`http://example.org/${l}`);
+const exIri = (line: string) => Term.namedNode(`http://example.org/${line}`);
 
 describe('Model JSON codecs', () => {
   it('round-trips N3 terms through Schema.toCodecJson', () => {

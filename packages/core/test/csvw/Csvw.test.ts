@@ -113,7 +113,7 @@ describe('Processor', () => {
         locate: false,
       });
       expect(report.issues).toEqual([]);
-      expect(group.tables[0]?.columns.map((c) => c.name)).toEqual([
+      expect(group.tables[0]?.columns.map((column) => column.name)).toEqual([
         'countryCode',
         'latitude',
         'longitude',
@@ -237,7 +237,7 @@ describe('Processor metadata discovery', () => {
         { [table]: '<linked.json>; rel=describedby' },
       );
       expect(titleOf(processed)).toEqual({ '@value': 'default' });
-      expect(processed.report.issues.map((i) => i.message)).toEqual([
+      expect(processed.report.issues.map((issue) => issue.message)).toEqual([
         'http://example.org/data/linked.json does not describe http://example.org/data/countries.csv',
       ]);
     }),
@@ -280,7 +280,7 @@ describe('Metadata', () => {
       expect(table?.url).toBe('http://example.org/base/data.csv');
       expect(table?.common['dc:source']).toEqual({ '@id': 'http://example.org/base/src' });
       expect(table?.tableSchema?.columns[0]?.titles).toEqual({ de: ['Name'] });
-      expect(warnings.map((w) => w.level)).toEqual(['warning', 'warning']);
+      expect(warnings.map((warning) => warning.level)).toEqual(['warning', 'warning']);
     }),
   );
 
@@ -305,7 +305,7 @@ describe('Metadata', () => {
 });
 
 const parse = (text: string, datatype: Datatype.Datatype) =>
-  Result.map(Datatype.parse(text, datatype, Option.none()), (v) => v.lexical);
+  Result.map(Datatype.parse(text, datatype, Option.none()), (value) => value.lexical);
 
 const decimal = (format: Datatype.Datatype['format']): Datatype.Datatype =>
   format === undefined ? { base: 'decimal', common: {} } : { base: 'decimal', format, common: {} };
@@ -357,7 +357,7 @@ describe('Table', () => {
       'en',
     );
     expect(embedded.comments).toEqual(['skip me', ',a comment']);
-    expect(embedded.columns.map((c) => c.titles)).toEqual([{ en: ['a'] }, { en: ['b'] }]);
+    expect(embedded.columns.map((column) => column.titles)).toEqual([{ en: ['a'] }, { en: ['b'] }]);
     expect(embedded.rows).toEqual([{ sourceNumber: 4, cells: ['1', '2'] }]);
   });
 });

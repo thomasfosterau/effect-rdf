@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { Iri } from '../src/index.ts';
@@ -42,15 +42,15 @@ const examples: ReadonlyArray<readonly [string, string]> = [
   ['g;x=1/../y', 'http://a/b/c/y'],
 ];
 
-/** Invalid IRIs that grow with `n`, each built to make a backtracking matcher blow up. */
-const invalidIris = (n: number) => [
-  `http://example.com/vocabulary/${'./'.repeat(n)}rel2##fragment-works`,
-  `http://example.com/${'a/'.repeat(n)}##`,
-  `http://${'a'.repeat(4 * n)} `,
-  `http://a@${'b@'.repeat(n)} `,
-  `urn:${'a:'.repeat(2 * n)}#x#`,
-  `http://e/${'./'.repeat(n)}?${'q'.repeat(n)}##`,
-  `${'a/'.repeat(2 * n)}##`,
+/** Invalid IRIs that grow with `count`, each built to make a backtracking matcher blow up. */
+const invalidIris = (count: number) => [
+  `http://example.com/vocabulary/${'./'.repeat(count)}rel2##fragment-works`,
+  `http://example.com/${'a/'.repeat(count)}##`,
+  `http://${'a'.repeat(4 * count)} `,
+  `http://a@${'b@'.repeat(count)} `,
+  `urn:${'a:'.repeat(2 * count)}#x#`,
+  `http://e/${'./'.repeat(count)}?${'q'.repeat(count)}##`,
+  `${'a/'.repeat(2 * count)}##`,
 ];
 
 describe('Iri', () => {
@@ -88,18 +88,18 @@ describe('Iri', () => {
   });
 
   it('relativizes', () => {
-    const b = 'http://example.org/a/b';
+    const right = 'http://example.org/a/b';
     [
       'http://example.org/a/c',
       'http://example.org/a/b#x',
       'http://example.org/z',
       'http://example.org/a/b?q',
     ].forEach((iri) => {
-      const rel = Iri.relativize(iri, b);
+      const rel = Iri.relativize(iri, right);
       assert(Option.isSome(rel));
-      expect(Iri.resolve(rel.value, b)).toBe(iri);
+      expect(Iri.resolve(rel.value, right)).toBe(iri);
     });
-    expect(Option.isNone(Iri.relativize('https://other/', b))).toBe(true);
+    expect(Option.isNone(Iri.relativize('https://other/', right))).toBe(true);
   });
 
   it('falls back to an absolute path when the same-directory reference would not round-trip', () => {
@@ -133,8 +133,11 @@ describe('Iri', () => {
   it('rejects invalid IRIs in linear time', () => {
     expect(invalidIris(5000).filter((input) => Iri.isValid(input))).toEqual([]);
     expect(invalidIris(5000).filter((input) => Iri.isValidReference(input))).toEqual([]);
-    const ratio = growth((n) => {
-      Arr.forEach(invalidIris(n), (input) => Iri.isValid(input) || Iri.isValidReference(input));
+    const ratio = growth((count) => {
+      Array.forEach(
+        invalidIris(count),
+        (input) => Iri.isValid(input) || Iri.isValidReference(input),
+      );
     }, 5000);
     expect(ratio).toBeLessThan(LINEAR);
   });
@@ -156,8 +159,8 @@ describe('Iri schemas', () => {
       'é/ü',
     ];
     const invalid = ['a:b c', 'g h', '1a:b', 'x<y', 'http://a/%zz'];
-    expect(valid.filter((r) => !Iri.isValidReference(r))).toStrictEqual([]);
-    expect(invalid.filter((r) => Iri.isValidReference(r))).toStrictEqual([]);
+    expect(valid.filter((raw) => !Iri.isValidReference(raw))).toStrictEqual([]);
+    expect(invalid.filter((raw) => Iri.isValidReference(raw))).toStrictEqual([]);
   });
   it('IriSchema accepts only absolute IRIs, with format iri', () => {
     const decode = Schema.decodeUnknownResult(Iri.IriSchema);

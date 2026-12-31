@@ -20,7 +20,7 @@ let listener = Option.none<(event: SqlStore.QueryEvent) => void>();
 const runtime = ManagedRuntime.make(
   SqlStore.layer({
     dialect: Dialect.postgres,
-    onQuery: (e) => Option.map(listener, (f) => f(e)),
+    onQuery: (queryEvent) => Option.map(listener, (transform) => transform(queryEvent)),
   }).pipe(Layer.provideMerge(PGlite.layer)),
 );
 
@@ -28,7 +28,7 @@ afterAll(() => runtime.dispose());
 
 conformanceSuite('PostgreSQL via PGlite', {
   minRootShare: 0.4,
-  run: (f, onQuery) =>
+  run: (transform, onQuery) =>
     runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -36,7 +36,7 @@ conformanceSuite('PostgreSQL via PGlite', {
         yield* sql.unsafe(`DELETE FROM ${store.tables.quads}`);
         yield* sql.unsafe(`DELETE FROM ${store.tables.graphs}`);
         listener = Option.some(onQuery);
-        return yield* f(store);
+        return yield* transform(store);
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {

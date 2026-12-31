@@ -48,15 +48,18 @@ const echar: (c: string) => string = Match.type<string>().pipe(
   Match.when('r', () => '\r'),
   Match.when('b', () => '\b'),
   Match.when('f', () => '\f'),
-  Match.orElse((c) => c),
+  Match.orElse((character) => character),
 );
 
-const unescape = (s: string): string =>
-  s.replace(/\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))/g, (_, u, U, c) => {
-    if (u !== undefined) return String.fromCodePoint(parseInt(u, 16));
-    if (U !== undefined) return String.fromCodePoint(parseInt(U, 16));
-    return echar(c);
-  });
+const unescape = (text: string): string =>
+  text.replace(
+    /\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))/g,
+    (_, firstInput, secondInput, current) => {
+      if (firstInput !== undefined) return String.fromCodePoint(parseInt(firstInput, 16));
+      if (secondInput !== undefined) return String.fromCodePoint(parseInt(secondInput, 16));
+      return echar(current);
+    },
+  );
 
 const TERM =
   /\s*(?:<([^>]*)>|_:([^\s.]+(?:\.[^\s.]+)*)|"((?:[^"\\]|\\.)*)"(?:@([a-zA-Z]+(?:-[a-zA-Z0-9]+)*)|\^\^<([^>]*)>)?)/gy;
@@ -68,12 +71,12 @@ class BadNQuadsLine extends Schema.TaggedError<BadNQuadsLine, { readonly brand: 
   },
 ) {}
 
-const termOf = (m: RegExpMatchArray): Term.Term => {
-  if (m[1] !== undefined) return Term.namedNode(unescape(m[1]));
-  if (m[2] !== undefined) return Term.blankNode(m[2]);
-  const value = unescape(m[3] ?? '');
-  if (m[4] !== undefined) return Term.literal(value, m[4]);
-  if (m[5] !== undefined) return Term.literal(value, Term.namedNode(unescape(m[5])));
+const termOf = (match: RegExpMatchArray): Term.Term => {
+  if (match[1] !== undefined) return Term.namedNode(unescape(match[1]));
+  if (match[2] !== undefined) return Term.blankNode(match[2]);
+  const value = unescape(match[3] ?? '');
+  if (match[4] !== undefined) return Term.literal(value, match[4]);
+  if (match[5] !== undefined) return Term.literal(value, Term.namedNode(unescape(match[5])));
   return Term.literal(value);
 };
 
@@ -84,51 +87,53 @@ export const parseNQuads = (text: string): Array<Term.Quad> =>
     // `TERM` is sticky and global: its matches are the terms that follow one another from the
     // start of the line.
     const matches = Array.from(line.matchAll(TERM));
-    const rest = line.slice(matches.reduce((n, m) => n + m[0].length, 0));
+    const rest = line.slice(matches.reduce((total, match) => total + match[0].length, 0));
     const bad = new BadNQuadsLine({ message: `Bad N-Quads line: ${line}` });
     if (rest.trim() !== '.') throw bad;
-    const [s, p, o, g] = matches.map(termOf);
+    const [firstTerm, secondTerm, thirdTerm, fourthTerm] = matches.map(termOf);
     if (
-      !Term.isSubject(s) ||
-      !Term.isNamedNode(p) ||
-      !Term.isObject(o) ||
-      (g !== undefined && !Term.isGraph(g))
+      !Term.isSubject(firstTerm) ||
+      !Term.isNamedNode(secondTerm) ||
+      !Term.isObject(thirdTerm) ||
+      (fourthTerm !== undefined && !Term.isGraph(fourthTerm))
     ) {
       throw bad;
     }
-    return [Term.quad(s, p, o, g ?? Term.defaultGraph)];
+    return [Term.quad(firstTerm, secondTerm, thirdTerm, fourthTerm ?? Term.defaultGraph)];
   });
 
 // -----------------------------------------------------------------------------
 // JSON-LD object comparison
 // -----------------------------------------------------------------------------
 
-export const jsonLdEqual = (a: Json, b: Json, key?: string): boolean => {
-  if (a === b) return true;
-  if (Array.isArray(a)) {
-    if (!Array.isArray(b) || a.length !== b.length) return false;
-    if (key === '@list') return a.every((x, i) => jsonLdEqual(x, b[i]));
+export const jsonLdEqual = (first: Json, second: Json, key?: string): boolean => {
+  if (first === second) return true;
+  if (Array.isArray(first)) {
+    if (!Array.isArray(second) || first.length !== second.length) return false;
+    if (key === '@list') return first.every((item, index) => jsonLdEqual(item, second[index]));
     // Each item of `a` matches the first item of `b` not matched yet.
-    const used = Array.from({ length: b.length }, () => false);
-    return a.every((x) => {
-      const i = b.findIndex((y, j) => !used[j] && jsonLdEqual(x, y, key));
-      if (i === -1) return false;
-      used[i] = true;
+    const used = Array.from({ length: second.length }, () => false);
+    return first.every((item) => {
+      const index = second.findIndex(
+        (other, innerIndex) => !used[innerIndex] && jsonLdEqual(item, other, key),
+      );
+      if (index === -1) return false;
+      used[index] = true;
       return true;
     });
   }
-  if (Predicate.isObject(a)) {
-    if (!Predicate.isObject(b)) return false;
-    const ka = Record.keys(a);
-    if (ka.length !== Record.keys(b).length) return false;
-    return ka.every((k) => {
-      if (!(k in b)) return false;
-      const va = a[k];
-      const vb = b[k];
-      if (k === '@language' && Predicate.isString(va) && Predicate.isString(vb)) {
+  if (Predicate.isObject(first)) {
+    if (!Predicate.isObject(second)) return false;
+    const ka = Record.keys(first);
+    if (ka.length !== Record.keys(second).length) return false;
+    return ka.every((text) => {
+      if (!(text in second)) return false;
+      const va = first[text];
+      const vb = second[text];
+      if (text === '@language' && Predicate.isString(va) && Predicate.isString(vb)) {
         return va.toLowerCase() === vb.toLowerCase();
       }
-      return jsonLdEqual(va, vb, k);
+      return jsonLdEqual(va, vb, text);
     });
   }
   return false;
@@ -169,8 +174,9 @@ export const makeLoader = (
       const bare = hash === -1 ? url : url.slice(0, hash);
       const fragment = hash === -1 ? '' : url.slice(hash);
       // The test's own input is served with the test's HTTP options.
-      const o: RemoteOptions = input !== undefined && bare === input.url ? input.options : {};
-      const finalUrl = o.redirectTo !== undefined ? new URL(o.redirectTo, baseUrl).href : bare;
+      const options: RemoteOptions = input !== undefined && bare === input.url ? input.options : {};
+      const finalUrl =
+        options.redirectTo !== undefined ? new URL(options.redirectTo, baseUrl).href : bare;
       if (!finalUrl.startsWith(baseUrl)) {
         return Effect.fail(JsonLdError.make('loading document failed', url));
       }
@@ -181,8 +187,8 @@ export const makeLoader = (
       return Effect.succeed({
         url: finalUrl + fragment,
         status: 200,
-        contentType: o.contentType ?? contentTypeFor(file),
-        ...(o.httpLink !== undefined && { link: o.httpLink }),
+        contentType: options.contentType ?? contentTypeFor(file),
+        ...(options.httpLink !== undefined && { link: options.httpLink }),
         body: fs.readFileSync(file, 'utf8'),
       });
     }),

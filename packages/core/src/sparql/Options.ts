@@ -3,7 +3,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Duration from 'effect/Duration';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
@@ -205,7 +205,7 @@ export const isCrossOriginWrite = (
 ): boolean => {
   if (Option.isSome(options.cors)) {
     const listed = options.cors.value.allowedOrigins;
-    if (listed === undefined || Arr.isReadonlyArrayEmpty(listed)) return false;
+    if (listed === undefined || Array.isReadonlyArrayEmpty(listed)) return false;
   }
   const allowed = Option.getOrUndefined(options.cors)?.allowedOrigins;
   const origin = request.headers['origin'];

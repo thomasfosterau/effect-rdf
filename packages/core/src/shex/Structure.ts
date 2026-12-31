@@ -7,7 +7,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import * as Iterable from 'effect/Iterable';
@@ -42,9 +42,13 @@ export interface SchemaIndex {
 const forEachShapeExprChild: (
   e: ShExJ.ShapeExpr,
   f: (child: ShExJ.ShapeExprOrRef) => void,
-) => void = Match.fn((e: ShExJ.ShapeExpr, _f: (child: ShExJ.ShapeExprOrRef) => void) => e).pipe(
-  Match.when({ type: Match.is('ShapeAnd', 'ShapeOr') }, (e, _e, f) => e.shapeExprs.forEach(f)),
-  Match.when({ type: 'ShapeNot' }, (e, _e, f) => f(e.shapeExpr)),
+) => void = Match.fn(
+  (shapeExpr: ShExJ.ShapeExpr, _f: (child: ShExJ.ShapeExprOrRef) => void) => shapeExpr,
+).pipe(
+  Match.when({ type: Match.is('ShapeAnd', 'ShapeOr') }, (entry, _e, transform) =>
+    entry.shapeExprs.forEach(transform),
+  ),
+  Match.when({ type: 'ShapeNot' }, (shapeNot, _e, transform) => transform(shapeNot.shapeExpr)),
   Match.orElse(() => undefined),
 );
 
@@ -56,27 +60,27 @@ const collectTripleExprs = (
   out: Labels<ShExJ.TripleExpr>,
   duplicates: Array<string>,
 ): void => {
-  const visitShape = (e: ShExJ.ShapeExprOrRef): void => {
-    if (Predicate.isString(e)) return;
-    if (e.type === 'Shape') {
-      e.extends?.forEach(visitShape);
-      if (e.expression !== undefined) visitTriple(e.expression);
+  const visitShape = (shapeExprOrRef: ShExJ.ShapeExprOrRef): void => {
+    if (Predicate.isString(shapeExprOrRef)) return;
+    if (shapeExprOrRef.type === 'Shape') {
+      shapeExprOrRef.extends?.forEach(visitShape);
+      if (shapeExprOrRef.expression !== undefined) visitTriple(shapeExprOrRef.expression);
       return;
     }
-    forEachShapeExprChild(e, visitShape);
+    forEachShapeExprChild(shapeExprOrRef, visitShape);
   };
-  const visitTriple = (t: ShExJ.TripleExprOrRef): void => {
-    if (Predicate.isString(t)) return;
-    if (t.id !== undefined) {
-      const id = t.id;
-      if (Option.exists(MutableHashMap.get(out, id), (existing) => existing !== t))
+  const visitTriple = (tripleExprOrRef: ShExJ.TripleExprOrRef): void => {
+    if (Predicate.isString(tripleExprOrRef)) return;
+    if (tripleExprOrRef.id !== undefined) {
+      const id = tripleExprOrRef.id;
+      if (Option.exists(MutableHashMap.get(out, id), (existing) => existing !== tripleExprOrRef))
         duplicates.push(id);
-      MutableHashMap.set(out, id, t);
+      MutableHashMap.set(out, id, tripleExprOrRef);
     }
-    if (t.type === 'TripleConstraint') {
-      if (t.valueExpr !== undefined) visitShape(t.valueExpr);
+    if (tripleExprOrRef.type === 'TripleConstraint') {
+      if (tripleExprOrRef.valueExpr !== undefined) visitShape(tripleExprOrRef.valueExpr);
     } else {
-      t.expressions.forEach(visitTriple);
+      tripleExprOrRef.expressions.forEach(visitTriple);
     }
   };
   visitShape(root);
@@ -91,9 +95,9 @@ interface TripleExprIndex {
 const tripleExprsOf = (schema: ShExJ.Schema): TripleExprIndex => {
   const tripleExprs = MutableHashMap.empty<string, ShExJ.TripleExpr>();
   const duplicates: Array<string> = [];
-  schema.shapes?.forEach((d) => {
-    collectTripleExprs(d.shapeExpr, tripleExprs, duplicates);
-    d.restricts?.forEach((r) => collectTripleExprs(r, tripleExprs, duplicates));
+  schema.shapes?.forEach((shape) => {
+    collectTripleExprs(shape.shapeExpr, tripleExprs, duplicates);
+    shape.restricts?.forEach((restrict) => collectTripleExprs(restrict, tripleExprs, duplicates));
   });
   if (schema.start !== undefined) collectTripleExprs(schema.start, tripleExprs, duplicates);
   return { tripleExprs, duplicates };
@@ -102,21 +106,21 @@ const tripleExprsOf = (schema: ShExJ.Schema): TripleExprIndex => {
 /** `nestedShapes`, with the declarations looked up by `declOf`. */
 const nestedShapesBy = (
   declOf: (label: string) => Option.Option<ShExJ.ShapeDecl>,
-  e: ShExJ.ShapeExprOrRef,
+  shapeExprOrRef: ShExJ.ShapeExprOrRef,
 ): ReadonlyArray<ShExJ.Shape> => {
   const out: Array<ShExJ.Shape> = [];
   const seen = MutableHashSet.empty<string>();
-  const go = (x: ShExJ.ShapeExprOrRef): void => {
-    if (Predicate.isString(x)) {
-      if (MutableHashSet.has(seen, x)) return;
-      MutableHashSet.add(seen, x);
-      Option.map(declOf(x), (decl) => go(decl.shapeExpr));
+  const go = (item: ShExJ.ShapeExprOrRef): void => {
+    if (Predicate.isString(item)) {
+      if (MutableHashSet.has(seen, item)) return;
+      MutableHashSet.add(seen, item);
+      Option.map(declOf(item), (decl) => go(decl.shapeExpr));
       return;
     }
-    if (x.type === 'Shape') out.push(x);
-    else forEachShapeExprChild(x, go);
+    if (item.type === 'Shape') out.push(item);
+    else forEachShapeExprChild(item, go);
   };
-  go(e);
+  go(shapeExprOrRef);
   return out;
 };
 
@@ -129,32 +133,32 @@ const nestedShapesBy = (
  */
 export const nestedShapes = (
   shapes: ReadonlyMap<string, ShExJ.ShapeDecl>,
-  e: ShExJ.ShapeExprOrRef,
+  shapeExprOrRef: ShExJ.ShapeExprOrRef,
 ): ReadonlyArray<ShExJ.Shape> =>
-  nestedShapesBy((label) => Option.fromUndefinedOr(shapes.get(label)), e);
+  nestedShapesBy((label) => Option.fromUndefinedOr(shapes.get(label)), shapeExprOrRef);
 
 /** All shape labels referenced inside a shape expression (anywhere). */
-const refsOf = (e: ShExJ.ShapeExprOrRef, out: Array<string>): void => {
-  if (Predicate.isString(e)) {
-    out.push(e);
+const refsOf = (shapeExprOrRef: ShExJ.ShapeExprOrRef, out: Array<string>): void => {
+  if (Predicate.isString(shapeExprOrRef)) {
+    out.push(shapeExprOrRef);
     return;
   }
-  if (e.type === 'Shape') {
+  if (shapeExprOrRef.type === 'Shape') {
     // only the extends clause, not the triple expression
-    e.extends?.forEach((x) => refsOf(x, out));
+    shapeExprOrRef.extends?.forEach((extend) => refsOf(extend, out));
     return;
   }
-  forEachShapeExprChild(e, (c) => refsOf(c, out));
+  forEachShapeExprChild(shapeExprOrRef, (current) => refsOf(current, out));
 };
 
 /** The labels a declaration extends: the references in the `EXTENDS` of its nested shapes. */
 const parentsOf = (
   declOf: (label: string) => Option.Option<ShExJ.ShapeDecl>,
-  d: ShExJ.ShapeDecl,
+  shapeDecl: ShExJ.ShapeDecl,
 ): Array<string> => {
   const parents: Array<string> = [];
-  nestedShapesBy(declOf, d.shapeExpr).forEach((s) =>
-    s.extends?.forEach((ext) => refsOf(ext, parents)),
+  nestedShapesBy(declOf, shapeDecl.shapeExpr).forEach((shape) =>
+    shape.extends?.forEach((ext) => refsOf(ext, parents)),
   );
   return parents;
 };
@@ -176,13 +180,13 @@ const descendantsOf = (children: Labels<Array<string>>, label: string): Readonly
   const seen = MutableHashSet.make(label);
   const stack = [label];
   iterate(stack, (pending) => {
-    const l = pending.pop();
-    if (l === undefined) return Option.none();
-    Option.getOrElse(MutableHashMap.get(children, l), () => []).forEach((c) => {
-      if (MutableHashSet.has(seen, c)) return;
-      MutableHashSet.add(seen, c);
-      out.push(c);
-      pending.push(c);
+    const popText = pending.pop();
+    if (popText === undefined) return Option.none();
+    Option.getOrElse(MutableHashMap.get(children, popText), () => []).forEach((character) => {
+      if (MutableHashSet.has(seen, character)) return;
+      MutableHashSet.add(seen, character);
+      out.push(character);
+      pending.push(character);
     });
     return Option.some(pending);
   });
@@ -198,16 +202,16 @@ const descendantsOf = (children: Labels<Array<string>>, label: string): Readonly
  */
 export const makeIndex = (schema: ShExJ.Schema): SchemaIndex => {
   const decls = MutableHashMap.fromIterable(
-    Arr.map(schema.shapes ?? [], (d) => [d.id, d] as const),
+    Array.map(schema.shapes ?? [], (shapeDecl) => [shapeDecl.id, shapeDecl] as const),
   );
   const declOf = (label: string) => MutableHashMap.get(decls, label);
   const { tripleExprs } = tripleExprsOf(schema);
   // Extension hierarchy: parent label -> direct children (each once, in order).
   const children = MutableHashMap.empty<string, Array<string>>();
-  schema.shapes?.forEach((d) =>
-    parentsOf(declOf, d).forEach((p) => {
-      if (!Option.exists(MutableHashMap.get(children, p), (l) => l.includes(d.id)))
-        append(children, p, d.id);
+  schema.shapes?.forEach((shape) =>
+    parentsOf(declOf, shape).forEach((path) => {
+      if (!Option.exists(MutableHashMap.get(children, path), (lower) => lower.includes(shape.id)))
+        append(children, path, shape.id);
     }),
   );
   return {
@@ -215,7 +219,7 @@ export const makeIndex = (schema: ShExJ.Schema): SchemaIndex => {
     shapes: HashMap.fromIterable(decls),
     tripleExprs: HashMap.fromIterable(tripleExprs),
     descendants: HashMap.fromIterable(
-      Arr.map(Arr.fromIterable(MutableHashMap.keys(children)), (label) => [
+      Array.map(Array.fromIterable(MutableHashMap.keys(children)), (label) => [
         label,
         descendantsOf(children, label),
       ]),
@@ -237,20 +241,22 @@ const cyclesOf = (graph: Labels<ReadonlyArray<string>>): ReadonlyArray<string> =
   // 1: on the current path; 2: done.
   const state = MutableHashMap.empty<string, number>();
   const found: Array<string> = [];
-  const visit = (n: string, path: Array<string>): void => {
-    const s = MutableHashMap.get(state, n);
-    if (Option.contains(s, 2)) return;
-    if (Option.contains(s, 1)) {
-      found.push([...path.slice(path.indexOf(n)), n].join(' -> '));
+  const visit = (name: string, path: Array<string>): void => {
+    const option = MutableHashMap.get(state, name);
+    if (Option.contains(option, 2)) return;
+    if (Option.contains(option, 1)) {
+      found.push([...path.slice(path.indexOf(name)), name].join(' -> '));
       return;
     }
-    MutableHashMap.set(state, n, 1);
-    path.push(n);
-    Option.getOrElse(MutableHashMap.get(graph, n), () => []).forEach((m) => visit(m, path));
+    MutableHashMap.set(state, name, 1);
+    path.push(name);
+    Option.getOrElse(MutableHashMap.get(graph, name), () => []).forEach((message) =>
+      visit(message, path),
+    );
     path.pop();
-    MutableHashMap.set(state, n, 2);
+    MutableHashMap.set(state, name, 2);
   };
-  Iterable.forEach(MutableHashMap.keys(graph), (n) => visit(n, []));
+  Iterable.forEach(MutableHashMap.keys(graph), (key) => visit(key, []));
   return found;
 };
 
@@ -268,15 +274,18 @@ export const problems = (
 ): ReadonlyArray<string> => {
   const errors: Array<string> = [];
   const shapes = MutableHashMap.empty<string, ShExJ.ShapeDecl>();
-  schema.shapes?.forEach((d) => {
-    if (MutableHashMap.has(shapes, d.id)) errors.push(`shape ${d.id} is declared more than once`);
-    MutableHashMap.set(shapes, d.id, d);
+  schema.shapes?.forEach((shape) => {
+    if (MutableHashMap.has(shapes, shape.id))
+      errors.push(`shape ${shape.id} is declared more than once`);
+    MutableHashMap.set(shapes, shape.id, shape);
   });
   const isShape = (label: string) => MutableHashMap.has(shapes, label);
   const { tripleExprs, duplicates } = tripleExprsOf(schema);
-  duplicates.forEach((d) => errors.push(`triple expression ${d} is declared more than once`));
-  Iterable.forEach(MutableHashMap.keys(tripleExprs), (l) => {
-    if (isShape(l)) errors.push(`${l} labels both a shape and a triple expression`);
+  duplicates.forEach((duplicate) =>
+    errors.push(`triple expression ${duplicate} is declared more than once`),
+  );
+  Iterable.forEach(MutableHashMap.keys(tripleExprs), (key) => {
+    if (isShape(key)) errors.push(`${key} labels both a shape and a triple expression`);
   });
 
   const checkRef = (label: string) => {
@@ -296,26 +305,30 @@ export const problems = (
 
   const walkShape = (
     from: string,
-    e: ShExJ.ShapeExprOrRef,
+    shapeExprOrRef: ShExJ.ShapeExprOrRef,
     negative: boolean,
     isDirect: boolean,
     visitingIncludes: MutableHashSet.MutableHashSet<string>,
   ): void => {
-    if (Predicate.isString(e)) {
-      checkRef(e);
-      append(deps, from, { to: e, negative });
-      if (isDirect) append(direct, from, e);
+    if (Predicate.isString(shapeExprOrRef)) {
+      checkRef(shapeExprOrRef);
+      append(deps, from, { to: shapeExprOrRef, negative });
+      if (isDirect) append(direct, from, shapeExprOrRef);
       return;
     }
-    Match.value(e).pipe(
+    Match.value(shapeExprOrRef).pipe(
       Match.discriminator('type')('ShapeAnd', 'ShapeOr', (expr) =>
-        expr.shapeExprs.forEach((c) => walkShape(from, c, negative, isDirect, visitingIncludes)),
+        expr.shapeExprs.forEach((shapeExpr) =>
+          walkShape(from, shapeExpr, negative, isDirect, visitingIncludes),
+        ),
       ),
       Match.discriminator('type')('ShapeNot', (expr) =>
         walkShape(from, expr.shapeExpr, true, isDirect, visitingIncludes),
       ),
       Match.discriminator('type')('Shape', (expr) => {
-        expr.extends?.forEach((x) => walkShape(from, x, negative, false, visitingIncludes));
+        expr.extends?.forEach((extend) =>
+          walkShape(from, extend, negative, false, visitingIncludes),
+        );
         const extra = MutableHashSet.fromIterable(expr.extra ?? []);
         if (expr.expression !== undefined)
           walkTriple(from, expr.expression, negative, extra, visitingIncludes);
@@ -325,34 +338,42 @@ export const problems = (
   };
   const walkTriple = (
     from: string,
-    t: ShExJ.TripleExprOrRef,
+    tripleExprOrRef: ShExJ.TripleExprOrRef,
     negative: boolean,
     extra: MutableHashSet.MutableHashSet<string>,
     visitingIncludes: MutableHashSet.MutableHashSet<string>,
   ): void => {
-    if (Predicate.isString(t)) {
-      checkInclude(t);
-      if (MutableHashSet.has(visitingIncludes, t)) return;
-      Option.map(MutableHashMap.get(tripleExprs, t), (target) => {
-        MutableHashSet.add(visitingIncludes, t);
+    if (Predicate.isString(tripleExprOrRef)) {
+      checkInclude(tripleExprOrRef);
+      if (MutableHashSet.has(visitingIncludes, tripleExprOrRef)) return;
+      Option.map(MutableHashMap.get(tripleExprs, tripleExprOrRef), (target) => {
+        MutableHashSet.add(visitingIncludes, tripleExprOrRef);
         walkTriple(from, target, negative, extra, visitingIncludes);
-        MutableHashSet.remove(visitingIncludes, t);
+        MutableHashSet.remove(visitingIncludes, tripleExprOrRef);
       });
       return;
     }
-    if (t.type === 'TripleConstraint') {
-      if (t.valueExpr !== undefined) {
-        const neg = negative || (MutableHashSet.has(extra, t.predicate) && t.inverse !== true);
-        walkShape(from, t.valueExpr, neg, false, visitingIncludes);
+    if (tripleExprOrRef.type === 'TripleConstraint') {
+      if (tripleExprOrRef.valueExpr !== undefined) {
+        const neg =
+          negative ||
+          (MutableHashSet.has(extra, tripleExprOrRef.predicate) &&
+            tripleExprOrRef.inverse !== true);
+        walkShape(from, tripleExprOrRef.valueExpr, neg, false, visitingIncludes);
       }
       return;
     }
-    t.expressions.forEach((c) => walkTriple(from, c, negative, extra, visitingIncludes));
+    tripleExprOrRef.expressions.forEach((expression) =>
+      walkTriple(from, expression, negative, extra, visitingIncludes),
+    );
   };
 
-  const roots = Arr.flatMap(schema.shapes ?? [], (d) => [
-    [d.id, d.shapeExpr] as const,
-    ...Arr.map(d.restricts ?? [], (r) => [d.id, r] as const),
+  const roots = Array.flatMap(schema.shapes ?? [], (shapeDecl) => [
+    [shapeDecl.id, shapeDecl.shapeExpr] as const,
+    ...Array.map(
+      shapeDecl.restricts ?? [],
+      (shapeExprOrRef) => [shapeDecl.id, shapeExprOrRef] as const,
+    ),
   ]);
   roots.forEach(([label]) => {
     MutableHashMap.set(deps, label, []);
@@ -366,23 +387,27 @@ export const problems = (
   }
 
   // Direct self-reference cycles.
-  cyclesOf(direct).forEach((c) => errors.push(`shape expression refers to itself: ${c}`));
+  cyclesOf(direct).forEach((character) =>
+    errors.push(`shape expression refers to itself: ${character}`),
+  );
 
   // Negation requirement: no strongly connected component contains a negative edge.
-  const sccOf = tarjan(Arr.fromIterable(MutableHashMap.keys(deps)), (n) =>
-    Arr.map(
-      Option.getOrElse(MutableHashMap.get(deps, n), () => []),
-      (e) => e.to,
+  const sccOf = tarjan(Array.fromIterable(MutableHashMap.keys(deps)), (name) =>
+    Array.map(
+      Option.getOrElse(MutableHashMap.get(deps, name), () => []),
+      (edge) => edge.to,
     ),
   );
   Iterable.forEach(deps, ([from, edges]) =>
-    edges.forEach((e) => {
+    edges.forEach((edge) => {
       const component = MutableHashMap.get(sccOf, from);
       if (
-        e.negative &&
-        Option.exists(component, (c) => Option.contains(MutableHashMap.get(sccOf, e.to), c))
+        edge.negative &&
+        Option.exists(component, (code) =>
+          Option.contains(MutableHashMap.get(sccOf, edge.to), code),
+        )
       ) {
-        errors.push(`reference cycle through negation between ${from} and ${e.to}`);
+        errors.push(`reference cycle through negation between ${from} and ${edge.to}`);
       }
     }),
   );
@@ -390,9 +415,13 @@ export const problems = (
   // Acyclic extension hierarchy.
   const declOf = (label: string) => MutableHashMap.get(shapes, label);
   const extendsGraph = MutableHashMap.empty<string, ReadonlyArray<string>>();
-  schema.shapes?.forEach((d) => MutableHashMap.set(extendsGraph, d.id, parentsOf(declOf, d)));
-  cyclesOf(extendsGraph).forEach((c) => errors.push(`cyclic extension hierarchy: ${c}`));
-  return Arr.dedupe(errors);
+  schema.shapes?.forEach((shape) =>
+    MutableHashMap.set(extendsGraph, shape.id, parentsOf(declOf, shape)),
+  );
+  cyclesOf(extendsGraph).forEach((character) =>
+    errors.push(`cyclic extension hierarchy: ${character}`),
+  );
+  return Array.dedupe(errors);
 };
 
 /** Tarjan's bookkeeping for one node. */
@@ -412,15 +441,15 @@ const tarjan = (
   const visited = MutableHashMap.empty<string, Visited>();
   const stack: Array<string> = [];
   const result = MutableHashMap.empty<string, number>();
-  const strong = (v: string): Visited => {
+  const strong = (value: string): Visited => {
     const nv: Visited = { index, low: index, onStack: true };
-    MutableHashMap.set(visited, v, nv);
+    MutableHashMap.set(visited, value, nv);
     index++;
-    stack.push(v);
-    succ(v).forEach((w) =>
-      Option.match(MutableHashMap.get(visited, w), {
+    stack.push(value);
+    succ(value).forEach((word) =>
+      Option.match(MutableHashMap.get(visited, word), {
         onNone: () => {
-          nv.low = Math.min(nv.low, strong(w).low);
+          nv.low = Math.min(nv.low, strong(word).low);
         },
         onSome: (nw) => {
           if (nw.onStack) nv.low = Math.min(nv.low, nw.index);
@@ -430,20 +459,20 @@ const tarjan = (
     if (nv.low === nv.index) {
       // Pop the component, down to and including `v`.
       iterate(stack, (pending) => {
-        const w = pending.pop();
-        if (w === undefined) return Option.none();
-        Option.map(MutableHashMap.get(visited, w), (nw) => {
+        const popText = pending.pop();
+        if (popText === undefined) return Option.none();
+        Option.map(MutableHashMap.get(visited, popText), (nw) => {
           nw.onStack = false;
         });
-        MutableHashMap.set(result, w, component);
-        return w === v ? Option.none() : Option.some(pending);
+        MutableHashMap.set(result, popText, component);
+        return popText === value ? Option.none() : Option.some(pending);
       });
       component++;
     }
     return nv;
   };
-  nodes.forEach((n) => {
-    if (!MutableHashMap.has(visited, n)) strong(n);
+  nodes.forEach((node) => {
+    if (!MutableHashMap.has(visited, node)) strong(node);
   });
   return result;
 };
@@ -461,7 +490,7 @@ export const check = (
 ): Effect.Effect<ShExJ.Schema, ShExStructureError> =>
   Effect.suspend(() => {
     const errs = problems(schema, options);
-    return Arr.isReadonlyArrayEmpty(errs)
+    return Array.isReadonlyArrayEmpty(errs)
       ? Effect.succeed(schema)
       : Effect.fail(new ShExStructureError({ message: errs.join('; ') }));
   });

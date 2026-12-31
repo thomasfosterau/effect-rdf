@@ -61,8 +61,10 @@ describe('DublinCore', () => {
       expect(DublinCore.identifier(read)).toEqual(Option.some('urn:isbn:0'));
       // x-default stays the first alternative.
       expect(
-        Option.map(Metadata.get(updated, `${Namespaces.DC}title`), (v) =>
-          Metadata.isArray(v) ? v.items.map((i) => Metadata.isSimple(i) && i.value) : [],
+        Option.map(Metadata.get(updated, `${Namespaces.DC}title`), (value) =>
+          Metadata.isArray(value)
+            ? value.items.map((item) => Metadata.isSimple(item) && item.value)
+            : [],
         ),
       ).toEqual(Option.some(['New report', 'Bericht']));
     }),

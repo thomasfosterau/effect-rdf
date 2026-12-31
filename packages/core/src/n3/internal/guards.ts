@@ -8,16 +8,19 @@
 import * as Term from '../../Term.ts';
 
 /** @internal */
-export const isNamedNode = (u: unknown): u is Term.NamedNode => u instanceof Term.NamedNode;
+export const isNamedNode = (input: unknown): input is Term.NamedNode =>
+  input instanceof Term.NamedNode;
 
 /** @internal */
-export const isBlankNode = (u: unknown): u is Term.BlankNode => u instanceof Term.BlankNode;
+export const isBlankNode = (input: unknown): input is Term.BlankNode =>
+  input instanceof Term.BlankNode;
 
 /** @internal */
-export const isLiteral = (u: unknown): u is Term.Literal => u instanceof Term.Literal;
+export const isLiteral = (input: unknown): input is Term.Literal => input instanceof Term.Literal;
 
 /** @internal */
-export const isVariable = (u: unknown): u is Term.Variable => u instanceof Term.Variable;
+export const isVariable = (input: unknown): input is Term.Variable =>
+  input instanceof Term.Variable;
 
 /** @internal */
-export const isTriple = (u: unknown): u is Term.Triple => u instanceof Term.Triple;
+export const isTriple = (input: unknown): input is Term.Triple => input instanceof Term.Triple;

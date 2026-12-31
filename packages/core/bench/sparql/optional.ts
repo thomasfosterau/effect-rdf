@@ -4,7 +4,7 @@
  *
  *   node --experimental-strip-types bench/sparql/optional.ts [people] [fan-out]
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import * as Dataset from '@thomasfosterau/effect-rdf/Dataset';
@@ -17,12 +17,12 @@ const fanOut = Number(process.argv[3] ?? 1);
 const ex = (local: string) => Term.namedNode(`http://example.org/${local}`);
 const XSD_INTEGER = Term.namedNode('http://www.w3.org/2001/XMLSchema#integer');
 const dataset = Dataset.fromIterable(
-  Arr.makeBy(people, (i) => [
-    ...Arr.makeBy(fanOut, (k) =>
-      Term.quad(ex(`p${i}`), ex('knows'), ex(`p${(i * 7 + k * 13 + 1) % people}`)),
+  Array.makeBy(people, (index) => [
+    ...Array.makeBy(fanOut, (position) =>
+      Term.quad(ex(`p${index}`), ex('knows'), ex(`p${(index * 7 + position * 13 + 1) % people}`)),
     ),
-    ...(i % 2 === 0
-      ? [Term.quad(ex(`p${i}`), ex('age'), Term.literal(String(i % 80), XSD_INTEGER))]
+    ...(index % 2 === 0
+      ? [Term.quad(ex(`p${index}`), ex('age'), Term.literal(String(index % 80), XSD_INTEGER))]
       : []),
   ]).flat(),
 );

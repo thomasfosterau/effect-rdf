@@ -6,7 +6,7 @@
 import * as Dataset from './Dataset.ts';
 import * as Term from './Term.ts';
 import { rdf, rdfs } from './Vocab.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Xsd from './Xsd.ts';
@@ -29,14 +29,14 @@ const transitiveClosure = (
           ? []
           : Dataset.objectsOf(self, node, property)
         : Dataset.subjectsOf(self, property, node);
-    next.forEach((n) => {
-      if (!MutableHashMap.has(seen, n.key) && n.key !== start.key) {
-        MutableHashMap.set(seen, n.key, n);
-        stack.push(n);
+    next.forEach((value) => {
+      if (!MutableHashMap.has(seen, value.key) && value.key !== start.key) {
+        MutableHashMap.set(seen, value.key, value);
+        stack.push(value);
       }
     });
   }
-  return Arr.fromIterable(MutableHashMap.values(seen));
+  return Array.fromIterable(MutableHashMap.values(seen));
 };
 
 /**
@@ -103,11 +103,11 @@ export const isInstanceOf = (
   cls: Term.Resource,
 ): boolean => {
   const asserted = types(self, resource);
-  if (asserted.some((t) => t.key === cls.key)) return true;
+  if (asserted.some((target) => target.key === cls.key)) return true;
   return asserted.some(
-    (t) =>
-      !Term.isLiteral(t) &&
-      transitiveClosure(self, t, rdfs.subClassOf, 'up').some((s) => s.key === cls.key),
+    (target) =>
+      !Term.isLiteral(target) &&
+      transitiveClosure(self, target, rdfs.subClassOf, 'up').some((state) => state.key === cls.key),
   );
 };
 
@@ -123,12 +123,12 @@ export const instancesOf = (
 ): ReadonlyArray<Term.Subject> => {
   const classes = [cls, ...subClasses(self, cls)];
   const out = MutableHashMap.empty<string, Term.Subject>();
-  classes.forEach((c) =>
-    Dataset.subjectsOf(self, rdf.type, c).forEach((s) => {
-      MutableHashMap.set(out, s.key, s);
+  classes.forEach((current) =>
+    Dataset.subjectsOf(self, rdf.type, current).forEach((subject) => {
+      MutableHashMap.set(out, subject.key, subject);
     }),
   );
-  return Arr.fromIterable(MutableHashMap.values(out));
+  return Array.fromIterable(MutableHashMap.values(out));
 };
 
 /**
@@ -167,13 +167,13 @@ export const closure = (
   self: Dataset.Dataset,
   options: EntailmentOptions = {},
 ): Dataset.Dataset => {
-  return Arr.reduce(Dataset.graphs(self), self, (result, graph) =>
+  return Array.reduce(Dataset.graphs(self), self, (result, graph) =>
     Dataset.union(result, closeGraph(Dataset.graph(self, graph), graph, options.full === true)),
   );
 };
 
-const asSubject = (o: Term.Object): Option.Option<Term.Subject> =>
-  Term.isLiteral(o) ? Option.none() : Option.some(o);
+const asSubject = (options: Term.Object): Option.Option<Term.Subject> =>
+  Term.isLiteral(options) ? Option.none() : Option.some(options);
 
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
@@ -190,7 +190,7 @@ const axioms: ReadonlyArray<readonly [string, string, string]> = [
     'rdf:first',
     'rdf:rest',
     'rdf:value',
-  ].map((p) => [p, 'rdf:type', 'rdf:Property'] as const),
+  ].map((path) => [path, 'rdf:type', 'rdf:Property'] as const),
   ['rdf:nil', 'rdf:type', 'rdf:List'],
   ['rdf:type', 'rdfs:domain', 'rdfs:Resource'],
   ['rdfs:domain', 'rdfs:domain', 'rdf:Property'],
@@ -232,34 +232,36 @@ const axioms: ReadonlyArray<readonly [string, string, string]> = [
   ['rdfs:Datatype', 'rdfs:subClassOf', 'rdfs:Class'],
 ];
 
-const isMembershipProperty = (t: Term.Term): t is Term.NamedNode =>
-  Term.isNamedNode(t) &&
-  t.value.startsWith(RDF) &&
-  /^_[1-9][0-9]*$/.test(t.value.slice(RDF.length));
+const isMembershipProperty = (term: Term.Term): term is Term.NamedNode =>
+  Term.isNamedNode(term) &&
+  term.value.startsWith(RDF) &&
+  /^_[1-9][0-9]*$/.test(term.value.slice(RDF.length));
 
 /** The axioms, the `rdf:_n` axioms for the `rdf:_n` the graph uses, and rdfs1. */
 const axiomQuads = (input: Dataset.Dataset, graph: Term.Graph): ReadonlyArray<Term.Quad> => {
   const used = MutableHashMap.empty<string, Term.NamedNode>();
   const datatypes = MutableHashMap.empty<string, Term.NamedNode>();
-  Arr.fromIterable(input).forEach((t) => {
-    [t.subject, t.predicate, t.object].forEach((x) => {
-      if (isMembershipProperty(x)) MutableHashMap.set(used, x.key, x);
-      if (Term.isLiteral(x) && Xsd.isKnownDatatype(x.datatype.value))
-        MutableHashMap.set(datatypes, x.datatype.key, x.datatype);
+  Array.fromIterable(input).forEach((quad) => {
+    [quad.subject, quad.predicate, quad.object].forEach((item) => {
+      if (isMembershipProperty(item)) MutableHashMap.set(used, item.key, item);
+      if (Term.isLiteral(item) && Xsd.isKnownDatatype(item.datatype.value))
+        MutableHashMap.set(datatypes, item.datatype.key, item.datatype);
     });
   });
-  const cmp = Arr.flatMap(Arr.fromIterable(MutableHashMap.values(used)), (n) => [
-    new Term.Quad(n, rdf.type, rdf.Property, graph),
-    new Term.Quad(n, rdf.type, rdfs.ContainerMembershipProperty, graph),
-    new Term.Quad(n, rdfs.domain, rdfs.Resource, graph),
-    new Term.Quad(n, rdfs.range, rdfs.Resource, graph),
+  const cmp = Array.flatMap(Array.fromIterable(MutableHashMap.values(used)), (value) => [
+    new Term.Quad(value, rdf.type, rdf.Property, graph),
+    new Term.Quad(value, rdf.type, rdfs.ContainerMembershipProperty, graph),
+    new Term.Quad(value, rdfs.domain, rdfs.Resource, graph),
+    new Term.Quad(value, rdfs.range, rdfs.Resource, graph),
   ]);
-  const rdfs1 = Arr.map(
-    Arr.fromIterable(MutableHashMap.values(datatypes)),
-    (d) => new Term.Quad(d, rdf.type, rdfs.Datatype, graph),
+  const rdfs1 = Array.map(
+    Array.fromIterable(MutableHashMap.values(datatypes)),
+    (value) => new Term.Quad(value, rdf.type, rdfs.Datatype, graph),
   );
   return [
-    ...axioms.map(([s, p, o]) => new Term.Quad(iri(s), iri(p), iri(o), graph)),
+    ...axioms.map(
+      ([text, path, output]) => new Term.Quad(iri(text), iri(path), iri(output), graph),
+    ),
     ...cmp,
     ...rdfs1,
   ];
@@ -267,64 +269,73 @@ const axiomQuads = (input: Dataset.Dataset, graph: Term.Graph): ReadonlyArray<Te
 
 const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): Dataset.Dataset => {
   let ds = full ? Dataset.union(input, Dataset.fromIterable(axiomQuads(input, graph))) : input;
-  const q = (s: Term.Subject, p: Term.Predicate, o: Term.Object) => new Term.Quad(s, p, o, graph);
+  const callback = (subject: Term.Subject, predicate: Term.Predicate, options: Term.Object) =>
+    new Term.Quad(subject, predicate, options, graph);
   // Apply the rules until a round adds nothing
   for (;;) {
     const before = ds.size;
-    ds = Dataset.mutate(ds, (b) => {
-      const add = (s: Term.Subject, p: Term.Predicate, o: Term.Object) => {
-        b.add(q(s, p, o));
+    ds = Dataset.mutate(ds, (builder) => {
+      const add = (subject: Term.Subject, predicate: Term.Predicate, options: Term.Object) => {
+        builder.add(callback(subject, predicate, options));
       };
-      const addFrom = (s: Option.Option<Term.Subject>, p: Term.Predicate, o: Term.Object) => {
-        if (Option.isSome(s)) add(s.value, p, o);
+      const addFrom = (
+        option: Option.Option<Term.Subject>,
+        predicate: Term.Predicate,
+        options: Term.Object,
+      ) => {
+        if (Option.isSome(option)) add(option.value, predicate, options);
       };
-      const all = Array.from(ds);
-      all.forEach((t) => {
-        const { subject: s, predicate: p, object: o } = t;
-        const os = asSubject(o);
+      const all = globalThis.Array.from(ds);
+      all.forEach((quad) => {
+        const { subject, predicate, object: options } = quad;
+        const os = asSubject(options);
         if (full) {
-          add(p, rdf.type, rdf.Property);
-          add(s, rdf.type, rdfs.Resource);
+          add(predicate, rdf.type, rdf.Property);
+          add(subject, rdf.type, rdfs.Resource);
           addFrom(os, rdf.type, rdfs.Resource);
         }
         // rdfs2 / rdfs3
-        Dataset.objectsOf(ds, p, rdfs.domain, graph).forEach((d) => add(s, rdf.type, d));
-        Dataset.objectsOf(ds, p, rdfs.range, graph).forEach((r) => addFrom(os, rdf.type, r));
+        Dataset.objectsOf(ds, predicate, rdfs.domain, graph).forEach((data) =>
+          add(subject, rdf.type, data),
+        );
+        Dataset.objectsOf(ds, predicate, rdfs.range, graph).forEach((result) =>
+          addFrom(os, rdf.type, result),
+        );
         // rdfs7
-        Dataset.objectsOf(ds, p, rdfs.subPropertyOf, graph).forEach((sp) => {
-          if (Term.isNamedNode(sp)) add(s, sp, o);
+        Dataset.objectsOf(ds, predicate, rdfs.subPropertyOf, graph).forEach((sp) => {
+          if (Term.isNamedNode(sp)) add(subject, sp, options);
         });
-        if (p.value === rdfs.subPropertyOf.value) {
+        if (predicate.value === rdfs.subPropertyOf.value) {
           // rdfs5
           if (Option.isSome(os))
-            Dataset.objectsOf(ds, os.value, rdfs.subPropertyOf, graph).forEach((x) =>
-              add(s, rdfs.subPropertyOf, x),
+            Dataset.objectsOf(ds, os.value, rdfs.subPropertyOf, graph).forEach((item) =>
+              add(subject, rdfs.subPropertyOf, item),
             );
-        } else if (p.value === rdfs.subClassOf.value) {
+        } else if (predicate.value === rdfs.subClassOf.value) {
           // rdfs11
           if (Option.isSome(os))
-            Dataset.objectsOf(ds, os.value, rdfs.subClassOf, graph).forEach((x) =>
-              add(s, rdfs.subClassOf, x),
+            Dataset.objectsOf(ds, os.value, rdfs.subClassOf, graph).forEach((item) =>
+              add(subject, rdfs.subClassOf, item),
             );
-        } else if (p.value === rdf.type.value) {
+        } else if (predicate.value === rdf.type.value) {
           // rdfs9
           if (Option.isSome(os))
-            Dataset.objectsOf(ds, os.value, rdfs.subClassOf, graph).forEach((x) =>
-              add(s, rdf.type, x),
+            Dataset.objectsOf(ds, os.value, rdfs.subClassOf, graph).forEach((item) =>
+              add(subject, rdf.type, item),
             );
           if (full) {
-            if (o.key === rdf.Property.key) {
+            if (options.key === rdf.Property.key) {
               // SAFETY: a subject is also a valid object.
-              add(s, rdfs.subPropertyOf, s); // rdfs6
+              add(subject, rdfs.subPropertyOf, subject); // rdfs6
             }
-            if (o.key === rdfs.Class.key) {
-              add(s, rdfs.subClassOf, rdfs.Resource); // rdfs8
+            if (options.key === rdfs.Class.key) {
+              add(subject, rdfs.subClassOf, rdfs.Resource); // rdfs8
               // SAFETY: a subject is also a valid object.
-              add(s, rdfs.subClassOf, s); // rdfs10
+              add(subject, rdfs.subClassOf, subject); // rdfs10
             }
-            if (o.key === rdfs.ContainerMembershipProperty.key)
-              add(s, rdfs.subPropertyOf, rdfs.member); // rdfs12
-            if (o.key === rdfs.Datatype.key) add(s, rdfs.subClassOf, rdfs.Literal); // rdfs13
+            if (options.key === rdfs.ContainerMembershipProperty.key)
+              add(subject, rdfs.subPropertyOf, rdfs.member); // rdfs12
+            if (options.key === rdfs.Datatype.key) add(subject, rdfs.subClassOf, rdfs.Literal); // rdfs13
           }
         }
       });

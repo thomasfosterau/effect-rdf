@@ -3,7 +3,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -85,7 +85,7 @@ export const get = (self: PrefixMap, prefix: string): Option.Option<string> =>
  * @category getters
  */
 export const entries = (self: PrefixMap): ReadonlyArray<readonly [string, string]> =>
-  Arr.sort(
+  Array.sort(
     HashMap.toEntries(self.prefixes),
     Order.mapInput(Order.String, (entry: readonly [string, string]) => entry[0]),
   );
@@ -97,11 +97,11 @@ export const entries = (self: PrefixMap): ReadonlyArray<readonly [string, string
  * @category combinators
  */
 export const expand = (self: PrefixMap, curie: string): Option.Option<NamedNode> => {
-  const i = curie.indexOf(':');
-  if (i === -1) return Option.none();
+  const found = curie.indexOf(':');
+  if (found === -1) return Option.none();
   return Option.map(
-    HashMap.get(self.prefixes, curie.slice(0, i)),
-    (ns) => new NamedNode(ns + curie.slice(i + 1)),
+    HashMap.get(self.prefixes, curie.slice(0, found)),
+    (ns) => new NamedNode(ns + curie.slice(found + 1)),
   );
 };
 

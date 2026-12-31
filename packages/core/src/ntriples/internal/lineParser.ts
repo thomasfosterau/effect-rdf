@@ -73,9 +73,10 @@ export class LineParser {
     if (this.input.startsWith('VERSION', this.pos)) {
       this.pos += 7;
       this.ws();
-      const q = this.peek();
-      if (q !== 0x22 && q !== 0x27) this.fail('Expected a version string after VERSION');
-      this.string(q);
+      const peekValue = this.peek();
+      if (peekValue !== 0x22 && peekValue !== 0x27)
+        this.fail('Expected a version string after VERSION');
+      this.string(peekValue);
       this.end();
       return Option.none();
     }
@@ -87,9 +88,9 @@ export class LineParser {
     this.ws();
     let graph = this.options.graph;
     if (this.options.quads) {
-      const c = this.peek();
-      if (c === 0x3c || c === 0x5f) {
-        graph = c === 0x3c ? this.iri() : this.blankNode();
+      const peekValue = this.peek();
+      if (peekValue === 0x3c || peekValue === 0x5f) {
+        graph = peekValue === 0x3c ? this.iri() : this.blankNode();
         this.ws();
       }
     }
@@ -120,8 +121,8 @@ export class LineParser {
 
   private ws(): void {
     // Usually there is no space, or one: test the first character before running the pattern
-    const c = this.input.charCodeAt(this.pos);
-    if (c === 0x20 || c === 0x09) this.skip(WS);
+    const code = this.input.charCodeAt(this.pos);
+    if (code === 0x20 || code === 0x09) this.skip(WS);
   }
 
   /** Expects optional whitespace, an optional comment, then end of line. */
@@ -131,14 +132,14 @@ export class LineParser {
   }
 
   private subject(): Term.Subject {
-    const c = this.peek();
-    if (c === 0x3c) {
+    const peekValue = this.peek();
+    if (peekValue === 0x3c) {
       if (this.input.startsWith('<<', this.pos)) {
         this.fail('Triple terms are only allowed in the object position');
       }
       return this.iri();
     }
-    if (c === 0x5f) return this.blankNode();
+    if (peekValue === 0x5f) return this.blankNode();
     return this.fail('Expected an IRI or blank node as subject');
   }
 
@@ -150,31 +151,31 @@ export class LineParser {
   }
 
   private object(): Term.Object {
-    const c = this.peek();
-    if (c === 0x3c) {
+    const peekValue = this.peek();
+    if (peekValue === 0x3c) {
       if (this.input.startsWith('<<(', this.pos)) return this.tripleTerm();
       if (this.input.startsWith('<<', this.pos)) {
         this.fail('Reified triples are not allowed in N-Triples; use <<( ... )>>');
       }
       return this.iri();
     }
-    if (c === 0x5f) return this.blankNode();
-    if (c === 0x22) return this.literal();
+    if (peekValue === 0x5f) return this.blankNode();
+    if (peekValue === 0x22) return this.literal();
     return this.fail('Expected an IRI, blank node, literal or triple term as object');
   }
 
   private tripleTerm(): Term.Triple {
     this.pos += 3;
     this.ws();
-    const s = this.subject();
+    const subject = this.subject();
     this.ws();
-    const p = this.predicate();
+    const namedNode = this.predicate();
     this.ws();
-    const o = this.object();
+    const objectResult = this.object();
     this.ws();
     if (!this.input.startsWith(')>>', this.pos)) this.fail("Expected ')>>'");
     this.pos += 3;
-    return new Term.Triple(s, p, o);
+    return new Term.Triple(subject, namedNode, objectResult);
   }
 
   private iri(): Term.NamedNode {
@@ -195,9 +196,9 @@ export class LineParser {
     // Up to the closing `>`, decoding numeric escapes
     for (;;) {
       if (this.atEnd()) this.fail('Unterminated IRI', start);
-      const c = this.input.charCodeAt(this.pos);
-      if (c === 0x3e) break;
-      if (c === 0x5c) {
+      const code = this.input.charCodeAt(this.pos);
+      if (code === 0x3e) break;
+      if (code === 0x5c) {
         value += this.input.slice(chunk, this.pos);
         const decoded = Lexical.decodeUchar(this.input, this.pos);
         if (Predicate.isTagged(decoded, 'Error')) this.fail(decoded.message);
@@ -210,7 +211,7 @@ export class LineParser {
         chunk = this.pos;
         continue;
       }
-      if (!Lexical.isIriChar(c)) this.fail('Invalid character in IRI');
+      if (!Lexical.isIriChar(code)) this.fail('Invalid character in IRI');
       this.pos++;
     }
     value += this.input.slice(chunk, this.pos);
@@ -241,16 +242,16 @@ export class LineParser {
     return node;
   }
 
-  /** Parses a short string starting at the opening quote `q`. */
-  private string(q: number): string {
+  /** Parses a short string starting at the opening quote `quotient`. */
+  private string(quotient: number): string {
     const start = this.pos;
     this.pos++;
     let value = '';
     let chunk = this.pos;
-    const plain = q === 0x22 ? PLAIN_DOUBLE : PLAIN_SINGLE;
+    const plain = quotient === 0x22 ? PLAIN_DOUBLE : PLAIN_SINGLE;
     // Most strings have no escapes: one run of plain characters, then the closing quote
     this.skip(plain);
-    if (this.peek() === q) {
+    if (this.peek() === quotient) {
       this.pos++;
       return this.input.slice(start + 1, this.pos - 1);
     }
@@ -258,12 +259,12 @@ export class LineParser {
     for (;;) {
       this.skip(plain);
       if (this.atEnd()) this.fail('Unterminated string literal', start);
-      const c = this.input.charCodeAt(this.pos);
-      if (c === q) break;
-      if (c === 0x5c) {
+      const code = this.input.charCodeAt(this.pos);
+      if (code === quotient) break;
+      if (code === 0x5c) {
         value += this.input.slice(chunk, this.pos);
-        const e = this.input.charCodeAt(this.pos + 1);
-        const echar = Lexical.decodeEchar(e);
+        const end = this.input.charCodeAt(this.pos + 1);
+        const echar = Lexical.decodeEchar(end);
         if (Option.isSome(echar)) {
           value += echar.value;
           this.pos += 2;
@@ -276,7 +277,7 @@ export class LineParser {
         chunk = this.pos;
         continue;
       }
-      if (c === 0x0a || c === 0x0d) this.fail('Line break in string literal');
+      if (code === 0x0a || code === 0x0d) this.fail('Line break in string literal');
       this.pos++;
     }
     value += this.input.slice(chunk, this.pos);
@@ -288,15 +289,15 @@ export class LineParser {
     const start = this.pos;
     const value = this.string(0x22);
     this.ws();
-    const c = this.peek();
-    if (c === 0x40) {
+    const peekValue = this.peek();
+    if (peekValue === 0x40) {
       const tagStart = ++this.pos;
       this.skip(LANGUAGE_CHARS);
       const tag = Lexical.parseLanguageTag(this.input.slice(tagStart, this.pos));
       if (Option.isNone(tag)) return this.fail('Invalid language tag', tagStart);
       return this.made(Lexical.makeLiteral(value, tag.value), start);
     }
-    if (c === 0x5e) {
+    if (peekValue === 0x5e) {
       if (this.input.charCodeAt(this.pos + 1) !== 0x5e) this.fail("Expected '^^'");
       this.pos += 2;
       this.ws();

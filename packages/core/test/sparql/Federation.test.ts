@@ -7,7 +7,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assert, describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 import * as Effect from 'effect/Effect';
 import * as Predicate from 'effect/Predicate';
@@ -66,6 +66,7 @@ const endpoints = (servers: Readonly<Record<string, Dataset.Dataset>>) =>
       }),
       { concurrency: 1, discard: true },
     );
+
     return client;
   });
 
@@ -83,12 +84,12 @@ const federatedEngine = (
   );
 
 const sortedKeys = (bindings: ReadonlyArray<{ readonly key: string }>) =>
-  Arr.sort(
-    bindings.map((b) => b.key),
+  Array.sort(
+    bindings.map((binding) => binding.key),
     Order.String,
   );
 
-const ex = (s: string) => Term.namedNode(`http://example.org/${s}`);
+const ex = (text: string) => Term.namedNode(`http://example.org/${text}`);
 
 describe('Federation', () => {
   it.effect('evaluates SERVICE patterns remotely and joins the results', () =>
@@ -102,8 +103,8 @@ describe('Federation', () => {
       const rows = yield* Stream.runCollect(result.bindings);
       // The query binds `?name` to a literal.
       expect(
-        rows.map((b) => {
-          const name = b.map.get('name');
+        rows.map((row) => {
+          const name = row.map.get('name');
           return Term.isLiteral(name) ? name.value : undefined;
         }),
       ).toEqual(['Alice', 'Bob']);
@@ -208,7 +209,8 @@ interface ServiceTest {
   readonly result: string;
 }
 
-const iriValue = (t?: Term.Term) => (t !== undefined && Term.isNamedNode(t) ? t.value : '');
+const iriValue = (term?: Term.Term) =>
+  term !== undefined && Term.isNamedNode(term) ? term.value : '';
 
 const loadTests = (): Array<ServiceTest> => {
   if (!exists) return [];
@@ -217,18 +219,20 @@ const loadTests = (): Array<ServiceTest> => {
     Manifest.parse(fs.readFileSync(file, 'utf8'), pathToFileURL(file).href),
   );
   const ds = manifest.dataset;
-  const objects = (s: Term.Term, p: string) =>
-    Term.isNamedNode(s) || Term.isBlankNode(s) ? Dataset.objectsOf(ds, s, Term.namedNode(p)) : [];
+  const objects = (term: Term.Term, text: string) =>
+    Term.isNamedNode(term) || Term.isBlankNode(term)
+      ? Dataset.objectsOf(ds, term, Term.namedNode(text))
+      : [];
   return manifest.entries.map((entry) => {
     const action =
       objects(entry.node, `${MF}action`)[0] ?? assert.fail(`${entry.name} has no mf:action`);
     return {
       name: entry.name,
       query: fileURLToPath(iriValue(objects(action, `${QT}query`)[0])),
-      data: objects(action, `${QT}data`).map((t) => fileURLToPath(iriValue(t))),
+      data: objects(action, `${QT}data`).map((target) => fileURLToPath(iriValue(target))),
       serviceData: objects(action, `${QT}serviceData`).map((sd) => ({
         endpoint: iriValue(objects(sd, `${QT}endpoint`)[0]),
-        data: objects(sd, `${QT}data`).map((t) => fileURLToPath(iriValue(t))),
+        data: objects(sd, `${QT}data`).map((target) => fileURLToPath(iriValue(target))),
       })),
       result: fileURLToPath(
         Option.getOrElse(entry.result, () => assert.fail(`${entry.name} has no result`)),
@@ -241,31 +245,33 @@ const serviceTests = loadTests();
 
 const rowsToGraph = (rows: ReadonlyArray<{ readonly map: ReadonlyMap<string, Term.GroundTerm> }>) =>
   Dataset.fromIterable(
-    rows.flatMap((row, i) =>
-      Array.from(row.map, ([k, v]) =>
+    rows.flatMap((row, index) =>
+      globalThis.Array.from(row.map, ([key, value]) =>
         Term.quad(
-          Term.namedNode(`urn:row:${i}`),
-          Term.namedNode(`urn:var:${k}`),
+          Term.namedNode(`urn:row:${index}`),
+          Term.namedNode(`urn:var:${key}`),
           // SAFETY: the bound values in this test are object-position terms.
-          v,
+          value,
         ),
       ),
     ),
   );
 
 describe.skipIf(!exists)('W3C SPARQL 1.1 federated query (sparql11/service)', () => {
-  serviceTests.forEach((t) => {
-    it.effect(t.name, () =>
+  serviceTests.forEach((serviceTest) => {
+    it.effect(serviceTest.name, () =>
       Effect.gen(function* () {
         const engine = yield* Engine.SparqlEngine;
-        const query = fs.readFileSync(t.query, 'utf8');
+        const query = fs.readFileSync(serviceTest.query, 'utf8');
         const result = yield* Results.collect(
-          yield* engine.select(query, { baseIri: pathToFileURL(t.query).href }),
+          yield* engine.select(query, { baseIri: pathToFileURL(serviceTest.query).href }),
         );
-        const expected = yield* Results.Xml.parse(fs.readFileSync(t.result, 'utf8'));
+        const expected = yield* Results.Xml.parse(fs.readFileSync(serviceTest.result, 'utf8'));
         assert(Predicate.isTagged(expected, 'ResultSet'), 'Expected a result set');
-        const hasBlankNodes = expected.bindings.some((b) =>
-          Array.from(b.map.values()).some((v) => Term.isBlankNode(v)),
+        const hasBlankNodes = expected.bindings.some((binding) =>
+          globalThis.Array.from(binding.map.values()).some((groundTerm) =>
+            Term.isBlankNode(groundTerm),
+          ),
         );
         // Blank node labels differ between runs, so those results are compared as graphs.
         expect(
@@ -278,11 +284,15 @@ describe.skipIf(!exists)('W3C SPARQL 1.1 federated query (sparql11/service)', ()
       }).pipe(
         withLayer(
           federatedEngine(
-            Dataset.fromIterable(t.data.flatMap((f) => Array.from(readTurtle(f)))),
+            Dataset.fromIterable(
+              serviceTest.data.flatMap((datum) => globalThis.Array.from(readTurtle(datum))),
+            ),
             Record.fromEntries(
-              t.serviceData.map((sd) => [
+              serviceTest.serviceData.map((sd) => [
                 sd.endpoint,
-                Dataset.fromIterable(sd.data.flatMap((f) => Array.from(readTurtle(f)))),
+                Dataset.fromIterable(
+                  sd.data.flatMap((datum) => globalThis.Array.from(readTurtle(datum))),
+                ),
               ]),
             ),
           ),

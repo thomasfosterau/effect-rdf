@@ -9,7 +9,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Cache from 'effect/Cache';
 import * as Context from 'effect/Context';
 import * as Data from 'effect/Data';
@@ -137,21 +137,22 @@ const PROFILE = /;\s*profile\s*=\s*("([^"]*)"|[^;\s]*)/i;
 /** The `profile` parameter of a `Content-Type` value. */
 const profileOf = (contentType: Option.Option<string>): Option.Option<string> =>
   Option.flatMap(contentType, (ct) => {
-    const m = PROFILE.exec(ct);
-    return m === null ? Option.none() : Option.fromUndefinedOr(m[2] ?? m[1]);
+    const match = PROFILE.exec(ct);
+    return match === null ? Option.none() : Option.fromUndefinedOr(match[2] ?? match[1]);
   });
 
 const isJsonMediaType = (mt: Option.Option<string>): boolean =>
   Option.exists(
     mt,
-    (t) => t === 'application/json' || t === 'application/ld+json' || t.endsWith('+json'),
+    (text) =>
+      text === 'application/json' || text === 'application/ld+json' || text.endsWith('+json'),
   );
 
 const isJsonLdMediaType = (mt: Option.Option<string>): boolean =>
-  Option.exists(mt, (t) => t === 'application/ld+json');
+  Option.exists(mt, (text) => text === 'application/ld+json');
 
 const isHtmlMediaType = (mt: Option.Option<string>): boolean =>
-  Option.exists(mt, (t) => t === 'text/html' || t === 'application/xhtml+xml');
+  Option.exists(mt, (text) => text === 'text/html' || text === 'application/xhtml+xml');
 
 const loadingFailed = (url: string, reason: string) =>
   JsonLdError.make('loading document failed', `${url}: ${reason}`);
@@ -187,9 +188,9 @@ export const fromResponse = (
     const links = response.link === undefined ? [] : parseLinkHeader(response.link);
     if (!isJsonLdMediaType(mt) && !isJsonMediaType(mt)) {
       const alternate = links.find(
-        (l) =>
-          l.params['rel']?.split(/\s+/).includes('alternate') === true &&
-          l.params['type'] === 'application/ld+json',
+        (link) =>
+          link.params['rel']?.split(/\s+/).includes('alternate') === true &&
+          link.params['type'] === 'application/ld+json',
       );
       if (alternate !== undefined) {
         return Effect.succeed({
@@ -200,13 +201,13 @@ export const fromResponse = (
     }
     const contextLinks =
       !isJsonLdMediaType(mt) && isJsonMediaType(mt)
-        ? links.filter((l) => l.params['rel']?.split(/\s+/).includes(CONTEXT_REL) === true)
+        ? links.filter((link) => link.params['rel']?.split(/\s+/).includes(CONTEXT_REL) === true)
         : [];
     if (contextLinks.length > 1) {
       return Effect.fail(JsonLdError.make('multiple context link headers', response.url));
     }
-    const contextUrl = Option.map(Arr.head(contextLinks), (l) =>
-      Iri.resolve(l.target, response.url),
+    const contextUrl = Option.map(Array.head(contextLinks), (link) =>
+      Iri.resolve(link.target, response.url),
     );
     const withHeaders = (document: RemoteDocument): RemoteDocument => {
       const out: Types.Mutable<RemoteDocument> = { ...document };
@@ -215,9 +216,9 @@ export const fromResponse = (
       return out;
     };
     if (isHtmlMediaType(mt)) {
-      return Effect.map(extractHtml(response.body, response.url, options), (r) => ({
+      return Effect.map(extractHtml(response.body, response.url, options), (remoteDocument) => ({
         _tag: 'Document' as const,
-        document: withHeaders(r),
+        document: withHeaders(remoteDocument),
       }));
     }
     if (!isJsonMediaType(mt)) {
@@ -228,19 +229,19 @@ export const fromResponse = (
         ),
       );
     }
-    return Result.match(parseJson(response.body), {
-      onFailure: (e) => Effect.fail(loadingFailed(response.url, `invalid JSON: ${String(e)}`)),
-      onSuccess: (document) =>
-        Effect.succeed({
-          _tag: 'Document' as const,
-          document: withHeaders(
-            Option.match(profileOf(contentType), {
-              onNone: () => ({ documentUrl: response.url, document }),
-              onSome: (profile) => ({ documentUrl: response.url, document, profile }),
-            }),
-          ),
-        }),
-    });
+    return parseJson(response.body).pipe(
+      Result.map((document) => ({
+        _tag: 'Document' as const,
+        document: withHeaders(
+          Option.match(profileOf(contentType), {
+            onNone: () => ({ documentUrl: response.url, document }),
+            onSome: (profile) => ({ documentUrl: response.url, document, profile }),
+          }),
+        ),
+      })),
+      Result.mapError((error) => loadingFailed(response.url, `invalid JSON: ${String(error)}`)),
+      Effect.fromResult,
+    );
   });
 
 const ENTITIES: Readonly<Record<string, string>> = {
@@ -251,12 +252,12 @@ const ENTITIES: Readonly<Record<string, string>> = {
   apos: "'",
 };
 
-const decodeEntities = (s: string): string =>
-  s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (_, e: string) => {
-    if (e.startsWith('#x')) return String.fromCodePoint(parseInt(e.slice(2), 16));
-    if (e.startsWith('#')) return String.fromCodePoint(parseInt(e.slice(1), 10));
+const decodeEntities = (text: string): string =>
+  text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (_, entry: string) => {
+    if (entry.startsWith('#x')) return String.fromCodePoint(parseInt(entry.slice(2), 16));
+    if (entry.startsWith('#')) return String.fromCodePoint(parseInt(entry.slice(1), 10));
     // The pattern admits only the named entities in `ENTITIES`.
-    return ENTITIES[e] ?? '';
+    return ENTITIES[entry] ?? '';
   });
 
 type Attributes = MutableHashMap.MutableHashMap<string, string>;
@@ -267,10 +268,14 @@ const attributes = (tag: string): Attributes => {
   const body = tag.replace(/^<\s*[^\s>]+/, '').replace(/\/?>$/, '');
   Iterable.forEach(
     body.matchAll(/([^\s=/>]+)(?:\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+)))?/g),
-    (m) => {
-      const name = m[1];
+    (match) => {
+      const name = match[1];
       if (name !== undefined) {
-        MutableHashMap.set(out, name.toLowerCase(), decodeEntities(m[3] ?? m[4] ?? m[5] ?? ''));
+        MutableHashMap.set(
+          out,
+          name.toLowerCase(),
+          decodeEntities(match[3] ?? match[4] ?? match[5] ?? ''),
+        );
       }
     },
   );
@@ -291,7 +296,7 @@ interface ScriptElement {
 const scriptElements = (html: string): ReadonlyArray<ScriptElement> => {
   const open = /<script(?=[\s>])/gi;
   const close = /<\/script\s*>/gi;
-  return Arr.unfold(0, (from) => {
+  return Array.unfold(0, (from) => {
     open.lastIndex = from;
     const start = open.exec(html);
     if (start === null) return Option.none();
@@ -309,7 +314,9 @@ const scriptElements = (html: string): ReadonlyArray<ScriptElement> => {
 };
 
 const parseScript = (content: string) =>
-  Result.mapError(parseJson(content), (e) => JsonLdError.make('invalid script element', String(e)));
+  Result.mapError(parseJson(content), (error) =>
+    JsonLdError.make('invalid script element', String(error)),
+  );
 
 /**
  * Extracts embedded JSON-LD from an HTML document (`<script
@@ -328,23 +335,23 @@ export const extractHtml = (
     const base = /<base\s[^>]*>/i.exec(html);
     const documentUrl = Option.getOrElse(
       Option.map(
-        Option.flatMap(Option.fromNullOr(base), (b) => attribute(attributes(b[0]), 'href')),
+        Option.flatMap(Option.fromNullOr(base), (match) => attribute(attributes(match[0]), 'href')),
         (href) => Iri.resolve(href, url),
       ),
       () => url,
     );
     const hash = url.indexOf('#');
     const fragment = hash === -1 ? '' : decodeURIComponent(url.slice(hash + 1));
-    const scripts = Arr.filter(scriptElements(html), (s) =>
-      isJsonLdMediaType(mediaTypeOf(attribute(s.attrs, 'type'))),
+    const scripts = Array.filter(scriptElements(html), (scriptElement) =>
+      isJsonLdMediaType(mediaTypeOf(attribute(scriptElement.attrs, 'type'))),
     );
     const remote = (document: Result.Result<unknown, JsonLdError.JsonLdError>) =>
       Effect.fromResult(
-        Result.map(document, (d): RemoteDocument => ({ documentUrl, document: d })),
+        Result.map(document, (data): RemoteDocument => ({ documentUrl, document: data })),
       );
     if (fragment !== '') {
-      const script = scripts.find((s) =>
-        Option.exists(attribute(s.attrs, 'id'), (id) => id === fragment),
+      const script = scripts.find((scriptElement) =>
+        Option.exists(attribute(scriptElement.attrs, 'id'), (id) => id === fragment),
       );
       if (script === undefined) {
         return Effect.fail(loadingFailed(url, `no script element with id ${fragment}`));
@@ -353,12 +360,12 @@ export const extractHtml = (
     }
     if (options?.extractAllScripts === true) {
       return remote(
-        Result.map(Result.all(scripts.map((s) => parseScript(s.content))), (values) =>
-          values.flatMap((v) => (Array.isArray(v) ? v : [v])),
+        Result.map(Result.all(scripts.map((script) => parseScript(script.content))), (values) =>
+          values.flatMap((value) => (globalThis.Array.isArray(value) ? value : [value])),
         ),
       );
     }
-    return Option.match(Arr.head(scripts), {
+    return Option.match(Array.head(scripts), {
       onNone: () => Effect.fail(loadingFailed(url, 'no JSON-LD script element')),
       onSome: (script) => remote(parseScript(script.content)),
     });
@@ -384,10 +391,11 @@ export const fromFetch = (
   ): Effect.Effect<RemoteDocument, JsonLdError.JsonLdError> =>
     fetchResponse(url, options).pipe(
       Effect.flatMap((response) => fromResponse(response, options)),
-      Effect.flatMap((r) => {
-        if (Predicate.isTagged(r, 'Document')) return Effect.succeed(r.document);
+      Effect.flatMap((interpreted) => {
+        if (Predicate.isTagged(interpreted, 'Document'))
+          return Effect.succeed(interpreted.document);
         if (depth > 5) return Effect.fail(loadingFailed(url, 'too many alternate links'));
-        return load(r.url, depth + 1, options);
+        return load(interpreted.url, depth + 1, options);
       }),
     );
   return {
@@ -469,6 +477,7 @@ export const makeCached = (
         timeToLive: (exit) => (Exit.isSuccess(exit) ? timeToLive : Duration.zero),
       },
     );
+
     return {
       load: (url, loadOptions) =>
         Cache.get(
@@ -507,11 +516,15 @@ export const makeStatic = (
         const value = found.value;
         if (isRemoteDocument(value)) return Effect.succeed(value);
         if (Predicate.isString(value)) {
-          return Result.match(parseJson(value), {
-            onFailure: (e) => Effect.fail(loadingFailed(url, `invalid JSON: ${String(e)}`)),
-            onSuccess: (document) =>
-              Effect.succeed({ documentUrl: url, document, contentType: 'application/ld+json' }),
-          });
+          return parseJson(value).pipe(
+            Result.map((document) => ({
+              documentUrl: url,
+              document,
+              contentType: 'application/ld+json',
+            })),
+            Result.mapError((error) => loadingFailed(url, `invalid JSON: ${String(error)}`)),
+            Effect.fromResult,
+          );
         }
         return Effect.succeed({
           documentUrl: url,
@@ -526,10 +539,10 @@ const isMap = (
   documents: Readonly<Record<string, unknown>> | ReadonlyMap<string, unknown>,
 ): documents is ReadonlyMap<string, unknown> => documents instanceof Map;
 
-const isRemoteDocument = (u: unknown): u is RemoteDocument =>
-  Predicate.hasProperty(u, 'documentUrl') &&
-  Predicate.hasProperty(u, 'document') &&
-  Predicate.isString(u.documentUrl);
+const isRemoteDocument = (input: unknown): input is RemoteDocument =>
+  Predicate.hasProperty(input, 'documentUrl') &&
+  Predicate.hasProperty(input, 'document') &&
+  Predicate.isString(input.documentUrl);
 
 /**
  * A loader that fails for every URL (no remote loading).
@@ -591,29 +604,29 @@ export interface HttpOptions {
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 const isPrivateIpv4 = (host: string): boolean => {
-  const m = IPV4.exec(host);
-  if (m === null) return false;
-  const a = Number(m[1]);
-  const b = Number(m[2]);
+  const match = IPV4.exec(host);
+  if (match === null) return false;
+  const firstNumberValue = Number(match[1]);
+  const secondNumberValue = Number(match[2]);
   return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 198 && (b === 18 || b === 19)) ||
-    a >= 224
+    firstNumberValue === 0 ||
+    firstNumberValue === 10 ||
+    firstNumberValue === 127 ||
+    (firstNumberValue === 100 && secondNumberValue >= 64 && secondNumberValue <= 127) ||
+    (firstNumberValue === 169 && secondNumberValue === 254) ||
+    (firstNumberValue === 172 && secondNumberValue >= 16 && secondNumberValue <= 31) ||
+    (firstNumberValue === 192 && secondNumberValue === 168) ||
+    (firstNumberValue === 198 && (secondNumberValue === 18 || secondNumberValue === 19)) ||
+    firstNumberValue >= 224
   );
 };
 
 const isPrivateIpv6 = (host: string): boolean => {
-  const h = host.toLowerCase();
-  if (h === '::' || h === '::1') return true;
-  if (/^f[cd]/.test(h) || /^fe[89ab]/.test(h)) return true;
+  const lowerCase = host.toLowerCase();
+  if (lowerCase === '::' || lowerCase === '::1') return true;
+  if (/^f[cd]/.test(lowerCase) || /^fe[89ab]/.test(lowerCase)) return true;
   // IPv4-mapped (`::ffff:a.b.c.d`; the URL parser writes it in hex)
-  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lowerCase);
   if (mapped !== null) {
     const hi = Number.parseInt(mapped[1] ?? '0', 16);
     const lo = Number.parseInt(mapped[2] ?? '0', 16);
@@ -670,7 +683,7 @@ export const makeHttpWith = (
       );
       if (declared > maxBytes) return Effect.fail(tooLarge(url, maxBytes));
       return response.stream.pipe(
-        Stream.mapError((e) => loadingFailed(url, String(e))),
+        Stream.mapError((error) => loadingFailed(url, String(error))),
         Stream.runFoldEffect(
           (): { size: number; chunks: Array<Uint8Array> } => ({ size: 0, chunks: [] }),
           (acc, chunk) => {
@@ -682,7 +695,7 @@ export const makeHttpWith = (
         ),
         Effect.map(({ size, chunks }) => {
           const bytes = new Uint8Array(size);
-          Arr.reduce(
+          Array.reduce(
             chunks,
             0,
             (offset, chunk) => (bytes.set(chunk, offset), offset + chunk.length),
@@ -704,8 +717,9 @@ export const makeHttpWith = (
         );
         const response = yield* client
           .execute(request)
-          .pipe(Effect.mapError((e) => loadingFailed(url, String(e))));
+          .pipe(Effect.mapError((error) => loadingFailed(url, String(error))));
         const body = yield* readBody(url, response);
+
         const finalUrl = response.url === '' ? url : response.url;
         const hash = url.indexOf('#');
         const out: Types.Mutable<Response> = {

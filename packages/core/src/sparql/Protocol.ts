@@ -17,7 +17,7 @@
  * @since 0.1.0
  */
 import * as Match from 'effect/Match';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import type * as HttpServerRequest from 'effect/http/HttpServerRequest';
@@ -93,11 +93,11 @@ export const parseContentType = (header?: string): Option.Option<ContentType> =>
   if (header === undefined || header.trim() === '') return Option.none();
   const [type, ...params] = header.split(';');
   const parameters: Record<string, string> = {};
-  params.forEach((p) => {
-    const eq = p.indexOf('=');
+  params.forEach((param) => {
+    const eq = param.indexOf('=');
     if (eq < 0) return;
-    const key = p.slice(0, eq).trim().toLowerCase();
-    const raw = p.slice(eq + 1).trim();
+    const key = param.slice(0, eq).trim().toLowerCase();
+    const raw = param.slice(eq + 1).trim();
     parameters[key] =
       raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2 ? raw.slice(1, -1) : raw;
   });
@@ -122,10 +122,10 @@ export const isNonUtf8 = (contentType: ContentType): boolean => {
  * @category parsing
  */
 export const searchParams = (url: string): URLSearchParams => {
-  const q = url.indexOf('?');
-  if (q < 0) return new URLSearchParams();
-  const hash = url.indexOf('#', q);
-  return new URLSearchParams(url.slice(q + 1, hash < 0 ? undefined : hash));
+  const found = url.indexOf('?');
+  if (found < 0) return new URLSearchParams();
+  const hash = url.indexOf('#', found);
+  return new URLSearchParams(url.slice(found + 1, hash < 0 ? undefined : hash));
 };
 
 const graphList = (
@@ -160,7 +160,7 @@ export const datasetFromParams = (
   Effect.gen(function* () {
     const defaults = params.getAll(defaultName);
     const named = params.getAll(namedName);
-    if (Arr.isReadonlyArrayEmpty(defaults) && Arr.isReadonlyArrayEmpty(named)) {
+    if (Array.isReadonlyArrayEmpty(defaults) && Array.isReadonlyArrayEmpty(named)) {
       return Option.none();
     }
     return Option.some({
@@ -169,9 +169,9 @@ export const datasetFromParams = (
     });
   });
 
-const merge = (a: URLSearchParams, b: URLSearchParams): URLSearchParams => {
-  const out = new URLSearchParams(a);
-  b.forEach((v, k) => out.append(k, v));
+const merge = (left: URLSearchParams, right: URLSearchParams): URLSearchParams => {
+  const out = new URLSearchParams(left);
+  right.forEach((value, key) => out.append(key, value));
   return out;
 };
 
@@ -183,14 +183,14 @@ const single = (
   if (values.length > 1) {
     return Effect.fail(ProtocolErrors.badRequest(`Exactly one '${name}' parameter is allowed`));
   }
-  return Effect.succeed(Arr.head(values));
+  return Effect.succeed(Array.head(values));
 };
 
 const readBody = (
   request: HttpServerRequest.HttpServerRequest,
 ): Effect.Effect<string, ProtocolErrors.ProtocolError> =>
-  Effect.mapError(request.text, (e) =>
-    ProtocolErrors.badRequest(`Could not read the request body: ${e.message}`),
+  Effect.mapError(request.text, (error) =>
+    ProtocolErrors.badRequest(`Could not read the request body: ${error.message}`),
   );
 
 /**
@@ -309,6 +309,7 @@ export const decode = (
             'named-graph-uri',
             baseIri,
           );
+
           return { _tag: 'Query', query, dataset } as const;
         }),
       ),
@@ -331,6 +332,7 @@ export const decode = (
             'using-named-graph-uri',
             baseIri,
           );
+
           return { _tag: 'Update', update, using } as const;
         }),
       ),

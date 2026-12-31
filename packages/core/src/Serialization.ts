@@ -8,7 +8,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
@@ -291,16 +291,18 @@ export const toSchema = (
       SchemaTransformation.transformEffect({
         decode: (input: string) =>
           parser.parse(input).pipe(
-            Effect.map((r) => r.dataset),
+            Effect.map((parseResult) => parseResult.dataset),
             Effect.mapError(
-              (e) => new SchemaIssue.InvalidValue({ message: formatError(e) }, input),
+              (error) => new SchemaIssue.InvalidValue({ message: formatError(error) }, input),
             ),
           ),
         encode: (dataset: Dataset.Dataset) =>
           serializer
             .serialize(dataset)
             .pipe(
-              Effect.mapError((e) => new SchemaIssue.InvalidValue({ message: e.message }, dataset)),
+              Effect.mapError(
+                (error) => new SchemaIssue.InvalidValue({ message: error.message }, dataset),
+              ),
             ),
       }),
     ),
@@ -346,8 +348,8 @@ export const layer = (
   ...entries: ReadonlyArray<Codec | Parser | Serializer>
 ): Layer.Layer<Formats> =>
   Layer.succeed(Formats, {
-    parsers: entries.filter((e): e is Parser => 'parse' in e),
-    serializers: entries.filter((e): e is Serializer => 'serialize' in e),
+    parsers: entries.filter((entry): entry is Parser => 'parse' in entry),
+    serializers: entries.filter((entry): entry is Serializer => 'serialize' in entry),
   });
 
 const normalizeMediaType = (mediaType: string): string =>
@@ -364,7 +366,9 @@ export const parserFor = (
   mediaType: string,
 ): Option.Option<Parser> => {
   const mt = normalizeMediaType(mediaType);
-  return Option.fromNullishOr(formats.parsers.find((p) => p.format.mediaTypes.includes(mt)));
+  return Option.fromNullishOr(
+    formats.parsers.find((parser) => parser.format.mediaTypes.includes(mt)),
+  );
 };
 
 /**
@@ -378,7 +382,9 @@ export const serializerFor = (
   mediaType: string,
 ): Option.Option<Serializer> => {
   const mt = normalizeMediaType(mediaType);
-  return Option.fromNullishOr(formats.serializers.find((s) => s.format.mediaTypes.includes(mt)));
+  return Option.fromNullishOr(
+    formats.serializers.find((serializer) => serializer.format.mediaTypes.includes(mt)),
+  );
 };
 
 /**
@@ -392,7 +398,9 @@ export const parserForExtension = (
   extension: string,
 ): Option.Option<Parser> => {
   const ext = extension.replace(/^\./, '').toLowerCase();
-  return Option.fromNullishOr(formats.parsers.find((p) => p.format.extensions.includes(ext)));
+  return Option.fromNullishOr(
+    formats.parsers.find((parser) => parser.format.extensions.includes(ext)),
+  );
 };
 
 /**
@@ -406,7 +414,9 @@ export const serializerForExtension = (
   extension: string,
 ): Option.Option<Serializer> => {
   const ext = extension.replace(/^\./, '').toLowerCase();
-  return Option.fromNullishOr(formats.serializers.find((s) => s.format.extensions.includes(ext)));
+  return Option.fromNullishOr(
+    formats.serializers.find((serializer) => serializer.format.extensions.includes(ext)),
+  );
 };
 
 /**
@@ -429,7 +439,10 @@ export interface AcceptEntry {
  * @category negotiation
  */
 export const parseAccept = (header: string): ReadonlyArray<AcceptEntry> =>
-  Arr.sort(parseAcceptEntries(header), acceptOrder).map(({ mediaType, q }) => ({ mediaType, q }));
+  Array.sort(parseAcceptEntries(header), acceptOrder).map(({ mediaType, q: quotient }) => ({
+    mediaType,
+    q: quotient,
+  }));
 
 interface AcceptCandidate {
   readonly mediaType: string;
@@ -438,25 +451,33 @@ interface AcceptCandidate {
 }
 
 const parseAcceptEntries = (header: string): ReadonlyArray<AcceptCandidate> =>
-  Arr.filter(
+  Array.filter(
     header.split(',').map((part, index) => {
-      const [type, ...params] = part.split(';').map((s) => s.trim());
+      const [type, ...params] = part.split(';').map((text) => text.trim());
       // The last `q` parameter wins
-      const q = Arr.reduce(params, 1, (acc, p) => {
-        const [k, v] = p.split('=').map((s) => s.trim());
-        return k?.toLowerCase() === 'q' && v !== undefined ? Number(v) : acc;
+      const quotient = Array.reduce(params, 1, (acc, param) => {
+        const [key, value] = param.split('=').map((text) => text.trim());
+        return key?.toLowerCase() === 'q' && value !== undefined ? Number(value) : acc;
       });
       const mediaType = (type ?? '').toLowerCase();
-      return { mediaType, q: Number.isNaN(q) ? 0 : Math.min(1, Math.max(0, q)), index };
+      return {
+        mediaType,
+        q: Number.isNaN(quotient) ? 0 : Math.min(1, Math.max(0, quotient)),
+        index,
+      };
     }),
-    (e) => e.mediaType !== '',
+    (entry) => entry.mediaType !== '',
   );
 
 /** Highest quality first, then the most specific range, then header order. */
 const acceptOrder: Order.Order<AcceptCandidate> = Order.combineAll([
-  Order.flip(Order.mapInput(Order.Number, (e: AcceptCandidate) => e.q)),
-  Order.flip(Order.mapInput(Order.Number, (e: AcceptCandidate) => specificity(e.mediaType))),
-  Order.mapInput(Order.Number, (e: AcceptCandidate) => e.index),
+  Order.flip(Order.mapInput(Order.Number, (acceptCandidate: AcceptCandidate) => acceptCandidate.q)),
+  Order.flip(
+    Order.mapInput(Order.Number, (acceptCandidate: AcceptCandidate) =>
+      specificity(acceptCandidate.mediaType),
+    ),
+  ),
+  Order.mapInput(Order.Number, (acceptCandidate: AcceptCandidate) => acceptCandidate.index),
 ]);
 
 const specificity = (mt: string): number => (mt === '*/*' ? 0 : mt.endsWith('/*') ? 1 : 2);
@@ -470,7 +491,7 @@ const bestRange = (
   entries: ReadonlyArray<AcceptCandidate>,
   mediaType: string,
 ): Option.Option<AcceptCandidate> =>
-  Arr.reduce(entries, Option.none<AcceptCandidate>(), (best, entry) =>
+  Array.reduce(entries, Option.none<AcceptCandidate>(), (best, entry) =>
     matchesRange(entry.mediaType, mediaType) &&
     (Option.isNone(best) || specificity(entry.mediaType) > specificity(best.value.mediaType))
       ? Option.some(entry)
@@ -494,11 +515,11 @@ export const negotiate = (
   accept: Option.Option<string>,
   available: ReadonlyArray<string>,
 ): Option.Option<string> => {
-  if (!Arr.isReadonlyArrayNonEmpty(available)) return Option.none();
+  if (!Array.isReadonlyArrayNonEmpty(available)) return Option.none();
   const header = Option.getOrElse(accept, () => '');
   if (header.trim() === '') return Option.some(available[0]);
   const entries = parseAcceptEntries(header);
-  const candidates = Arr.getSomes(
+  const candidates = Array.getSomes(
     available.map((type, index) =>
       bestRange(entries, (type.split(';')[0] ?? '').trim().toLowerCase()).pipe(
         Option.filter((range) => range.q > 0),
@@ -506,7 +527,10 @@ export const negotiate = (
       ),
     ),
   );
-  return Option.map(Arr.head(Arr.sort(candidates, candidateOrder)), (c) => c.type);
+  return Option.map(
+    Array.head(Array.sort(candidates, candidateOrder)),
+    (candidate) => candidate.type,
+  );
 };
 
 interface Candidate {
@@ -517,10 +541,12 @@ interface Candidate {
 }
 
 const candidateOrder: Order.Order<Candidate> = Order.combineAll([
-  Order.flip(Order.mapInput(Order.Number, (c: Candidate) => c.q)),
-  Order.flip(Order.mapInput(Order.Number, (c: Candidate) => specificity(c.range.mediaType))),
-  Order.mapInput(Order.Number, (c: Candidate) => c.range.index),
-  Order.mapInput(Order.Number, (c: Candidate) => c.index),
+  Order.flip(Order.mapInput(Order.Number, (candidate: Candidate) => candidate.q)),
+  Order.flip(
+    Order.mapInput(Order.Number, (candidate: Candidate) => specificity(candidate.range.mediaType)),
+  ),
+  Order.mapInput(Order.Number, (candidate: Candidate) => candidate.range.index),
+  Order.mapInput(Order.Number, (candidate: Candidate) => candidate.index),
 ]);
 
 /**
@@ -580,8 +606,8 @@ export const BlankNodePrefixes: Context.Reference<BlankNodePrefixes> =
  * @category constructors
  */
 export const makeBlankNodePrefixes = (): BlankNodePrefixes => {
-  let n = 0;
-  return { next: () => `b${(n++).toString(36)}_` };
+  let count = 0;
+  return { next: () => `b${(count++).toString(36)}_` };
 };
 
 /**

@@ -13,7 +13,7 @@
  * @since 0.1.0
  */
 import * as HashSet from 'effect/HashSet';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
@@ -99,7 +99,7 @@ export const parseMetadata = (
     const result = yield* parse(decode(input), options);
     return yield* Metadata.fromDataset(result.dataset).pipe(
       Effect.mapError(
-        (e) => new Serialization.RdfParseError({ format: FORMAT_NAME, message: e.message }),
+        (error) => new Serialization.RdfParseError({ format: FORMAT_NAME, message: error.message }),
       ),
     );
   });
@@ -153,12 +153,12 @@ const iris = (value: Metadata.Value): ReadonlyArray<string> => [
   ...(Metadata.isStruct(value)
     ? entryIris(value.fields)
     : Metadata.isArray(value)
-      ? Arr.flatMap(value.items, iris)
+      ? Array.flatMap(value.items, iris)
       : []),
 ];
 
 const entryIris = (entries: Metadata.Entries): ReadonlyArray<string> =>
-  Arr.flatMap(entries, ([iri, value]) => [iri, ...iris(value)]);
+  Array.flatMap(entries, ([iri, value]) => [iri, ...iris(value)]);
 
 const RESERVED: HashSet.HashSet<string> = HashSet.make('x', 'rdf', 'xml', 'xmlns');
 
@@ -167,13 +167,13 @@ type Prefixes = ReadonlyArray<readonly [string, string]>;
 
 const prefixFor = (prefixes: Prefixes, ns: string): Option.Option<string> =>
   Option.map(
-    Arr.findFirst(prefixes, ([n]) => n === ns),
+    Array.findFirst(prefixes, ([name]) => name === ns),
     ([, prefix]) => prefix,
   );
 
 const usable = (map: PrefixMap.PrefixMap): Prefixes =>
-  Arr.map(
-    Arr.filter(
+  Array.map(
+    Array.filter(
       PrefixMap.entries(map),
       ([prefix]) => prefix !== '' && !HashSet.has(RESERVED, prefix.toLowerCase()),
     ),
@@ -187,13 +187,13 @@ const assignPrefixes = (
 ): Prefixes => {
   const preferred = [...usable(given), ...usable(Namespaces.prefixes)];
   const initial: Prefixes = [[Namespaces.RDF, 'rdf']];
-  return Arr.reduce(Arr.dedupe(namespaces), initial, (assigned, ns) => {
+  return Array.reduce(Array.dedupe(namespaces), initial, (assigned, ns) => {
     if (Option.isSome(prefixFor(assigned, ns))) return assigned;
-    const isFree = (p: string) => !Arr.some(assigned, ([, taken]) => taken === p);
+    const isFree = (path: string) => !Array.some(assigned, ([, taken]) => taken === path);
     const generated = () =>
       Option.getOrElse(
-        Arr.findFirst(
-          Arr.makeBy(assigned.length + 1, (i) => `ns${i + 1}`),
+        Array.findFirst(
+          Array.makeBy(assigned.length + 1, (index) => `ns${index + 1}`),
           isFree,
         ),
         () => `ns${assigned.length + 1}`,
@@ -222,7 +222,7 @@ const simpleLines = (pad: string, name: string, value: Metadata.Simple): Readonl
   if (value.isUri) return [`${pad}<${name} rdf:resource="${Xml.escapeAttribute(value.value)}"/>`];
   const lang = Option.match(value.language, {
     onNone: () => '',
-    onSome: (l) => ` xml:lang="${Xml.escapeAttribute(l)}"`,
+    onSome: (line) => ` xml:lang="${Xml.escapeAttribute(line)}"`,
   });
   return [`${pad}<${name}${lang}>${Xml.escapeText(value.value)}</${name}>`];
 };
@@ -234,7 +234,7 @@ const structLines = (
   entries: Metadata.Entries,
   depth: number,
 ): ReadonlyArray<string> =>
-  Arr.isReadonlyArrayNonEmpty(entries)
+  Array.isReadonlyArrayNonEmpty(entries)
     ? [
         `${pad}<${name} rdf:parseType="Resource">`,
         ...entryLines(writer, entries, depth + 1),
@@ -253,10 +253,10 @@ const arrayLines = (
   const container = `rdf:${value.form}`;
   return [
     `${pad}<${name}>`,
-    ...(Arr.isReadonlyArrayNonEmpty(value.items)
+    ...(Array.isReadonlyArrayNonEmpty(value.items)
       ? [
           `${inner}<${container}>`,
-          ...Arr.flatMap(value.items, (item) => elementLines(writer, 'rdf:li', item, depth + 2)),
+          ...Array.flatMap(value.items, (item) => elementLines(writer, 'rdf:li', item, depth + 2)),
           `${inner}</${container}>`,
         ]
       : [`${inner}<${container}/>`]),
@@ -271,7 +271,7 @@ const elementLines = (
   depth: number,
 ): ReadonlyArray<string> => {
   const pad = writer.indent.repeat(depth);
-  if (Arr.isReadonlyArrayNonEmpty(value.qualifiers)) {
+  if (Array.isReadonlyArrayNonEmpty(value.qualifiers)) {
     return [
       `${pad}<${name} rdf:parseType="Resource">`,
       ...elementLines(writer, 'rdf:value', unqualified(value), depth + 1),
@@ -289,7 +289,7 @@ const entryLines = (
   entries: Metadata.Entries,
   depth: number,
 ): ReadonlyArray<string> =>
-  Arr.flatMap(entries, ([iri, value]) => elementLines(writer, qname(writer, iri), value, depth));
+  Array.flatMap(entries, ([iri, value]) => elementLines(writer, qname(writer, iri), value, depth));
 
 const descriptionLines = (
   writer: Writer,
@@ -298,10 +298,10 @@ const descriptionLines = (
 ): ReadonlyArray<string> => {
   const pad = writer.indent.repeat(2);
   const open = `${pad}<rdf:Description rdf:about="${Xml.escapeAttribute(about)}"`;
-  if (!Arr.isReadonlyArrayNonEmpty(properties)) return [`${open}/>`];
-  const declared = Arr.dedupe(Arr.map(entryIris(properties), namespaceOf));
-  const declarations = Arr.map(
-    Arr.filter(declared, (ns) => ns !== Namespaces.RDF),
+  if (!Array.isReadonlyArrayNonEmpty(properties)) return [`${open}/>`];
+  const declared = Array.dedupe(Array.map(entryIris(properties), namespaceOf));
+  const declarations = Array.map(
+    Array.filter(declared, (ns) => ns !== Namespaces.RDF),
     (ns) =>
       `\n${pad}${writer.indent.repeat(2)}xmlns:${prefixOf(writer, ns)}="${Xml.escapeAttribute(ns)}"`,
   );
@@ -316,18 +316,18 @@ const xmpmeta = (meta: Metadata.Metadata, options: SerializeOptions): string => 
   const entries = meta.properties;
   const writer: Writer = {
     prefixes: assignPrefixes(
-      Arr.map(entryIris(entries), namespaceOf),
+      Array.map(entryIris(entries), namespaceOf),
       options.prefixes ?? PrefixMap.empty,
     ),
     indent: options.indent ?? ' ',
   };
   // One rdf:Description per schema namespace, in the order each first occurs.
-  const descriptions = Arr.isReadonlyArrayNonEmpty(entries)
-    ? Arr.flatMap(Arr.dedupe(Arr.map(entries, ([iri]) => namespaceOf(iri))), (ns) =>
+  const descriptions = Array.isReadonlyArrayNonEmpty(entries)
+    ? Array.flatMap(Array.dedupe(Array.map(entries, ([iri]) => namespaceOf(iri))), (ns) =>
         descriptionLines(
           writer,
           meta.about,
-          Arr.filter(entries, ([iri]) => namespaceOf(iri) === ns),
+          Array.filter(entries, ([iri]) => namespaceOf(iri) === ns),
         ),
       )
     : descriptionLines(writer, meta.about, []);
@@ -370,9 +370,9 @@ export const serializeMetadataResult = (
 ): Result.Result<string, Serialization.RdfSerializeError> =>
   Result.try({
     try: () => write(meta, options ?? {}),
-    catch: (e) => {
-      if (e instanceof Serialization.RdfSerializeError) return e;
-      throw e;
+    catch: (entry) => {
+      if (entry instanceof Serialization.RdfSerializeError) return entry;
+      throw entry;
     },
   });
 
@@ -405,7 +405,8 @@ export const serialize = (
   Effect.gen(function* () {
     const meta = yield* Metadata.fromDataset(Dataset.fromIterable(quads)).pipe(
       Effect.mapError(
-        (e) => new Serialization.RdfSerializeError({ format: FORMAT_NAME, message: e.message }),
+        (error) =>
+          new Serialization.RdfSerializeError({ format: FORMAT_NAME, message: error.message }),
       ),
     );
     return yield* serializeMetadata(meta, options);

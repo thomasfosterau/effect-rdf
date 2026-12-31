@@ -7,7 +7,7 @@
  *
  * @internal
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
@@ -60,13 +60,13 @@ const notReady: Answer = Option.none();
 /** The builtin's solutions. */
 const solutions = (bs: Array<Bindings>): Answer => Option.some(bs);
 
-/** No solutions once `t` is ground, not ready while it is not. */
-const noneOnceReady = (t: Model.N3Term): Answer => (ready(t) ? solutions([]) : notReady);
+/** No solutions once `n3Term` is ground, not ready while it is not. */
+const noneOnceReady = (n3Term: Model.N3Term): Answer => (ready(n3Term) ? solutions([]) : notReady);
 
 const TRUE = Term.literal('true', xsd.boolean);
 
 /** Whether a term contains no variables (blank nodes count as ground). */
-const ground = (t: Model.N3Term): boolean => Model.isGround(t);
+const ground = (n3Term: Model.N3Term): boolean => Model.isGround(n3Term);
 
 // -----------------------------------------------------------------------------
 // Numbers
@@ -78,65 +78,65 @@ type Num =
 
 const NUMERIC = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-const toNum = (t: Model.N3Term): Option.Option<Num> => {
-  if (!Guards.isLiteral(t)) return Option.none();
-  const v = t.value.trim();
-  const dt = t.datatype.value;
-  if ((dt === xsd.double.value || dt === xsd.float.value) && /^(?:[+-]?INF|NaN)$/.test(v)) {
+const toNum = (n3Term: Model.N3Term): Option.Option<Num> => {
+  if (!Guards.isLiteral(n3Term)) return Option.none();
+  const trimText = n3Term.value.trim();
+  const dt = n3Term.datatype.value;
+  if ((dt === xsd.double.value || dt === xsd.float.value) && /^(?:[+-]?INF|NaN)$/.test(trimText)) {
     return Option.some({
       kind: 'double',
-      value: v === 'NaN' ? NaN : v.startsWith('-') ? -Infinity : Infinity,
+      value: trimText === 'NaN' ? NaN : trimText.startsWith('-') ? -Infinity : Infinity,
     });
   }
-  if (!NUMERIC.test(v)) return Option.none();
-  if (Xsd.isIntegerDatatype(dt) || (dt === Term.XSD_STRING && /^[+-]?\d+$/.test(v))) {
-    return Option.some({ kind: 'integer', value: BigInt(v) });
+  if (!NUMERIC.test(trimText)) return Option.none();
+  if (Xsd.isIntegerDatatype(dt) || (dt === Term.XSD_STRING && /^[+-]?\d+$/.test(trimText))) {
+    return Option.some({ kind: 'integer', value: BigInt(trimText) });
   }
-  if (dt === xsd.double.value || dt === xsd.float.value || /[eE]/.test(v)) {
-    return Option.some({ kind: 'double', value: Number(v) });
+  if (dt === xsd.double.value || dt === xsd.float.value || /[eE]/.test(trimText)) {
+    return Option.some({ kind: 'double', value: Number(trimText) });
   }
   if (dt === xsd.decimal.value || dt === Term.XSD_STRING) {
-    return Option.some({ kind: 'decimal', value: Number(v) });
+    return Option.some({ kind: 'decimal', value: Number(trimText) });
   }
   return Option.none();
 };
 
-const asNumber = (n: Num): number => (n.kind === 'integer' ? Number(n.value) : n.value);
+const asNumber = (num: Num): number => (num.kind === 'integer' ? Number(num.value) : num.value);
 
 /** The literal of an arithmetic result. */
-const fromNum = (n: Num): Term.Literal => {
-  if (n.kind === 'integer') return Term.literal(n.value.toString(), xsd.integer);
-  if (n.kind === 'double') return Term.literal(Xsd.canonicalDouble(n.value), xsd.double);
-  const s = String(Number(n.value.toPrecision(15)));
-  return Number.isFinite(n.value) && !/e/i.test(s)
-    ? Term.literal(s.includes('.') ? s : `${s}.0`, xsd.decimal)
-    : Term.literal(Xsd.canonicalDouble(n.value), xsd.double);
+const fromNum = (num: Num): Term.Literal => {
+  if (num.kind === 'integer') return Term.literal(num.value.toString(), xsd.integer);
+  if (num.kind === 'double') return Term.literal(Xsd.canonicalDouble(num.value), xsd.double);
+  const stringText = String(Number(num.value.toPrecision(15)));
+  return Number.isFinite(num.value) && !/e/i.test(stringText)
+    ? Term.literal(stringText.includes('.') ? stringText : `${stringText}.0`, xsd.decimal)
+    : Term.literal(Xsd.canonicalDouble(num.value), xsd.double);
 };
 
-const numEquals = (a: Num, b: Num): boolean => {
-  if (a.kind === 'integer' && b.kind === 'integer') return a.value === b.value;
-  const x = asNumber(a);
-  const y = asNumber(b);
-  if (x === y) return true;
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
-  return Math.abs(x - y) <= 1e-12 * Math.max(Math.abs(x), Math.abs(y));
+const numEquals = (left: Num, right: Num): boolean => {
+  if (left.kind === 'integer' && right.kind === 'integer') return left.value === right.value;
+  const xValue = asNumber(left);
+  const yValue = asNumber(right);
+  if (xValue === yValue) return true;
+  if (!Number.isFinite(xValue) || !Number.isFinite(yValue)) return false;
+  return Math.abs(xValue - yValue) <= 1e-12 * Math.max(Math.abs(xValue), Math.abs(yValue));
 };
 
 const resultKind = (ns: ReadonlyArray<Num>): Num['kind'] =>
-  ns.some((n) => n.kind === 'double')
+  ns.some((num) => num.kind === 'double')
     ? 'double'
-    : ns.some((n) => n.kind === 'decimal')
+    : ns.some((num) => num.kind === 'decimal')
       ? 'decimal'
       : 'integer';
 
-const numbersOf = (t: Model.N3Term): Option.Option<Array<Num>> =>
-  Model.isCollection(t) ? Option.all(t.items.map(toNum)) : Option.none();
+const numbersOf = (n3Term: Model.N3Term): Option.Option<Array<Num>> =>
+  Model.isCollection(n3Term) ? Option.all(n3Term.items.map(toNum)) : Option.none();
 
 /** Unifies the object with a computed value (or checks it). */
 const output = (
   object: Model.N3Term,
   value: Option.Option<Model.N3Term>,
-  b: Bindings,
+  bindings: Bindings,
   ctx: Context,
 ): Answer => {
   if (Option.isNone(value)) return solutions([]);
@@ -144,59 +144,67 @@ const output = (
     const on = toNum(object);
     const vn = toNum(value.value);
     if (Option.isSome(on) && Option.isSome(vn)) {
-      return solutions(numEquals(on.value, vn.value) ? [b] : []);
+      return solutions(numEquals(on.value, vn.value) ? [bindings] : []);
     }
   }
-  return solutions(ctx.unify(object, value.value, b));
+  return solutions(ctx.unify(object, value.value, bindings));
 };
 
-const ready = (t: Model.N3Term): boolean => ground(t);
+const ready = (n3Term: Model.N3Term): boolean => ground(n3Term);
 
 const listFunction =
-  (f: (ns: Array<Num>) => Option.Option<Num>, arity = -1): Builtin =>
-  (s, o, b, ctx) => {
-    if (!ready(s)) return notReady;
-    const ns = numbersOf(s);
+  (transform: (ns: Array<Num>) => Option.Option<Num>, arity = -1): Builtin =>
+  (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!ready(firstN3Term)) return notReady;
+    const ns = numbersOf(firstN3Term);
     if (Option.isNone(ns) || (arity >= 0 && ns.value.length !== arity)) return solutions([]);
-    const r = f(ns.value);
-    return Option.isNone(r) ? solutions([]) : output(o, Option.some(fromNum(r.value)), b, ctx);
+    const option = transform(ns.value);
+    return Option.isNone(option)
+      ? solutions([])
+      : output(secondN3Term, Option.some(fromNum(option.value)), bindings, ctx);
   };
 
 const unaryFunction =
-  (f: (n: Num) => Num, inverse?: (n: Num) => Num): Builtin =>
-  (s, o, b, ctx) => {
-    if (!ready(s)) {
-      if (inverse === undefined || !ready(o)) return notReady;
-      const n = toNum(o);
-      return solutions(Option.isNone(n) ? [] : ctx.unify(s, fromNum(inverse(n.value)), b));
+  (transform: (n: Num) => Num, inverse?: (n: Num) => Num): Builtin =>
+  (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!ready(firstN3Term)) {
+      if (inverse === undefined || !ready(secondN3Term)) return notReady;
+      const option = toNum(secondN3Term);
+      return solutions(
+        Option.isNone(option)
+          ? []
+          : ctx.unify(firstN3Term, fromNum(inverse(option.value)), bindings),
+      );
     }
-    const n = toNum(s);
-    return Option.isNone(n) ? solutions([]) : output(o, Option.some(fromNum(f(n.value))), b, ctx);
+    const num = toNum(firstN3Term);
+    return Option.isNone(num)
+      ? solutions([])
+      : output(secondN3Term, Option.some(fromNum(transform(num.value))), bindings, ctx);
   };
 
 const real =
-  (f: (x: number) => number) =>
-  (n: Num): Num => ({ kind: 'double', value: f(asNumber(n)) });
+  (transform: (x: number) => number) =>
+  (num: Num): Num => ({ kind: 'double', value: transform(asNumber(num)) });
 
 const comparison =
   (test: (c: number) => boolean): Builtin =>
-  (s, o, b) => {
-    if (!ready(s) || !ready(o)) return notReady;
-    const xs = toNum(s);
-    const ys = toNum(o);
+  (firstN3Term, secondN3Term, bindings) => {
+    if (!ready(firstN3Term) || !ready(secondN3Term)) return notReady;
+    const xs = toNum(firstN3Term);
+    const ys = toNum(secondN3Term);
     if (Option.isNone(xs) || Option.isNone(ys)) return solutions([]);
-    const x = xs.value;
-    const y = ys.value;
+    const firstValue = xs.value;
+    const secondValue = ys.value;
     // NaN is unordered: only `notEqualTo` holds.
-    const c =
-      Number.isNaN(asNumber(x)) || Number.isNaN(asNumber(y))
+    const currentNaN =
+      Number.isNaN(asNumber(firstValue)) || Number.isNaN(asNumber(secondValue))
         ? NaN
-        : numEquals(x, y)
+        : numEquals(firstValue, secondValue)
           ? 0
-          : asNumber(x) < asNumber(y)
+          : asNumber(firstValue) < asNumber(secondValue)
             ? -1
             : 1;
-    return solutions(test(c) ? [b] : []);
+    return solutions(test(currentNaN) ? [bindings] : []);
   };
 
 /** Folds the numbers as integers when they all are, else as reals. */
@@ -212,22 +220,28 @@ const fold =
     // `kind === 'integer'` means every value is a `bigint`.
     return Option.some(
       kind === 'integer'
-        ? { kind, value: ns.reduce((a, n) => (n.kind === 'integer' ? int(a, n.value) : a), int0) }
-        : { kind, value: ns.reduce((a, n) => float(a, asNumber(n)), float0) },
+        ? {
+            kind,
+            value: ns.reduce(
+              (total, num) => (num.kind === 'integer' ? int(total, num.value) : total),
+              int0,
+            ),
+          }
+        : { kind, value: ns.reduce((total, num) => float(total, asNumber(num)), float0) },
     );
   };
 
 const sum = fold(
-  (a, n) => a + n,
+  (amount, count) => amount + count,
   0n,
-  (a, n) => a + n,
+  (amount, count) => amount + count,
   0,
 );
 
 const product = fold(
-  (a, n) => a * n,
+  (amount, count) => amount * count,
   1n,
-  (a, n) => a * n,
+  (amount, count) => amount * count,
   1,
 );
 
@@ -241,18 +255,18 @@ const binary =
   ) =>
   (ns: Array<Num>): Option.Option<Num> => {
     // `binary` is only used as `listFunction(binary(…), 2)`, which passes exactly two numbers.
-    const [a, c] = ns;
-    if (a === undefined || c === undefined) return Option.none();
+    const [firstNum, secondNum] = ns;
+    if (firstNum === undefined || secondNum === undefined) return Option.none();
     const kind = resultKind(ns);
     let outKind: Num['kind'] = kind === 'integer' ? 'decimal' : kind;
-    if (a.kind === 'integer' && c.kind === 'integer' && !forceReal) {
-      const r = int(a.value, c.value);
-      if (Option.isSome(r)) return Option.some({ kind: 'integer', value: r.value });
+    if (firstNum.kind === 'integer' && secondNum.kind === 'integer' && !forceReal) {
+      const option = int(firstNum.value, secondNum.value);
+      if (Option.isSome(option)) return Option.some({ kind: 'integer', value: option.value });
       outKind = 'double';
     }
-    const r = float(asNumber(a), asNumber(c));
-    if (outKind !== 'double' && !Number.isFinite(r)) return Option.none();
-    return Option.some({ kind: outKind, value: r });
+    const floatValue = float(asNumber(firstNum), asNumber(secondNum));
+    if (outKind !== 'double' && !Number.isFinite(floatValue)) return Option.none();
+    return Option.some({ kind: outKind, value: floatValue });
   };
 
 const mathBuiltins = {
@@ -260,52 +274,60 @@ const mathBuiltins = {
   product: listFunction(product),
   difference: listFunction(
     binary(
-      (a, b) => Option.some(a - b),
-      (a, b) => a - b,
+      (left, right) => Option.some(left - right),
+      (left, right) => left - right,
     ),
     2,
   ),
   quotient: listFunction(
-    binary(noInteger, (a, b) => a / b, true),
+    binary(noInteger, (left, right) => left / right, true),
     2,
   ),
   integerQuotient: listFunction((ns) => {
     // `listFunction(f, 2)` only calls `f` with two numbers.
-    const [a, b] = ns.map(asNumber);
-    return a === undefined || b === undefined || b === 0
+    const [first, second] = ns.map(asNumber);
+    return first === undefined || second === undefined || second === 0
       ? Option.none()
-      : Option.some({ kind: 'integer', value: BigInt(Math.trunc(a / b)) });
+      : Option.some({ kind: 'integer', value: BigInt(Math.trunc(first / second)) });
   }, 2),
   remainder: listFunction((ns) => {
     // `listFunction(f, 2)` only calls `f` with two numbers.
-    const [a, b] = ns;
-    if (a?.kind !== 'integer' || b?.kind !== 'integer' || b.value === 0n) return Option.none();
+    const [firstNum, secondNum] = ns;
+    if (firstNum?.kind !== 'integer' || secondNum?.kind !== 'integer' || secondNum.value === 0n)
+      return Option.none();
     // The result has the sign of the divisor (floored division).
-    return Option.some({ kind: 'integer', value: ((a.value % b.value) + b.value) % b.value });
+    return Option.some({
+      kind: 'integer',
+      value: ((firstNum.value % secondNum.value) + secondNum.value) % secondNum.value,
+    });
   }, 2),
   exponentiation: listFunction(
     binary(
-      (a, b) => (b >= 0n ? Option.some(a ** b) : Option.none()),
-      (a, b) => a ** b,
+      (left, right) => (right >= 0n ? Option.some(left ** right) : Option.none()),
+      (left, right) => left ** right,
     ),
     2,
   ),
   negation: unaryFunction(
-    (n) =>
-      n.kind === 'integer' ? { kind: n.kind, value: -n.value } : { kind: n.kind, value: -n.value },
-    (n) =>
-      n.kind === 'integer' ? { kind: n.kind, value: -n.value } : { kind: n.kind, value: -n.value },
+    (num) =>
+      num.kind === 'integer'
+        ? { kind: num.kind, value: -num.value }
+        : { kind: num.kind, value: -num.value },
+    (num) =>
+      num.kind === 'integer'
+        ? { kind: num.kind, value: -num.value }
+        : { kind: num.kind, value: -num.value },
   ),
-  absoluteValue: unaryFunction((n) =>
-    n.kind === 'integer'
-      ? { kind: n.kind, value: n.value < 0n ? -n.value : n.value }
-      : { kind: n.kind, value: Math.abs(n.value) },
+  absoluteValue: unaryFunction((num) =>
+    num.kind === 'integer'
+      ? { kind: num.kind, value: num.value < 0n ? -num.value : num.value }
+      : { kind: num.kind, value: Math.abs(num.value) },
   ),
-  rounded: unaryFunction((n) =>
-    n.kind === 'integer' ? n : { kind: n.kind, value: Math.round(n.value) },
+  rounded: unaryFunction((num) =>
+    num.kind === 'integer' ? num : { kind: num.kind, value: Math.round(num.value) },
   ),
-  floor: unaryFunction((n) => ({ kind: 'integer', value: BigInt(Math.floor(asNumber(n))) })),
-  ceiling: unaryFunction((n) => ({ kind: 'integer', value: BigInt(Math.ceil(asNumber(n))) })),
+  floor: unaryFunction((num) => ({ kind: 'integer', value: BigInt(Math.floor(asNumber(num))) })),
+  ceiling: unaryFunction((num) => ({ kind: 'integer', value: BigInt(Math.ceil(asNumber(num))) })),
   sin: unaryFunction(real(Math.sin), real(Math.asin)),
   cos: unaryFunction(real(Math.cos), real(Math.acos)),
   tan: unaryFunction(real(Math.tan), real(Math.atan)),
@@ -316,15 +338,15 @@ const mathBuiltins = {
   cosh: unaryFunction(real(Math.cosh)),
   tanh: unaryFunction(real(Math.tanh), real(Math.atanh)),
   degrees: unaryFunction(
-    real((x) => (x * 180) / Math.PI),
-    real((x) => (x * Math.PI) / 180),
+    real((xValue) => (xValue * 180) / Math.PI),
+    real((xValue) => (xValue * Math.PI) / 180),
   ),
-  greaterThan: comparison((c) => c > 0),
-  lessThan: comparison((c) => c < 0),
-  notGreaterThan: comparison((c) => c <= 0),
-  notLessThan: comparison((c) => c >= 0),
-  equalTo: comparison((c) => c === 0),
-  notEqualTo: comparison((c) => !(c === 0)),
+  greaterThan: comparison((code) => code > 0),
+  lessThan: comparison((code) => code < 0),
+  notGreaterThan: comparison((code) => code <= 0),
+  notLessThan: comparison((code) => code >= 0),
+  equalTo: comparison((code) => code === 0),
+  notEqualTo: comparison((code) => !(code === 0)),
 } satisfies Record.ReadonlyRecord<string, Builtin>;
 
 // -----------------------------------------------------------------------------
@@ -332,48 +354,57 @@ const mathBuiltins = {
 // -----------------------------------------------------------------------------
 
 /** The XPath string value of a literal (numbers and booleans in canonical form). */
-const literalString = (t: Term.Literal): string => {
-  const dt = t.datatype.value;
-  if (dt === xsd.boolean.value) return t.value === '1' || t.value === 'true' ? 'true' : 'false';
+const literalString = (literal: Term.Literal): string => {
+  const dt = literal.datatype.value;
+  if (dt === xsd.boolean.value)
+    return literal.value === '1' || literal.value === 'true' ? 'true' : 'false';
   if (dt !== Term.XSD_STRING && Xsd.isNumericDatatype(dt)) {
-    const num = toNum(t);
+    const num = toNum(literal);
     if (Option.isSome(num)) {
-      const n = num.value;
-      if (n.kind === 'integer') return n.value.toString();
-      if (Number.isNaN(n.value)) return 'NaN';
-      if (!Number.isFinite(n.value)) return n.value > 0 ? 'INF' : '-INF';
-      return String(n.value);
+      const value = num.value;
+      if (value.kind === 'integer') return value.value.toString();
+      if (Number.isNaN(value.value)) return 'NaN';
+      if (!Number.isFinite(value.value)) return value.value > 0 ? 'INF' : '-INF';
+      return String(value.value);
     }
   }
-  return t.value;
+  return literal.value;
 };
 
 /** The XPath string value of a term: of a literal or an IRI. */
-const str = (t: Model.N3Term): Option.Option<string> =>
-  Guards.isLiteral(t)
-    ? Option.some(literalString(t))
-    : Guards.isNamedNode(t)
-      ? Option.some(t.value)
+const str = (n3Term: Model.N3Term): Option.Option<string> =>
+  Guards.isLiteral(n3Term)
+    ? Option.some(literalString(n3Term))
+    : Guards.isNamedNode(n3Term)
+      ? Option.some(n3Term.value)
       : Option.none();
 
 const stringTest =
   (test: (a: string, b: string) => boolean): Builtin =>
-  (s, o, b) => {
-    if (!ready(s) || !ready(o)) return notReady;
-    const x = str(s);
-    const y = str(o);
-    return solutions(Option.isSome(x) && Option.isSome(y) && test(x.value, y.value) ? [b] : []);
+  (firstN3Term, secondN3Term, bindings) => {
+    if (!ready(firstN3Term) || !ready(secondN3Term)) return notReady;
+    const firstOption = str(firstN3Term);
+    const secondOption = str(secondN3Term);
+    return solutions(
+      Option.isSome(firstOption) &&
+        Option.isSome(secondOption) &&
+        test(firstOption.value, secondOption.value)
+        ? [bindings]
+        : [],
+    );
   };
 
-const stringsOf = (t: Model.N3Term): Option.Option<Array<string>> =>
-  Model.isCollection(t) ? Option.all(t.items.map(str)) : Option.none();
+const stringsOf = (n3Term: Model.N3Term): Option.Option<Array<string>> =>
+  Model.isCollection(n3Term) ? Option.all(n3Term.items.map(str)) : Option.none();
 
 const stringFunction =
-  (f: (args: Array<string>) => Option.Option<string>): Builtin =>
-  (s, o, b, ctx) => {
-    if (!ready(s)) return notReady;
-    const r = Option.flatMap(stringsOf(s), f);
-    return solutions(Option.isNone(r) ? [] : ctx.unify(o, Term.literal(r.value), b));
+  (transform: (args: Array<string>) => Option.Option<string>): Builtin =>
+  (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!ready(firstN3Term)) return notReady;
+    const option = Option.flatMap(stringsOf(firstN3Term), transform);
+    return solutions(
+      Option.isNone(option) ? [] : ctx.unify(secondN3Term, Term.literal(option.value), bindings),
+    );
   };
 
 const regex = (pattern: string): Option.Option<Regex.Regex> =>
@@ -381,37 +412,40 @@ const regex = (pattern: string): Option.Option<Regex.Regex> =>
 
 const stringBuiltins = {
   concatenation: stringFunction((args) => Option.some(args.join(''))),
-  contains: stringTest((a, b) => a.includes(b)),
-  containsIgnoringCase: stringTest((a, b) => a.toLowerCase().includes(b.toLowerCase())),
-  startsWith: stringTest((a, b) => a.startsWith(b)),
-  endsWith: stringTest((a, b) => a.endsWith(b)),
-  equalIgnoringCase: stringTest((a, b) => a.toLowerCase() === b.toLowerCase()),
-  notEqualIgnoringCase: stringTest((a, b) => a.toLowerCase() !== b.toLowerCase()),
-  greaterThan: stringTest((a, b) => a > b),
-  lessThan: stringTest((a, b) => a < b),
-  notGreaterThan: stringTest((a, b) => a <= b),
-  notLessThan: stringTest((a, b) => a >= b),
-  matches: stringTest((a, b) => Option.exists(regex(b), (re) => Regex.test(re, a))),
-  notMatches: stringTest(
-    (a, b) => !Option.match(regex(b), { onNone: () => true, onSome: (re) => Regex.test(re, a) }),
+  contains: stringTest((left, right) => left.includes(right)),
+  containsIgnoringCase: stringTest((left, right) =>
+    left.toLowerCase().includes(right.toLowerCase()),
   ),
-  replace: stringFunction(([s, p, r]) => {
-    if (s === undefined || p === undefined || r === undefined) return Option.none();
-    const template = r.replace(/\\(\d)/g, '$$$1');
-    return Option.flatMap(regex(p), (re) =>
-      Regex.replaceAll(re, s, (captures) => Regex.expand(re, template, s, captures)),
+  startsWith: stringTest((left, right) => left.startsWith(right)),
+  endsWith: stringTest((left, right) => left.endsWith(right)),
+  equalIgnoringCase: stringTest((left, right) => left.toLowerCase() === right.toLowerCase()),
+  notEqualIgnoringCase: stringTest((left, right) => left.toLowerCase() !== right.toLowerCase()),
+  greaterThan: stringTest((left, right) => left > right),
+  lessThan: stringTest((left, right) => left < right),
+  notGreaterThan: stringTest((left, right) => left <= right),
+  notLessThan: stringTest((left, right) => left >= right),
+  matches: stringTest((left, right) => Option.exists(regex(right), (re) => Regex.test(re, left))),
+  notMatches: stringTest(
+    (left, right) =>
+      !Option.match(regex(right), { onNone: () => true, onSome: (re) => Regex.test(re, left) }),
+  ),
+  replace: stringFunction(([text, path, raw]) => {
+    if (text === undefined || path === undefined || raw === undefined) return Option.none();
+    const template = raw.replace(/\\(\d)/g, '$$$1');
+    return Option.flatMap(regex(path), (re) =>
+      Regex.replaceAll(re, text, (captures) => Regex.expand(re, template, text, captures)),
     );
   }),
-  scrape: stringFunction(([s, p]) => {
-    if (s === undefined || p === undefined) return Option.none();
-    return Option.flatMap(regex(p), (re) =>
-      Option.flatMap(Regex.first(re, s), (captures) => Regex.group(s, captures, 1)),
+  scrape: stringFunction(([text, path]) => {
+    if (text === undefined || path === undefined) return Option.none();
+    return Option.flatMap(regex(path), (re) =>
+      Option.flatMap(Regex.first(re, text), (captures) => Regex.group(text, captures, 1)),
     );
   }),
   format: stringFunction(([fmt, ...args]) => {
     if (fmt === undefined) return Option.none();
-    let i = 0;
-    return Option.some(fmt.replace(/%s/g, () => args[i++] ?? ''));
+    let index = 0;
+    return Option.some(fmt.replace(/%s/g, () => args[index++] ?? ''));
   }),
 } satisfies Record.ReadonlyRecord<string, Builtin>;
 
@@ -420,90 +454,102 @@ const stringBuiltins = {
 // -----------------------------------------------------------------------------
 
 /** The two items of a two-item collection. */
-const pairOf = (t: Model.N3Term): Option.Option<readonly [Model.N3Term, Model.N3Term]> => {
-  if (!Model.isCollection(t)) return Option.none();
-  const [x, y] = t.items;
-  return t.items.length === 2 && x !== undefined && y !== undefined
-    ? Option.some([x, y])
+const pairOf = (n3Term: Model.N3Term): Option.Option<readonly [Model.N3Term, Model.N3Term]> => {
+  if (!Model.isCollection(n3Term)) return Option.none();
+  const [firstN3Term, secondN3Term] = n3Term.items;
+  return n3Term.items.length === 2 && firstN3Term !== undefined && secondN3Term !== undefined
+    ? Option.some([firstN3Term, secondN3Term])
     : Option.none();
 };
 
 /** The three items of a three-item collection. */
 const tripleOf = (
-  t: Model.N3Term,
+  n3Term: Model.N3Term,
 ): Option.Option<readonly [Model.N3Term, Model.N3Term, Model.N3Term]> => {
-  if (!Model.isCollection(t)) return Option.none();
-  const [x, y, z] = t.items;
-  return t.items.length === 3 && x !== undefined && y !== undefined && z !== undefined
-    ? Option.some([x, y, z])
+  if (!Model.isCollection(n3Term)) return Option.none();
+  const [firstN3Term, secondN3Term, thirdN3Term] = n3Term.items;
+  return n3Term.items.length === 3 &&
+    firstN3Term !== undefined &&
+    secondN3Term !== undefined &&
+    thirdN3Term !== undefined
+    ? Option.some([firstN3Term, secondN3Term, thirdN3Term])
     : Option.none();
 };
 
 const noSolutions = (): Array<Bindings> => [];
 
-const integerLiteral = (n: number): Term.Literal => Term.literal(String(n), xsd.integer);
+const integerLiteral = (count: number): Term.Literal => Term.literal(String(count), xsd.integer);
 
 const listBuiltins = {
-  in: (s, o, b, ctx) => {
-    if (!Model.isCollection(o)) return noneOnceReady(o);
-    return solutions(o.items.flatMap((item) => ctx.unify(s, item, b)));
+  in: (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!Model.isCollection(secondN3Term)) return noneOnceReady(secondN3Term);
+    return solutions(secondN3Term.items.flatMap((item) => ctx.unify(firstN3Term, item, bindings)));
   },
-  member: (s, o, b, ctx) => {
-    if (!Model.isCollection(s)) return noneOnceReady(s);
-    return solutions(s.items.flatMap((item) => ctx.unify(o, item, b)));
+  member: (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!Model.isCollection(firstN3Term)) return noneOnceReady(firstN3Term);
+    return solutions(firstN3Term.items.flatMap((item) => ctx.unify(secondN3Term, item, bindings)));
   },
-  length: (s, o, b, ctx) =>
-    !Model.isCollection(s)
-      ? noneOnceReady(s)
-      : output(o, Option.some(integerLiteral(s.items.length)), b, ctx),
-  first: (s, o, b, ctx) =>
-    !Model.isCollection(s)
-      ? noneOnceReady(s)
-      : output(o, Option.fromUndefinedOr(s.items[0]), b, ctx),
-  last: (s, o, b, ctx) =>
-    !Model.isCollection(s)
-      ? noneOnceReady(s)
-      : output(o, Option.fromUndefinedOr(s.items.at(-1)), b, ctx),
-  rest: (s, o, b, ctx) =>
-    !Model.isCollection(s) || Arr.isReadonlyArrayEmpty(s.items)
-      ? noneOnceReady(s)
-      : solutions(ctx.unify(o, new Model.Collection(s.items.slice(1)), b)),
-  append: (s, o, b, ctx) => {
-    if (!ready(s)) return notReady;
-    if (!Model.isCollection(s) || !s.items.every(Model.isCollection)) return solutions([]);
+  length: (firstN3Term, secondN3Term, bindings, ctx) =>
+    !Model.isCollection(firstN3Term)
+      ? noneOnceReady(firstN3Term)
+      : output(secondN3Term, Option.some(integerLiteral(firstN3Term.items.length)), bindings, ctx),
+  first: (firstN3Term, secondN3Term, bindings, ctx) =>
+    !Model.isCollection(firstN3Term)
+      ? noneOnceReady(firstN3Term)
+      : output(secondN3Term, Option.fromUndefinedOr(firstN3Term.items[0]), bindings, ctx),
+  last: (firstN3Term, secondN3Term, bindings, ctx) =>
+    !Model.isCollection(firstN3Term)
+      ? noneOnceReady(firstN3Term)
+      : output(secondN3Term, Option.fromUndefinedOr(firstN3Term.items.at(-1)), bindings, ctx),
+  rest: (firstN3Term, secondN3Term, bindings, ctx) =>
+    !Model.isCollection(firstN3Term) || Array.isReadonlyArrayEmpty(firstN3Term.items)
+      ? noneOnceReady(firstN3Term)
+      : solutions(
+          ctx.unify(secondN3Term, new Model.Collection(firstN3Term.items.slice(1)), bindings),
+        ),
+  append: (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!ready(firstN3Term)) return notReady;
+    if (!Model.isCollection(firstN3Term) || !firstN3Term.items.every(Model.isCollection))
+      return solutions([]);
     return solutions(
       ctx.unify(
-        o,
-        new Model.Collection(s.items.flatMap((l) => (Model.isCollection(l) ? l.items : []))),
-        b,
+        secondN3Term,
+        new Model.Collection(
+          firstN3Term.items.flatMap((item) => (Model.isCollection(item) ? item.items : [])),
+        ),
+        bindings,
       ),
     );
   },
-  iterate: (s, o, b, ctx) => {
-    if (!Model.isCollection(s)) return noneOnceReady(s);
+  iterate: (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!Model.isCollection(firstN3Term)) return noneOnceReady(firstN3Term);
     return solutions(
-      s.items.flatMap((item, i) =>
-        ctx.unify(o, new Model.Collection([integerLiteral(i), item]), b),
+      firstN3Term.items.flatMap((item, index) =>
+        ctx.unify(secondN3Term, new Model.Collection([integerLiteral(index), item]), bindings),
       ),
     );
   },
-  memberAt: (s, o, b, ctx) => {
-    if (!ready(s)) return notReady;
-    const found = Option.flatMap(pairOf(s), ([l, idx]) =>
-      Model.isCollection(l)
-        ? Option.map(toNum(idx), (n) => Option.fromUndefinedOr(l.items[asNumber(n)]))
+  memberAt: (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!ready(firstN3Term)) return notReady;
+    const found = Option.flatMap(pairOf(firstN3Term), ([n3Term, idx]) =>
+      Model.isCollection(n3Term)
+        ? Option.map(toNum(idx), (num) => Option.fromUndefinedOr(n3Term.items[asNumber(num)]))
         : Option.none(),
     );
-    return Option.isNone(found) ? solutions([]) : output(o, found.value, b, ctx);
+    return Option.isNone(found) ? solutions([]) : output(secondN3Term, found.value, bindings, ctx);
   },
-  remove: (s, o, b, ctx) => {
-    if (!ready(s)) return notReady;
+  remove: (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!ready(firstN3Term)) return notReady;
     return solutions(
-      Option.match(pairOf(s), {
+      Option.match(pairOf(firstN3Term), {
         onNone: noSolutions,
-        onSome: ([l, x]) =>
-          Model.isCollection(l)
-            ? ctx.unify(o, new Model.Collection(l.items.filter((i) => i.key !== x.key)), b)
+        onSome: ([n3Term, item]) =>
+          Model.isCollection(n3Term)
+            ? ctx.unify(
+                secondN3Term,
+                new Model.Collection(n3Term.items.filter((value) => value.key !== item.key)),
+                bindings,
+              )
             : [],
       }),
     );
@@ -514,21 +560,21 @@ const listBuiltins = {
 // Log
 // -----------------------------------------------------------------------------
 
-const scopeOf = (t: Model.N3Term, ctx: Context): Option.Option<Model.Formula> =>
-  Model.isFormula(t)
-    ? Option.some(t)
-    : Guards.isLiteral(t) && t.key === TRUE.key
+const scopeOf = (n3Term: Model.N3Term, ctx: Context): Option.Option<Model.Formula> =>
+  Model.isFormula(n3Term)
+    ? Option.some(n3Term)
+    : Guards.isLiteral(n3Term) && n3Term.key === TRUE.key
       ? Option.some(Model.emptyFormula)
-      : Guards.isBlankNode(t)
+      : Guards.isBlankNode(n3Term)
         ? Option.some(ctx.document())
         : Option.none();
 
 const noGoals: ReadonlyArray<Model.Statement> = [];
 
-const goalsOf = (t: Model.N3Term): Option.Option<ReadonlyArray<Model.Statement>> =>
-  Model.isFormula(t)
-    ? Option.some(t.statements)
-    : t.key === TRUE.key
+const goalsOf = (n3Term: Model.N3Term): Option.Option<ReadonlyArray<Model.Statement>> =>
+  Model.isFormula(n3Term)
+    ? Option.some(n3Term.statements)
+    : n3Term.key === TRUE.key
       ? Option.some(noGoals)
       : Option.none();
 
@@ -539,116 +585,140 @@ const goalsOf = (t: Model.N3Term): Option.Option<ReadonlyArray<Model.Statement>>
  * not ready otherwise.
  */
 const included = (
-  s: Model.N3Term,
-  o: Model.N3Term,
-  b: Bindings,
+  firstN3Term: Model.N3Term,
+  secondN3Term: Model.N3Term,
+  bindings: Bindings,
   ctx: Context,
   answer: (found: Array<Bindings>) => Array<Bindings>,
 ): Answer => {
-  const scope = scopeOf(s, ctx);
-  const goals = goalsOf(o);
-  if (Option.isNone(scope) || Option.isNone(goals)) return noneOnceReady(s);
-  return solutions(answer(ctx.query(scope.value, goals.value, b, false)));
+  const scope = scopeOf(firstN3Term, ctx);
+  const goals = goalsOf(secondN3Term);
+  if (Option.isNone(scope) || Option.isNone(goals)) return noneOnceReady(firstN3Term);
+  return solutions(answer(ctx.query(scope.value, goals.value, bindings, false)));
 };
 
 const logBuiltins = {
-  equalTo: (s, o, b, ctx) => solutions(ctx.unify(s, o, b)),
-  notEqualTo: (s, o, b) =>
-    !ready(s) || !ready(o) ? notReady : solutions(s.key !== o.key ? [b] : []),
-  includes: (s, o, b, ctx) => included(s, o, b, ctx, (found) => found),
-  notIncludes: (s, o, b, ctx) =>
-    included(s, o, b, ctx, (found) => (Arr.isReadonlyArrayEmpty(found) ? [b] : [])),
-  conjunction: (s, o, b, ctx) => {
-    if (!ready(s)) return notReady;
-    if (!Model.isCollection(s)) return solutions([]);
-    const parts = Option.all(s.items.map(goalsOf));
+  equalTo: (firstN3Term, secondN3Term, bindings, ctx) =>
+    solutions(ctx.unify(firstN3Term, secondN3Term, bindings)),
+  notEqualTo: (firstN3Term, secondN3Term, bindings) =>
+    !ready(firstN3Term) || !ready(secondN3Term)
+      ? notReady
+      : solutions(firstN3Term.key !== secondN3Term.key ? [bindings] : []),
+  includes: (firstN3Term, secondN3Term, bindings, ctx) =>
+    included(firstN3Term, secondN3Term, bindings, ctx, (found) => found),
+  notIncludes: (firstN3Term, secondN3Term, bindings, ctx) =>
+    included(firstN3Term, secondN3Term, bindings, ctx, (found) =>
+      Array.isReadonlyArrayEmpty(found) ? [bindings] : [],
+    ),
+  conjunction: (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!ready(firstN3Term)) return notReady;
+    if (!Model.isCollection(firstN3Term)) return solutions([]);
+    const parts = Option.all(firstN3Term.items.map(goalsOf));
     if (Option.isNone(parts)) return solutions([]);
-    return solutions(ctx.unify(o, new Model.Formula(parts.value.flat()), b));
+    return solutions(ctx.unify(secondN3Term, new Model.Formula(parts.value.flat()), bindings));
   },
-  conclusion: (s, o, b, ctx) => {
-    const f = s.key === TRUE.key ? Model.emptyFormula : s;
-    if (!Model.isFormula(f)) return noneOnceReady(s);
-    return solutions(ctx.unify(o, ctx.conclusion(f), b));
+  conclusion: (firstN3Term, secondN3Term, bindings, ctx) => {
+    const emptyFormula = firstN3Term.key === TRUE.key ? Model.emptyFormula : firstN3Term;
+    if (!Model.isFormula(emptyFormula)) return noneOnceReady(firstN3Term);
+    return solutions(ctx.unify(secondN3Term, ctx.conclusion(emptyFormula), bindings));
   },
-  uri: (s, o, b, ctx) => {
-    if (Guards.isNamedNode(s)) return solutions(ctx.unify(o, Term.literal(s.value), b));
-    if (Guards.isLiteral(o)) return solutions(ctx.unify(s, Term.namedNode(o.value), b));
-    return noneOnceReady(s);
+  uri: (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (Guards.isNamedNode(firstN3Term))
+      return solutions(ctx.unify(secondN3Term, Term.literal(firstN3Term.value), bindings));
+    if (Guards.isLiteral(secondN3Term))
+      return solutions(ctx.unify(firstN3Term, Term.namedNode(secondN3Term.value), bindings));
+    return noneOnceReady(firstN3Term);
   },
-  dtlit: (s, o, b, ctx) => {
-    const pair = pairOf(s);
-    if (Option.isSome(pair) && ready(s)) {
+  dtlit: (firstN3Term, secondN3Term, bindings, ctx) => {
+    const pair = pairOf(firstN3Term);
+    if (Option.isSome(pair) && ready(firstN3Term)) {
       const [lex, dt] = pair.value;
       if (!Guards.isLiteral(lex) || !Guards.isNamedNode(dt)) return solutions([]);
-      return solutions(ctx.unify(o, Term.literal(lex.value, dt), b));
+      return solutions(ctx.unify(secondN3Term, Term.literal(lex.value, dt), bindings));
     }
-    if (Guards.isLiteral(o)) {
-      return solutions(ctx.unify(s, new Model.Collection([Term.literal(o.value), o.datatype]), b));
-    }
-    return notReady;
-  },
-  langlit: (s, o, b, ctx) => {
-    const pair = pairOf(s);
-    if (Option.isSome(pair) && ready(s)) {
-      const [lex, lang] = pair.value;
-      if (!Guards.isLiteral(lex) || !Guards.isLiteral(lang)) return solutions([]);
-      return solutions(ctx.unify(o, Term.literal(lex.value, lang.value), b));
-    }
-    if (Guards.isLiteral(o) && o.language !== '') {
+    if (Guards.isLiteral(secondN3Term)) {
       return solutions(
-        ctx.unify(s, new Model.Collection([Term.literal(o.value), Term.literal(o.language)]), b),
+        ctx.unify(
+          firstN3Term,
+          new Model.Collection([Term.literal(secondN3Term.value), secondN3Term.datatype]),
+          bindings,
+        ),
       );
     }
     return notReady;
   },
-  rawType: (s, o, b, ctx) => {
-    if (!ready(s)) return notReady;
-    const type = Model.isFormula(s)
+  langlit: (firstN3Term, secondN3Term, bindings, ctx) => {
+    const pair = pairOf(firstN3Term);
+    if (Option.isSome(pair) && ready(firstN3Term)) {
+      const [lex, lang] = pair.value;
+      if (!Guards.isLiteral(lex) || !Guards.isLiteral(lang)) return solutions([]);
+      return solutions(ctx.unify(secondN3Term, Term.literal(lex.value, lang.value), bindings));
+    }
+    if (Guards.isLiteral(secondN3Term) && secondN3Term.language !== '') {
+      return solutions(
+        ctx.unify(
+          firstN3Term,
+          new Model.Collection([
+            Term.literal(secondN3Term.value),
+            Term.literal(secondN3Term.language),
+          ]),
+          bindings,
+        ),
+      );
+    }
+    return notReady;
+  },
+  rawType: (firstN3Term, secondN3Term, bindings, ctx) => {
+    if (!ready(firstN3Term)) return notReady;
+    const type = Model.isFormula(firstN3Term)
       ? log.Formula
-      : Guards.isLiteral(s)
+      : Guards.isLiteral(firstN3Term)
         ? log.Literal
-        : Model.isCollection(s)
+        : Model.isCollection(firstN3Term)
           ? log.List
           : log.Other;
-    return solutions(ctx.unify(o, type, b));
+    return solutions(ctx.unify(secondN3Term, type, bindings));
   },
-  collectAllIn: (s, o, b, ctx) =>
+  collectAllIn: (firstN3Term, secondN3Term, bindings, ctx) =>
     solutions(
       Option.match(
-        Option.flatMap(tripleOf(s), ([template, where, result]) =>
-          Option.map(Option.all([scopeOf(o, ctx), goalsOf(where)]), ([scope, goals]) => ({
-            template,
-            result,
-            scope,
-            goals,
-          })),
+        Option.flatMap(tripleOf(firstN3Term), ([template, where, result]) =>
+          Option.map(
+            Option.all([scopeOf(secondN3Term, ctx), goalsOf(where)]),
+            ([scope, goals]) => ({
+              template,
+              result,
+              scope,
+              goals,
+            }),
+          ),
         ),
         {
           onNone: noSolutions,
           onSome: ({ template, result, scope, goals }) => {
             const values = ctx
-              .query(scope, goals, b, true)
+              .query(scope, goals, bindings, true)
               .map((sol) => Model.substitute(template, sol));
-            return ctx.unify(result, new Model.Collection(values), b);
+            return ctx.unify(result, new Model.Collection(values), bindings);
           },
         },
       ),
     ),
-  forAllIn: (s, o, b, ctx) =>
+  forAllIn: (firstN3Term, secondN3Term, bindings, ctx) =>
     solutions(
       Option.match(
-        Option.flatMap(pairOf(s), ([w, t]) => {
-          const where = goalsOf(w);
-          const then = goalsOf(t);
-          return Option.all([scopeOf(o, ctx), where, then]);
+        Option.flatMap(pairOf(firstN3Term), ([n3Term, target]) => {
+          const where = goalsOf(n3Term);
+          const then = goalsOf(target);
+          return Option.all([scopeOf(secondN3Term, ctx), where, then]);
         }),
         {
           onNone: noSolutions,
           onSome: ([scope, where, then]) =>
             ctx
-              .query(scope, where, b, true)
-              .every((sol) => Arr.isReadonlyArrayNonEmpty(ctx.query(scope, then, sol, true)))
-              ? [b]
+              .query(scope, where, bindings, true)
+              .every((sol) => Array.isReadonlyArrayNonEmpty(ctx.query(scope, then, sol, true)))
+              ? [bindings]
               : [],
         },
       ),
@@ -663,7 +733,9 @@ const namespaces: ReadonlyArray<readonly [string, Record.ReadonlyRecord<string, 
   [log.base, logBuiltins],
 ];
 namespaces.forEach(([ns, builtins]) => {
-  Record.toEntries(builtins).forEach(([name, f]) => MutableHashMap.set(table, ns + name, f));
+  Record.toEntries(builtins).forEach(([name, builtin]) =>
+    MutableHashMap.set(table, ns + name, builtin),
+  );
 });
 
 /** @internal */
@@ -671,4 +743,4 @@ export const builtinFor = (predicate: Model.N3Term): Option.Option<Builtin> =>
   Guards.isNamedNode(predicate) ? MutableHashMap.get(table, predicate.value) : Option.none();
 
 /** The IRIs of all supported builtins. @internal */
-export const builtinIris: ReadonlyArray<string> = Arr.fromIterable(MutableHashMap.keys(table));
+export const builtinIris: ReadonlyArray<string> = Array.fromIterable(MutableHashMap.keys(table));

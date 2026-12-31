@@ -235,77 +235,98 @@ export const makeMemory = (
     const state = yield* Ref.make<MemoryState>({ dataset: initial, graphs: StringMap.empty() });
     const lock = Semaphore.makeUnsafe(1);
 
-    const write = <A>(f: (s: MemoryState) => readonly [A, MemoryState]) =>
+    const write = <A>(transform: (s: MemoryState) => readonly [A, MemoryState]) =>
       Effect.flatMap(Effect.service(InTransaction), (inTx) => {
-        const run = Ref.modify(state, f);
+        const run = Ref.modify(state, transform);
         return inTx ? run : lock.withPermits(1)(run);
       });
 
-    const namedGraphs = (s: MemoryState): ReadonlyArray<Term.NamedNode | Term.BlankNode> => {
-      const out = StringMap.copy(s.graphs);
-      Iterable.forEach(Dataset.graphs(s.dataset), (g) => {
-        if (!Term.isDefaultGraph(g) && !out.has(g.key)) out.set(g.key, g);
+    const namedGraphs = (
+      memoryState: MemoryState,
+    ): ReadonlyArray<Term.NamedNode | Term.BlankNode> => {
+      const out = StringMap.copy(memoryState.graphs);
+      Iterable.forEach(Dataset.graphs(memoryState.dataset), (graph) => {
+        if (!Term.isDefaultGraph(graph) && !out.has(graph.key)) out.set(graph.key, graph);
       });
       return Array.from(out.values());
     };
 
     /** The exact count, which is cheap for the indexed dataset (so it is the estimate too). */
     const count = (pattern: QuadPattern) =>
-      Effect.map(Ref.get(state), (s) => {
-        const p = toDatasetPattern(pattern);
-        return Option.isNone(p) ? 0 : Dataset.count(s.dataset, p.value);
+      Effect.map(Ref.get(state), (memoryState) => {
+        const datasetPattern = toDatasetPattern(pattern);
+        return Option.isNone(datasetPattern)
+          ? 0
+          : Dataset.count(memoryState.dataset, datasetPattern.value);
       });
 
     const store: QuadStoreShape & { readonly snapshot: Effect.Effect<Dataset.Dataset> } = {
-      snapshot: Effect.map(Ref.get(state), (s) => s.dataset),
+      snapshot: Effect.map(Ref.get(state), (memoryState) => memoryState.dataset),
       match: (pattern) =>
         Stream.suspend(() => {
-          const p = toDatasetPattern(pattern);
-          if (Option.isNone(p)) return Stream.empty;
+          const datasetPattern = toDatasetPattern(pattern);
+          if (Option.isNone(datasetPattern)) return Stream.empty;
           // Lazily, in chunks, so `LIMIT` and `ASK` stop early.
           return Stream.unwrap(
-            Effect.map(Ref.get(state), (s) =>
-              Stream.fromIterable(Dataset.matchLazy(s.dataset, p.value), { chunkSize: 1024 }),
+            Effect.map(Ref.get(state), (memoryState) =>
+              Stream.fromIterable(Dataset.matchLazy(memoryState.dataset, datasetPattern.value), {
+                chunkSize: 1024,
+              }),
             ),
           );
         }),
       snapshotMatcher: Effect.map(
         Ref.get(state),
-        (s) =>
+        (memoryState) =>
           (pattern: QuadPattern): Iterable<Term.Quad> => {
-            const p = toDatasetPattern(pattern);
-            return Option.isNone(p) ? [] : Dataset.matchLazy(s.dataset, p.value);
+            const datasetPattern = toDatasetPattern(pattern);
+            return Option.isNone(datasetPattern)
+              ? []
+              : Dataset.matchLazy(memoryState.dataset, datasetPattern.value);
           },
       ),
       estimate: count,
       count,
       graphs: Stream.fromIterableEffect(Effect.map(Ref.get(state), namedGraphs)),
       hasGraph: (graph) =>
-        Effect.map(Ref.get(state), (s) => namedGraphs(s).some((g) => g.key === graph.key)),
+        Effect.map(Ref.get(state), (memoryState) =>
+          namedGraphs(memoryState).some((namedGraph) => namedGraph.key === graph.key),
+        ),
       insert: (quads) =>
-        write((s) => [undefined, { ...s, dataset: Dataset.addAll(s.dataset, quads) }]),
+        write((memoryState) => [
+          undefined,
+          { ...memoryState, dataset: Dataset.addAll(memoryState.dataset, quads) },
+        ]),
       delete: (quads) =>
-        write((s) => [
+        write((memoryState) => [
           undefined,
           {
-            ...s,
-            dataset: Dataset.mutate(s.dataset, (b) => Iterable.forEach(quads, (q) => b.remove(q))),
+            ...memoryState,
+            dataset: Dataset.mutate(memoryState.dataset, (builder) =>
+              Iterable.forEach(quads, (quad) => builder.remove(quad)),
+            ),
           },
         ]),
       createGraph: (graph) =>
-        write((s) => {
-          const graphs = StringMap.copy(s.graphs);
+        write((memoryState) => {
+          const graphs = StringMap.copy(memoryState.graphs);
           graphs.set(graph.key, graph);
-          return [undefined, { ...s, graphs }];
+          return [undefined, { ...memoryState, graphs }];
         }),
       dropGraph: (graph) =>
-        write((s) => {
-          const graphs = StringMap.copy(s.graphs);
+        write((memoryState) => {
+          const graphs = StringMap.copy(memoryState.graphs);
           graphs.delete(graph.key);
-          return [undefined, { graphs, dataset: Dataset.removeMatches(s.dataset, { graph }) }];
+          return [
+            undefined,
+            { graphs, dataset: Dataset.removeMatches(memoryState.dataset, { graph }) },
+          ];
         }),
       clear: (graph) =>
-        write((s) => [undefined, { ...s, dataset: Dataset.removeMatches(s.dataset, { graph }) }]),
+        write((memoryState) => [
+          undefined,
+          { ...memoryState, dataset: Dataset.removeMatches(memoryState.dataset, { graph }) },
+        ]),
       transaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Effect.flatMap(Effect.service(InTransaction), (inTx) => {
           if (inTx) return effect;

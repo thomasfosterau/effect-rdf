@@ -150,9 +150,11 @@ const TAGS = HashSet.make(
  * @since 0.1.0
  * @category guards
  */
-export const isSparqlClientError = (u: unknown): u is SparqlClientError =>
-  Predicate.isTagged(u, 'HttpStatusError') ||
-  (Predicate.hasProperty(u, '_tag') && Predicate.isString(u._tag) && HashSet.has(TAGS, u._tag));
+export const isSparqlClientError = (input: unknown): input is SparqlClientError =>
+  Predicate.isTagged(input, 'HttpStatusError') ||
+  (Predicate.hasProperty(input, '_tag') &&
+    Predicate.isString(input._tag) &&
+    HashSet.has(TAGS, input._tag));
 
 /**
  * Whether an error is worth retrying: transport failures, timeouts, and the

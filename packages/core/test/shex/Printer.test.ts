@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from '@effect/vitest';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Record from 'effect/Record';
@@ -19,18 +19,21 @@ const entries: ReadonlyArray<{ name: string; json: string }> = hasShexTest
  * Removes value expressions that are the empty shape `{ }` (ShExC writes
  * these as `.`, which means "no value expression").
  */
-const normalise = (v: Schema.Json): Schema.Json => {
-  if (Array.isArray(v)) return v.map(normalise);
-  if (isJsonObject(v)) {
+const normalise = (value: Schema.Json): Schema.Json => {
+  if (globalThis.Array.isArray(value)) return value.map(normalise);
+  if (isJsonObject(value)) {
     return Record.fromEntries(
-      Arr.filterMap(Record.toEntries(v), ([k, x]) =>
-        k === 'valueExpr' && isJsonObject(x) && Record.size(x) === 1 && x['type'] === 'Shape'
+      Array.filterMap(Record.toEntries(value), ([key, item]) =>
+        key === 'valueExpr' &&
+        isJsonObject(item) &&
+        Record.size(item) === 1 &&
+        item['type'] === 'Shape'
           ? Result.failVoid
-          : Result.succeed([k, normalise(x)] as const),
+          : Result.succeed([key, normalise(item)] as const),
       ),
     );
   }
-  return v;
+  return value;
 };
 
 describe.skipIf(!hasShexTest)('ShExC printer round trip (ShExJ → ShExC → ShExJ)', () => {

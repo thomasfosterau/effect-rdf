@@ -69,19 +69,19 @@ interface Partial {
   readonly at?: number;
 }
 
-const make = (t: Partial, start: number, end: number): Tok => ({
-  type: t.type,
-  value: t.value,
-  extra: t.extra ?? '',
+const make = (partial: Partial, start: number, end: number): Tok => ({
+  type: partial.type,
+  value: partial.value,
+  extra: partial.extra ?? '',
   kind:
-    t.type === 'PUNCT'
-      ? t.value
-      : t.type === 'WORD'
-        ? t.value === 'a'
+    partial.type === 'PUNCT'
+      ? partial.value
+      : partial.type === 'WORD'
+        ? partial.value === 'a'
           ? 'a'
-          : t.value.toUpperCase()
-        : t.type,
-  start: t.at ?? start,
+          : partial.value.toUpperCase()
+        : partial.type,
+  start: partial.at ?? start,
   end,
   error: Option.none(),
 });
@@ -124,14 +124,14 @@ const iri: Parser.Parser<Partial> = Parser.delimited(
   Parser.map((raw): Partial => {
     if (raw.indexOf('\\') === -1) return { type: 'IRI', value: raw };
     let bad = Option.none<string>();
-    const value = raw.replace(/\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})/g, (_, a, b) => {
-      const hex = a ?? b;
-      const c = decodeUchar(hex);
-      if (Option.isNone(c)) {
+    const value = raw.replace(/\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})/g, (_, first, second) => {
+      const hex = first ?? second;
+      const uchar = decodeUchar(hex);
+      if (Option.isNone(uchar)) {
         if (Option.isNone(bad)) bad = Option.some(`Invalid code point escape \\u${hex}`);
         return '';
       }
-      return c.value;
+      return uchar.value;
     });
     if (Option.isSome(bad)) return errorToken(bad.value);
     return forbiddenInIri.test(value)
@@ -215,7 +215,7 @@ const string: Parser.Parser<Partial> = Parser.make<Partial>((state) => {
     : double
       ? SHORT_RUN_DOUBLE
       : SHORT_RUN_SINGLE;
-  let i = start + (long ? 3 : 1);
+  let sum = start + (long ? 3 : 1);
   let out = '';
   let token: Partial = errorToken('Unterminated string literal');
   const error = (message: string, at?: number): false => {
@@ -225,49 +225,49 @@ const string: Parser.Parser<Partial> = Parser.make<Partial>((state) => {
   };
   /** Reads the next run and the character after it; `false` once the literal ends. */
   const step = (): boolean => {
-    const runTo = runEnd(run, input, i);
-    out += input.slice(i, runTo);
-    i = runTo;
-    if (i >= input.length) return error('Unterminated string literal');
-    const c = input.charAt(i);
-    if (c === '\\') {
-      const e = input.charAt(i + 1);
-      if (e === 'u' || e === 'U') {
-        const len = e === 'u' ? 4 : 8;
-        const hex = input.slice(i + 2, i + 2 + len);
-        if (hex.length !== len || !HEX.test(hex)) return error('Invalid \\u escape', i);
+    const runTo = runEnd(run, input, sum);
+    out += input.slice(sum, runTo);
+    sum = runTo;
+    if (sum >= input.length) return error('Unterminated string literal');
+    const character = input.charAt(sum);
+    if (character === '\\') {
+      const entry = input.charAt(sum + 1);
+      if (entry === 'u' || entry === 'U') {
+        const len = entry === 'u' ? 4 : 8;
+        const hex = input.slice(sum + 2, sum + 2 + len);
+        if (hex.length !== len || !HEX.test(hex)) return error('Invalid \\u escape', sum);
         const decoded = decodeUchar(hex);
-        if (Option.isNone(decoded)) return error(`Invalid code point escape \\u${hex}`, i);
+        if (Option.isNone(decoded)) return error(`Invalid code point escape \\u${hex}`, sum);
         out += decoded.value;
-        i += 2 + len;
+        sum += 2 + len;
         return true;
       }
-      const decoded = e === '' ? undefined : ECHAR[e];
-      if (decoded === undefined) return error('Invalid escape sequence in string', i);
+      const decoded = entry === '' ? undefined : ECHAR[entry];
+      if (decoded === undefined) return error('Invalid escape sequence in string', sum);
       out += decoded;
-      i += 2;
+      sum += 2;
       return true;
     }
     if (long) {
-      if (input.startsWith(quote.repeat(3), i)) {
-        const j = runEnd(double ? EXTRA_DOUBLE : EXTRA_SINGLE, input, i + 3) - 3;
-        out += input.slice(i, j);
-        state.pos = j + 3;
+      if (input.startsWith(quote.repeat(3), sum)) {
+        const difference = runEnd(double ? EXTRA_DOUBLE : EXTRA_SINGLE, input, sum + 3) - 3;
+        out += input.slice(sum, difference);
+        state.pos = difference + 3;
         token = { type: 'STRING', value: out, extra: 'long' };
         return false;
       }
       // A quote that does not close the string.
-      out += c;
-      i++;
+      out += character;
+      sum++;
       return true;
     }
-    if (c === quote) {
-      state.pos = i + 1;
+    if (character === quote) {
+      state.pos = sum + 1;
       token = { type: 'STRING', value: out };
       return false;
     }
     // A line break (the run stops only at the quote, `\` and line breaks).
-    return error('Newline in string literal', i);
+    return error('Newline in string literal', sum);
   };
   while (step()) {
     // `step` advances the cursor
@@ -350,11 +350,11 @@ const PUNCTUATION = [
 ];
 
 const punctuation: Parser.Parser<Partial> = Parser.alt(
-  ...PUNCTUATION.map((p) => Token.literal(p)),
+  ...PUNCTUATION.map((path) => Token.literal(path)),
 ).pipe(Parser.map((value): Partial => ({ type: 'PUNCT', value })));
 
 const unexpected: Parser.Parser<Partial> = Token.any.pipe(
-  Parser.map((c) => errorToken(`Unexpected character '${c}'`)),
+  Parser.map((character) => errorToken(`Unexpected character '${character}'`)),
 );
 
 /** One token, in the order of preference of the reference lexer. */
@@ -385,7 +385,9 @@ const lexer = Compiler.jit(
     Parser.repeat(
       Parser.preceded(
         Parser.seq(TurtleGrammar.skip, Parser.not(Parser.eof)),
-        Parser.withSpan(token).pipe(Parser.map(([t, { start, end }]) => make(t, start, end))),
+        Parser.withSpan(token).pipe(
+          Parser.map(([partial, { start, end }]) => make(partial, start, end)),
+        ),
       ),
     ),
     Parser.preceded(TurtleGrammar.skip, Parser.location),
@@ -401,7 +403,7 @@ export const tokenize = (input: string): Array<Tok> => {
     onSuccess: ([, [lexed]]) => lexed,
     onFailure: (): Array<Tok> => [make(errorToken('No token could be read'), 0, 0)],
   });
-  const error = tokens.findIndex((t) => t.type === 'ERROR');
+  const error = tokens.findIndex((tok) => tok.type === 'ERROR');
   if (error !== -1) tokens.length = error + 1;
   return tokens;
 };
@@ -437,12 +439,12 @@ export const resolve = (
   initialPrefixes: Readonly<Record<string, string>>,
 ): Resolved => {
   const state: ResolveState = { base: baseIri, prefixes: prefixTable(initialPrefixes) };
-  let i = 0;
+  let index = 0;
   for (;;) {
-    const t = tokens[i];
-    if (t === undefined) break;
+    const tok = tokens[index];
+    if (tok === undefined) break;
     // Skips the tokens a directive consumed.
-    i += resolveToken(t, tokens, i, state) + 1;
+    index += resolveToken(tok, tokens, index, state) + 1;
   }
   return { base: state.base, prefixes: state.prefixes };
 };
@@ -457,15 +459,20 @@ const resolveIri = (state: ResolveState, ref: string) =>
   Option.match(state.base, { onNone: () => ref, onSome: (base) => Iri.resolve(ref, base) });
 
 /** Resolves a `BASE` or `PREFIX` directive's IRI; how many tokens it consumed. */
-const resolveDirective = (t: Tok, tokens: Array<Tok>, i: number, state: ResolveState): number => {
-  const next = tokens[i + 1];
-  if (t.kind === 'BASE' && next?.type === 'IRI') {
+const resolveDirective = (
+  tok: Tok,
+  tokens: Array<Tok>,
+  index: number,
+  state: ResolveState,
+): number => {
+  const next = tokens[index + 1];
+  if (tok.kind === 'BASE' && next?.type === 'IRI') {
     next.value = resolveIri(state, next.value);
     state.base = Option.some(next.value);
     return 1;
   }
-  if (t.kind === 'PREFIX' && next?.type === 'PNAME' && next.value === '') {
-    const value = tokens[i + 2];
+  if (tok.kind === 'PREFIX' && next?.type === 'PNAME' && next.value === '') {
+    const value = tokens[index + 2];
     if (value?.type === 'IRI') {
       value.value = resolveIri(state, value.value);
       state.prefixes[next.extra] = value.value;
@@ -480,16 +487,16 @@ const resolveDirective = (t: Tok, tokens: Array<Tok>, i: number, state: ResolveS
  * it consumed (a `BASE` or `PREFIX` directive's IRI and name). A plain
  * branch per type: it runs once per token.
  */
-const resolveToken = (t: Tok, tokens: Array<Tok>, i: number, state: ResolveState): number => {
-  if (t.type === 'IRI') {
-    t.value = resolveIri(state, t.value);
+const resolveToken = (tok: Tok, tokens: Array<Tok>, index: number, state: ResolveState): number => {
+  if (tok.type === 'IRI') {
+    tok.value = resolveIri(state, tok.value);
     return 0;
   }
-  if (t.type === 'PNAME') {
-    const ns = state.prefixes[t.extra];
-    if (ns === undefined) t.error = Option.some(`Undefined prefix '${t.extra}:'`);
-    else t.value = ns + t.value;
+  if (tok.type === 'PNAME') {
+    const ns = state.prefixes[tok.extra];
+    if (ns === undefined) tok.error = Option.some(`Undefined prefix '${tok.extra}:'`);
+    else tok.value = ns + tok.value;
     return 0;
   }
-  return t.type === 'WORD' ? resolveDirective(t, tokens, i, state) : 0;
+  return tok.type === 'WORD' ? resolveDirective(tok, tokens, index, state) : 0;
 };

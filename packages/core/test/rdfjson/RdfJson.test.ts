@@ -267,8 +267,8 @@ describe('RdfJson.serialize', () => {
     Effect.gen(function* () {
       yield* Effect.forEach(
         extended,
-        Effect.fnUntraced(function* (q) {
-          const error = yield* Effect.flip(RdfJson.serialize([q]));
+        Effect.fnUntraced(function* (quad) {
+          const error = yield* Effect.flip(RdfJson.serialize([quad]));
           expect(error).toBeInstanceOf(Serialization.RdfSerializeError);
           expect(error.message).toContain('extensions');
         }),
@@ -306,10 +306,12 @@ describe('RdfJson.serialize', () => {
 
   it.effect('rejects triple terms as subjects', () =>
     Effect.gen(function* () {
-      const t = Term.triple(ex('a'), ex('b'), ex('c'));
-      yield* Effect.flip(RdfJson.serialize([Term.quad(t, ex('p'), ex('o'))], { extensions: true }));
+      const triple = Term.triple(ex('a'), ex('b'), ex('c'));
       yield* Effect.flip(
-        RdfJson.serialize([Term.quad(ex('s'), ex('p'), Term.triple(t, ex('q'), ex('r')))], {
+        RdfJson.serialize([Term.quad(triple, ex('p'), ex('o'))], { extensions: true }),
+      );
+      yield* Effect.flip(
+        RdfJson.serialize([Term.quad(ex('s'), ex('p'), Term.triple(triple, ex('q'), ex('r')))], {
           extensions: true,
         }),
       );

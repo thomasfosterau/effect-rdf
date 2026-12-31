@@ -17,7 +17,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vite-plus/test';
 import { Dataset, Isomorphism, Term } from '@thomasfosterau/effect-rdf';
 import { Manifest, Turtle } from '@thomasfosterau/effect-rdf/turtle';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -46,7 +46,7 @@ const WELL_KNOWN = '{+url}-metadata.json\ncsv-metadata.json\n{+url}.json\ncsvm.j
 
 const fileOf = (url: string): string => path.join(root, url.slice(BASE.length));
 
-const loaderFor = (c: Case) =>
+const loaderFor = (current: Case) =>
   Processor.Loader.of({
     table: (url, dialect) =>
       Effect.suspend(() => {
@@ -65,7 +65,7 @@ const loaderFor = (c: Case) =>
           ? Option.some(fs.readFileSync(file, 'utf8'))
           : Option.none();
       }),
-    linkHeader: (url) => Effect.succeed(url === c.action ? c.httpLink : Option.none()),
+    linkHeader: (url) => Effect.succeed(url === current.action ? current.httpLink : Option.none()),
   });
 
 interface Case {
@@ -90,31 +90,33 @@ const load = (manifest: string): ReadonlyArray<Case> =>
             ),
           ),
           (entries) =>
-            Arr.map(entries, (e): Case => {
-              const option = Dataset.objectOf(e.dataset, e.node, csvt('option'));
+            Array.map(entries, (entry): Case => {
+              const option = Dataset.objectOf(entry.dataset, entry.node, csvt('option'));
               const optionValue = (local: string) =>
-                Option.flatMap(option, (o) =>
-                  Term.isSubject(o) ? Dataset.objectOf(e.dataset, o, csvt(local)) : Option.none(),
+                Option.flatMap(option, (options) =>
+                  Term.isSubject(options)
+                    ? Dataset.objectOf(entry.dataset, options, csvt(local))
+                    : Option.none(),
                 );
               return {
-                id: e.id.replace(/^.*#/, '').slice(0, 7),
-                kind: e.kind,
-                action: Option.getOrElse(e.action, () => ''),
-                result: e.result,
+                id: entry.id.replace(/^.*#/, '').slice(0, 7),
+                kind: entry.kind,
+                action: Option.getOrElse(entry.action, () => ''),
+                result: entry.result,
                 metadata: Option.map(
                   Option.filter(optionValue('metadata'), Term.isNamedNode),
-                  (t) => t.value,
+                  (namedNode) => namedNode.value,
                 ),
                 httpLink: Option.map(
                   Option.filter(
-                    Dataset.objectOf(e.dataset, e.node, csvt('httpLink')),
+                    Dataset.objectOf(entry.dataset, entry.node, csvt('httpLink')),
                     Term.isLiteral,
                   ),
-                  (t) => t.value,
+                  (literal) => literal.value,
                 ),
                 minimal: Option.exists(
                   optionValue('minimal'),
-                  (t) => Term.isLiteral(t) && t.value === 'true',
+                  (target) => Term.isLiteral(target) && target.value === 'true',
                 ),
               };
             }),
@@ -122,21 +124,21 @@ const load = (manifest: string): ReadonlyArray<Case> =>
       )
     : [];
 
-const run = (c: Case, validate: boolean) => {
-  const loader = loaderFor(c);
-  const program = c.action.endsWith('.json')
-    ? Effect.flatMap(loader.document(c.action), (text) =>
+const run = (current: Case, validate: boolean) => {
+  const loader = loaderFor(current);
+  const program = current.action.endsWith('.json')
+    ? Effect.flatMap(loader.document(current.action), (text) =>
         Processor.fromMetadata(
-          c.action,
+          current.action,
           Option.getOrElse(text, () => ''),
           { validate },
         ),
       )
-    : Option.match(c.metadata, {
-        onNone: () => Processor.fromTabular(c.action, { validate }),
+    : Option.match(current.metadata, {
+        onNone: () => Processor.fromTabular(current.action, { validate }),
         onSome: (url) =>
           Effect.flatMap(loader.document(url), (text) =>
-            Processor.fromTabular(c.action, {
+            Processor.fromTabular(current.action, {
               validate,
               metadata: { url, text: Option.getOrElse(text, () => '') },
             }),
@@ -145,15 +147,15 @@ const run = (c: Case, validate: boolean) => {
   return Effect.runSyncExit(Effect.provideService(program, Processor.Loader, loader));
 };
 
-const readResult = (c: Case): string =>
-  fs.readFileSync(fileOf(Option.getOrElse(c.result, () => '')), 'utf8');
+const readResult = (current: Case): string =>
+  fs.readFileSync(fileOf(Option.getOrElse(current.result, () => '')), 'utf8');
 
 const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 const showJson = Schema.encodeSync(Schema.fromJsonString(Schema.Json));
 
 const showIssues = (issues: ReadonlyArray<Report.Issue>): string =>
-  Arr.join(
-    Arr.map(issues, (i) => `${i.level}: ${i.message}`),
+  Array.join(
+    Array.map(issues, (issue) => `${issue.level}: ${issue.message}`),
     '; ',
   );
 
@@ -165,31 +167,31 @@ type Exited = ReturnType<typeof run>;
  * errors, with warnings exactly when the type says so, and then pass `check`.
  */
 const verdict = (
-  c: Case,
+  current: Case,
   exit: Exited,
   negative: string,
   withWarnings: boolean,
   check: (processed: Processor.Processed) => string,
 ): string =>
   Exit.match(exit, {
-    onFailure: (cause) => (c.kind === negative ? '' : `failed: ${Cause.pretty(cause)}`),
+    onFailure: (cause) => (current.kind === negative ? '' : `failed: ${Cause.pretty(cause)}`),
     onSuccess: (processed) => {
       const report = processed.report;
       const errors = Report.errors(report);
       const warnings = Report.warnings(report);
-      if (c.kind === negative)
-        return Arr.isReadonlyArrayNonEmpty(errors) ? '' : 'expected an error, none raised';
-      if (Arr.isReadonlyArrayNonEmpty(errors)) return `unexpected errors: ${showIssues(errors)}`;
-      if (withWarnings && !Arr.isReadonlyArrayNonEmpty(warnings))
+      if (current.kind === negative)
+        return Array.isReadonlyArrayNonEmpty(errors) ? '' : 'expected an error, none raised';
+      if (Array.isReadonlyArrayNonEmpty(errors)) return `unexpected errors: ${showIssues(errors)}`;
+      if (withWarnings && !Array.isReadonlyArrayNonEmpty(warnings))
         return 'expected a warning, none raised';
-      if (!withWarnings && Arr.isReadonlyArrayNonEmpty(warnings))
+      if (!withWarnings && Array.isReadonlyArrayNonEmpty(warnings))
         return `unexpected warnings: ${showIssues(warnings)}`;
       return check(processed);
     },
   });
 
 const cases = (manifest: string) =>
-  Arr.map(load(manifest), (c) => [`${c.id} ${c.kind}`, c] as const);
+  Array.map(load(manifest), (current) => [`${current.id} ${current.kind}`, current] as const);
 
 /** One test per manifest entry; entries in the skip list are reported as skipped with their reason. */
 const suite = (
@@ -198,14 +200,18 @@ const suite = (
   negative: string,
   check: (c: Case, processed: Processor.Processed) => string,
 ) =>
-  Arr.forEach(cases(manifest), ([name, c]) => {
+  Array.forEach(cases(manifest), ([name, current]) => {
     const reason = Option.map(
-      Arr.findFirst(skipList, ([id]) => id === c.id),
+      Array.findFirst(skipList, ([id]) => id === current.id),
       ([, why]) => ` (skipped: ${why})`,
     );
     it.skipIf(Option.isSome(reason))(`${name}${Option.getOrElse(reason, () => '')}`, () => {
-      const exit = run(c, validate);
-      expect(verdict(c, exit, negative, c.kind.includes('Warning'), (p) => check(c, p))).toBe('');
+      const exit = run(current, validate);
+      expect(
+        verdict(current, exit, negative, current.kind.includes('Warning'), (processed) =>
+          check(current, processed),
+        ),
+      ).toBe('');
     });
   });
 
@@ -214,10 +220,12 @@ describe.skipIf(!exists)('CSVW validation', () => {
 });
 
 describe.skipIf(!exists)('CSVW csv2rdf', () => {
-  suite('manifest-rdf.ttl', false, 'NegativeRdfTest', (c, processed) => {
-    const actual = Csv2Rdf.toDataset(processed.group, { mode: c.minimal ? 'minimal' : 'standard' });
+  suite('manifest-rdf.ttl', false, 'NegativeRdfTest', (current, processed) => {
+    const actual = Csv2Rdf.toDataset(processed.group, {
+      mode: current.minimal ? 'minimal' : 'standard',
+    });
     const expected = Effect.runSync(
-      Turtle.parse(readResult(c), { baseIri: Option.getOrElse(c.result, () => BASE) }),
+      Turtle.parse(readResult(current), { baseIri: Option.getOrElse(current.result, () => BASE) }),
     ).dataset;
     return Isomorphism.isomorphic(actual, expected)
       ? ''
@@ -226,9 +234,11 @@ describe.skipIf(!exists)('CSVW csv2rdf', () => {
 });
 
 describe.skipIf(!exists)('CSVW csv2json', () => {
-  suite('manifest-json.ttl', false, 'NegativeJsonTest', (c, processed) => {
-    const actual = Csv2Json.toJson(processed.group, { mode: c.minimal ? 'minimal' : 'standard' });
-    const expected = parseJson(readResult(c));
+  suite('manifest-json.ttl', false, 'NegativeJsonTest', (current, processed) => {
+    const actual = Csv2Json.toJson(processed.group, {
+      mode: current.minimal ? 'minimal' : 'standard',
+    });
+    const expected = parseJson(readResult(current));
     return isDeepStrictEqual(actual, expected)
       ? ''
       : `JSON differs\nactual:\n${showJson(actual)}\nexpected:\n${showJson(expected)}`;

@@ -9,7 +9,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import { dual } from 'effect/Function';
 import * as Equal from 'effect/Equal';
 import * as Graph from 'effect/Graph';
@@ -22,7 +22,7 @@ import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import { pipeArguments, type Pipeable } from 'effect/Pipeable';
-import { hasProperty } from 'effect/Predicate';
+import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaTransformation from 'effect/SchemaTransformation';
 import { MAX_DATASET_SIZE } from './internal/arbitrary.ts';
@@ -70,7 +70,8 @@ export interface Pattern {
 }
 
 /** `isDataset` for a value already known to be an object. */
-const hasDatasetTypeId = (u: Equal.Equal | Iterable<Term.Quad>): u is Dataset => TypeId in u;
+const hasDatasetTypeId = (input: Equal.Equal | Iterable<Term.Quad>): input is Dataset =>
+  TypeId in input;
 
 type Spog = readonly [Index, Index, Index, Index];
 
@@ -99,13 +100,14 @@ const pending = pendingQuads;
 const ordered = new WeakMap<Dataset, ReadonlyArray<Term.Quad>>();
 
 /** Combines two hashes (a multiply-rotate step); `distinct` finishes them with `avalanche`. */
-const mix = (a: number, b: number): number => Math.imul((a << 5) | (a >>> 27), 0x9e3779b1) ^ b;
+const mix = (left: number, right: number): number =>
+  Math.imul((left << 5) | (left >>> 27), 0x9e3779b1) ^ right;
 
 /** The final mixing of a hash (MurmurHash3's), so that its low bits pick table slots well. */
 const avalanche = (h: number): number => {
-  let x = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return x ^ (x >>> 16);
+  let product = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  product = Math.imul(product ^ (product >>> 13), 0xc2b2ae35);
+  return product ^ (product >>> 16);
 };
 
 /**
@@ -113,12 +115,12 @@ const avalanche = (h: number): number => {
  * key: a term's own hash, which IRIs, blank nodes and literals compute from
  * their values and cache, and for a triple term, its parts'.
  */
-const termHash = (t: Term.Term): number =>
-  t instanceof Term.Triple
-    ? mix(mix(termHash(t.subject), t.predicate[Hash.symbol]()), termHash(t.object))
+const termHash = (term: Term.Term): number =>
+  term instanceof Term.Triple
+    ? mix(mix(termHash(term.subject), term.predicate[Hash.symbol]()), termHash(term.object))
     : // IRIs, blank nodes and literals hash their values and cache the result, so a node a
       // parser shares between statements (a description's subject) is hashed once
-      t[Hash.symbol]();
+      term[Hash.symbol]();
 
 /**
  * A quad's hash for `distinct`: its predicate and graph, usually shared
@@ -126,10 +128,10 @@ const termHash = (t: Term.Term): number =>
  * Each position is hashed the same way for every quad, so equal quads hash
  * equally.
  */
-const quadHash = (q: Term.Quad): number =>
+const quadHash = (quad: Term.Quad): number =>
   mix(
-    mix(mix(termHash(q.subject), q.predicate[Hash.symbol]()), termHash(q.object)),
-    q.graph[Hash.symbol](),
+    mix(mix(termHash(quad.subject), quad.predicate[Hash.symbol]()), termHash(quad.object)),
+    quad.graph[Hash.symbol](),
   );
 
 /**
@@ -138,32 +140,32 @@ const quadHash = (q: Term.Quad): number =>
  * when two hashes are equal, so that no key is built for quads that differ.
  */
 const distinct = (quads: ReadonlyArray<Term.Quad>): ReadonlyArray<Term.Quad> => {
-  const n = quads.length;
-  if (n < 2) return quads;
-  const mask = 2 ** Math.ceil(Math.log2(n * 2)) - 1;
+  const quadsLength = quads.length;
+  if (quadsLength < 2) return quads;
+  const mask = 2 ** Math.ceil(Math.log2(quadsLength * 2)) - 1;
   const hashes = new Int32Array(mask + 1);
   const slots = new Int32Array(mask + 1);
   const out: Array<Term.Quad> = [];
-  quads.forEach((q, k) => {
-    const hash = avalanche(quadHash(q));
-    let i = hash & mask;
+  quads.forEach((quad, index) => {
+    const hash = avalanche(quadHash(quad));
+    let masked = hash & mask;
     let duplicate = false;
     // Linear probing: step to the next slot until an empty one or an equal quad
     for (;;) {
-      const slot = slots[i] ?? 0;
+      const slot = slots[masked] ?? 0;
       if (slot === 0) break;
-      if (hashes[i] === hash && (quads[slot - 1] ?? q).key === q.key) {
+      if (hashes[masked] === hash && (quads[slot - 1] ?? quad).key === quad.key) {
         duplicate = true;
         break;
       }
-      i = (i + 1) & mask;
+      masked = (masked + 1) & mask;
     }
     if (duplicate) return;
-    hashes[i] = hash;
-    slots[i] = k + 1;
-    out.push(q);
+    hashes[masked] = hash;
+    slots[masked] = index + 1;
+    out.push(quad);
   });
-  return out.length === n ? quads : out;
+  return out.length === quadsLength ? quads : out;
 };
 
 /** The distinct quads, in order, of a dataset made by `fromIterable` (none for any other). */
@@ -208,7 +210,7 @@ const Proto: Omit<Dataset, 'size' | 'quads'> & Pick<Dataset, 'size' | 'quads'> =
     return HashMap.every(this.quads, (_quad, key) => HashMap.has(theirs, key));
   },
   [Hash.symbol](this: Dataset): number {
-    return Hash.optimize(Iterable.reduce(this, 0, (h, q) => (h + Hash.hash(q)) | 0));
+    return Hash.optimize(Iterable.reduce(this, 0, (h, quad) => (h + Hash.hash(quad)) | 0));
   },
   pipe() {
     return pipeArguments(this, arguments);
@@ -217,7 +219,11 @@ const Proto: Omit<Dataset, 'size' | 'quads'> & Pick<Dataset, 'size' | 'quads'> =
     return toNQuads(this);
   },
   toJSON(this: Dataset) {
-    return { _id: 'Dataset', size: this.size, quads: Array.from(this, (q) => q.toString()) };
+    return {
+      _id: 'Dataset',
+      size: this.size,
+      quads: globalThis.Array.from(this, (quad) => quad.toString()),
+    };
   },
   [NodeInspectSymbol](this: Dataset) {
     return this.toJSON();
@@ -240,7 +246,7 @@ const emptySpog: Spog = [emptyIndex, emptyIndex, emptyIndex, emptyIndex];
  * @since 0.1.0
  * @category guards
  */
-export const isDataset = (u: unknown): u is Dataset => hasProperty(u, TypeId);
+export const isDataset = (input: unknown): input is Dataset => Predicate.hasProperty(input, TypeId);
 
 /**
  * @since 0.1.0
@@ -271,11 +277,11 @@ type Transients = MutableHashMap.MutableHashMap<string, HashMap.HashMap<string, 
 
 const transients = (): Transients => MutableHashMap.empty();
 
-const positions = (q: Term.Quad): readonly [string, string, string, string] => [
-  q.subject.key,
-  q.predicate.key,
-  q.object.key,
-  q.graph.key,
+const positions = (quad: Term.Quad): readonly [string, string, string, string] => [
+  quad.subject.key,
+  quad.predicate.key,
+  quad.object.key,
+  quad.graph.key,
 ];
 
 /** Updates to a dataset's four indexes, applied in place until `finish`. */
@@ -301,12 +307,12 @@ const indexBatch = (spog: Spog): IndexBatch => {
     transients(),
     transients(),
   ];
-  const inner = (i: 0 | 1 | 2 | 3, termKey: string): HashMap.HashMap<string, Term.Quad> => {
-    const opened = open[i];
+  const inner = (index: 0 | 1 | 2 | 3, termKey: string): HashMap.HashMap<string, Term.Quad> => {
+    const opened = open[index];
     const known = MutableHashMap.get(opened, termKey);
     if (Option.isSome(known)) return known.value;
     const map = HashMap.beginMutation(
-      Option.getOrElse(HashMap.get(idx[i], termKey), () => HashMap.empty<string, Term.Quad>()),
+      Option.getOrElse(HashMap.get(idx[index], termKey), () => HashMap.empty<string, Term.Quad>()),
     );
     // Stored in `idx[i]` by `close`, once the batch is done: setting it here,
     // still equal to the map it copies, is a no-op on effect 4.0.x, whose
@@ -315,21 +321,21 @@ const indexBatch = (spog: Spog): IndexBatch => {
     return map;
   };
   // A mutable map is updated in place, so the results of `set` and `remove` are the map itself
-  const addAt = (i: 0 | 1 | 2 | 3, termKey: string, key: string, quad: Term.Quad): void => {
-    HashMap.set(inner(i, termKey), key, quad);
+  const addAt = (index: 0 | 1 | 2 | 3, termKey: string, key: string, quad: Term.Quad): void => {
+    HashMap.set(inner(index, termKey), key, quad);
   };
-  const removeAt = (i: 0 | 1 | 2 | 3, termKey: string, key: string): void => {
-    if (MutableHashMap.has(open[i], termKey) || HashMap.has(idx[i], termKey)) {
-      HashMap.remove(inner(i, termKey), key);
+  const removeAt = (index: 0 | 1 | 2 | 3, termKey: string, key: string): void => {
+    if (MutableHashMap.has(open[index], termKey) || HashMap.has(idx[index], termKey)) {
+      HashMap.remove(inner(index, termKey), key);
     }
   };
-  const close = (i: 0 | 1 | 2 | 3): void => {
-    MutableHashMap.forEach(open[i], (map, termKey) => {
+  const close = (index: 0 | 1 | 2 | 3): void => {
+    MutableHashMap.forEach(open[index], (map, termKey) => {
       HashMap.endMutation(map);
-      idx[i] =
+      idx[index] =
         HashMap.size(map) === 0
-          ? HashMap.remove(idx[i], termKey)
-          : HashMap.set(idx[i], termKey, map);
+          ? HashMap.remove(idx[index], termKey)
+          : HashMap.set(idx[index], termKey, map);
     });
   };
   return {
@@ -380,7 +386,7 @@ const indexesOf = (self: Dataset): Spog => {
 export const mutate: {
   (f: (builder: Builder) => void): (self: Dataset) => Dataset;
   (self: Dataset, f: (builder: Builder) => void): Dataset;
-} = dual(2, (self: Dataset, f: (builder: Builder) => void): Dataset => {
+} = dual(2, (self: Dataset, transform: (builder: Builder) => void): Dataset => {
   let quads = HashMap.beginMutation(self.quads);
   // Indexes already built are kept up to date; otherwise the result builds its own when matched
   const spog = indexes.get(self);
@@ -396,8 +402,8 @@ export const mutate: {
       return builder;
     },
     addAll(iterable) {
-      Iterable.forEach(iterable, (q) => {
-        builder.add(q);
+      Iterable.forEach(iterable, (quad) => {
+        builder.add(quad);
       });
       return builder;
     },
@@ -411,7 +417,7 @@ export const mutate: {
     has: (quad) => HashMap.has(quads, quad.key),
     size: () => HashMap.size(quads),
   };
-  f(builder);
+  transform(builder);
   const result = makeDataset(HashMap.endMutation(quads));
   if (batch !== undefined) indexes.set(result, batch.finish());
   return result;
@@ -428,13 +434,13 @@ export const mutate: {
 export const fromIterable = (quads: Iterable<Term.Quad>): Dataset => {
   if (hasDatasetTypeId(quads)) return quads;
   const self: Dataset = Object.create(Proto);
-  pending.set(self, Array.from(quads));
+  pending.set(self, globalThis.Array.from(quads));
   return self;
 };
 
 /** The quad set of `quads`, deduplicated by key (the first of equal quads is kept). */
 const buildQuads = (quads: ReadonlyArray<Term.Quad>): HashMap.HashMap<string, Term.Quad> =>
-  mutate(empty, (b) => b.addAll(quads)).quads;
+  mutate(empty, (builder) => builder.addAll(quads)).quads;
 
 /**
  * @since 0.1.0
@@ -453,9 +459,9 @@ export const fromTriples = (
   triples: Iterable<Term.Triple>,
   graph: Term.Graph = Term.defaultGraph,
 ): Dataset =>
-  mutate(empty, (b) => {
-    Iterable.forEach(triples, (t) => {
-      b.add(new Term.Quad(t.subject, t.predicate, t.object, graph));
+  mutate(empty, (builder) => {
+    Iterable.forEach(triples, (triple) => {
+      builder.add(new Term.Quad(triple.subject, triple.predicate, triple.object, graph));
     });
   });
 
@@ -471,7 +477,7 @@ export const add: {
   (quad: Term.Quad): (self: Dataset) => Dataset;
   (self: Dataset, quad: Term.Quad): Dataset;
 } = dual(2, (self: Dataset, quad: Term.Quad): Dataset =>
-  HashMap.has(self.quads, quad.key) ? self : mutate(self, (b) => b.add(quad)),
+  HashMap.has(self.quads, quad.key) ? self : mutate(self, (builder) => builder.add(quad)),
 );
 
 /**
@@ -482,7 +488,7 @@ export const addAll: {
   (quads: Iterable<Term.Quad>): (self: Dataset) => Dataset;
   (self: Dataset, quads: Iterable<Term.Quad>): Dataset;
 } = dual(2, (self: Dataset, quads: Iterable<Term.Quad>): Dataset =>
-  mutate(self, (b) => b.addAll(quads)),
+  mutate(self, (builder) => builder.addAll(quads)),
 );
 
 /**
@@ -493,7 +499,7 @@ export const remove: {
   (quad: Term.Quad): (self: Dataset) => Dataset;
   (self: Dataset, quad: Term.Quad): Dataset;
 } = dual(2, (self: Dataset, quad: Term.Quad): Dataset =>
-  HashMap.has(self.quads, quad.key) ? mutate(self, (b) => b.remove(quad)) : self,
+  HashMap.has(self.quads, quad.key) ? mutate(self, (builder) => builder.remove(quad)) : self,
 );
 
 /**
@@ -507,7 +513,9 @@ export const removeMatches: {
   (self: Dataset, pattern: Pattern): Dataset;
 } = dual(2, (self: Dataset, pattern: Pattern): Dataset => {
   const matches = match(self, pattern);
-  return Arr.isReadonlyArrayEmpty(matches) ? self : mutate(self, (b) => matches.forEach(b.remove));
+  return Array.isReadonlyArrayEmpty(matches)
+    ? self
+    : mutate(self, (builder) => matches.forEach(builder.remove));
 });
 
 // -----------------------------------------------------------------------------
@@ -541,8 +549,9 @@ interface Check {
 /** The bound positions of a pattern (omitted positions and variables match any term). */
 const checksOf = (pattern: Pattern): ReadonlyArray<Check> => {
   const checks: Array<Check> = [];
-  const at = (position: Position, t: Pattern[keyof Pattern]): void => {
-    if (t !== undefined && !Term.isVariable(t)) checks.push({ position, key: t.key });
+  const at = (position: Position, target: Pattern[keyof Pattern]): void => {
+    if (target !== undefined && !Term.isVariable(target))
+      checks.push({ position, key: target.key });
   };
   at(0, pattern.subject);
   at(1, pattern.predicate);
@@ -571,33 +580,36 @@ const matching = (self: Dataset, pattern: Pattern): Option.Option<Matching> => {
     check,
     map: HashMap.get(spog[check.position], check.key),
   }));
-  if (inner.some((i) => Option.isNone(i.map))) return NO_MATCH;
-  const selective = Arr.getSomes(
-    inner.map((i) =>
+  if (inner.some((item) => Option.isNone(item.map))) return NO_MATCH;
+  const selective = Array.getSomes(
+    inner.map((item) =>
       Option.filter(
-        Option.map(i.map, (map) => ({ check: i.check, map })),
+        Option.map(item.map, (map) => ({ check: item.check, map })),
         ({ map }) => HashMap.size(map) < self.size,
       ),
     ),
   );
-  const smallest = Arr.reduce(selective, Option.none<(typeof selective)[number]>(), (best, i) =>
-    Option.isNone(best) || HashMap.size(i.map) < HashMap.size(best.value.map)
-      ? Option.some(i)
-      : best,
+  const smallest = Array.reduce(
+    selective,
+    Option.none<(typeof selective)[number]>(),
+    (best, item) =>
+      Option.isNone(best) || HashMap.size(item.map) < HashMap.size(best.value.map)
+        ? Option.some(item)
+        : best,
   );
   return Option.some(
     Option.match(smallest, {
       onNone: () => ({ source: self.quads, checks: [] }),
       onSome: (best) => ({
         source: best.map,
-        checks: selective.filter((i) => i !== best).map((i) => i.check),
+        checks: selective.filter((item) => item !== best).map((item) => item.check),
       }),
     }),
   );
 };
 
-const passes = (checks: ReadonlyArray<Check>) => (q: Term.Quad) => {
-  const ks = positions(q);
+const passes = (checks: ReadonlyArray<Check>) => (quad: Term.Quad) => {
+  const ks = positions(quad);
   return checks.every(({ position, key }) => ks[position] === key);
 };
 
@@ -611,7 +623,7 @@ export const matchLazy = (self: Dataset, pattern: Pattern): Iterable<Term.Quad> 
   Option.match(matching(self, pattern), {
     onNone: (): Iterable<Term.Quad> => [],
     onSome: ({ source, checks }) =>
-      Arr.isReadonlyArrayEmpty(checks)
+      Array.isReadonlyArrayEmpty(checks)
         ? HashMap.values(source)
         : Iterable.filter(HashMap.values(source), passes(checks)),
   });
@@ -626,7 +638,7 @@ export const match: {
   (pattern: Pattern): (self: Dataset) => ReadonlyArray<Term.Quad>;
   (self: Dataset, pattern: Pattern): ReadonlyArray<Term.Quad>;
 } = dual(2, (self: Dataset, pattern: Pattern): ReadonlyArray<Term.Quad> =>
-  Arr.fromIterable(matchLazy(self, pattern)),
+  Array.fromIterable(matchLazy(self, pattern)),
 );
 
 /**
@@ -643,9 +655,11 @@ export const count: {
   Option.match(matching(self, pattern), {
     onNone: () => 0,
     onSome: ({ source, checks }) =>
-      Arr.isReadonlyArrayEmpty(checks)
+      Array.isReadonlyArrayEmpty(checks)
         ? HashMap.size(source)
-        : Iterable.reduce(HashMap.values(source), 0, (n, q) => (passes(checks)(q) ? n + 1 : n)),
+        : Iterable.reduce(HashMap.values(source), 0, (total, value) =>
+            passes(checks)(value) ? total + 1 : total,
+          ),
   }),
 );
 
@@ -675,7 +689,7 @@ export const objectsOf = (
 ): ReadonlyArray<Term.Object> =>
   uniqueTerms(
     match(self, graph === undefined ? { subject, predicate } : { subject, predicate, graph }).map(
-      (q) => q.object,
+      (quad) => quad.object,
     ),
   );
 
@@ -710,7 +724,7 @@ export const subjectsOf = (
 ): ReadonlyArray<Term.Subject> =>
   uniqueTerms(
     match(self, graph === undefined ? { predicate, object } : { predicate, object, graph }).map(
-      (q) => q.subject,
+      (quad) => quad.subject,
     ),
   );
 
@@ -722,10 +736,10 @@ const uniqueTerms = <T extends Term.Term>(terms: ReadonlyArray<T>): ReadonlyArra
 /** The first of each group of values with equal keys, in order. */
 const uniqueByKey = <T extends { readonly key: string }>(values: Iterable<T>): Array<T> => {
   const seen = MutableHashMap.empty<string, T>();
-  Iterable.forEach(values, (t) => {
-    if (!MutableHashMap.has(seen, t.key)) MutableHashMap.set(seen, t.key, t);
+  Iterable.forEach(values, (value) => {
+    if (!MutableHashMap.has(seen, value.key)) MutableHashMap.set(seen, value.key, value);
   });
-  return Arr.fromIterable(MutableHashMap.values(seen));
+  return Array.fromIterable(MutableHashMap.values(seen));
 };
 
 const termsAt = <T extends Term.Term>(
@@ -734,8 +748,8 @@ const termsAt = <T extends Term.Term>(
   pick: (q: Term.Quad) => T,
 ): ReadonlyArray<T> =>
   // An inner map is removed from the index when its last quad goes, so each holds one
-  Arr.flatMap(Arr.fromIterable(HashMap.values(indexesOf(self)[position])), (inner) =>
-    Arr.fromOption(Option.map(Iterable.head(HashMap.values(inner)), pick)),
+  Array.flatMap(Array.fromIterable(HashMap.values(indexesOf(self)[position])), (inner) =>
+    Array.fromOption(Option.map(Iterable.head(HashMap.values(inner)), pick)),
   );
 
 /**
@@ -745,7 +759,7 @@ const termsAt = <T extends Term.Term>(
  * @category queries
  */
 export const subjects = (self: Dataset): ReadonlyArray<Term.Subject> =>
-  termsAt(self, 0, (q) => q.subject);
+  termsAt(self, 0, (quad) => quad.subject);
 
 /**
  * All distinct predicates.
@@ -754,7 +768,7 @@ export const subjects = (self: Dataset): ReadonlyArray<Term.Subject> =>
  * @category queries
  */
 export const predicates = (self: Dataset): ReadonlyArray<Term.Predicate> =>
-  termsAt(self, 1, (q) => q.predicate);
+  termsAt(self, 1, (quad) => quad.predicate);
 
 /**
  * All distinct objects.
@@ -763,7 +777,7 @@ export const predicates = (self: Dataset): ReadonlyArray<Term.Predicate> =>
  * @category queries
  */
 export const objects = (self: Dataset): ReadonlyArray<Term.Object> =>
-  termsAt(self, 2, (q) => q.object);
+  termsAt(self, 2, (quad) => quad.object);
 
 /**
  * All distinct graph names (including the default graph if it is non-empty).
@@ -772,7 +786,7 @@ export const objects = (self: Dataset): ReadonlyArray<Term.Object> =>
  * @category queries
  */
 export const graphs = (self: Dataset): ReadonlyArray<Term.Graph> =>
-  termsAt(self, 3, (q) => q.graph);
+  termsAt(self, 3, (quad) => quad.graph);
 
 /**
  * The quads of one graph.
@@ -795,7 +809,7 @@ export const graph: {
  * @category conversions
  */
 export const triples = (self: Dataset): ReadonlyArray<Term.Triple> => {
-  return uniqueByKey(Iterable.map(self, (q) => q.triple));
+  return uniqueByKey(Iterable.map(self, (quad) => quad.triple));
 };
 
 /**
@@ -808,7 +822,12 @@ export const withGraph: {
   (graph: Term.Graph): (self: Dataset) => Dataset;
   (self: Dataset, graph: Term.Graph): Dataset;
 } = dual(2, (self: Dataset, graphName: Term.Graph): Dataset =>
-  fromIterable(Array.from(self, (q) => new Term.Quad(q.subject, q.predicate, q.object, graphName))),
+  fromIterable(
+    globalThis.Array.from(
+      self,
+      (quad) => new Term.Quad(quad.subject, quad.predicate, quad.object, graphName),
+    ),
+  ),
 );
 
 /**
@@ -840,8 +859,8 @@ export const list = (
     const first = objectsOf(self, current, rdf.first, graphName);
     const rest = objectsOf(self, current, rdf.rest, graphName);
     if (
-      !Arr.isReadonlyArrayNonEmpty(first) ||
-      !Arr.isReadonlyArrayNonEmpty(rest) ||
+      !Array.isReadonlyArrayNonEmpty(first) ||
+      !Array.isReadonlyArrayNonEmpty(rest) ||
       first.length !== 1 ||
       rest.length !== 1
     ) {
@@ -876,7 +895,7 @@ export const union: {
 export const intersection: {
   (that: Dataset): (self: Dataset) => Dataset;
   (self: Dataset, that: Dataset): Dataset;
-} = dual(2, (self: Dataset, that: Dataset): Dataset => filter(self, (q) => has(that, q)));
+} = dual(2, (self: Dataset, that: Dataset): Dataset => filter(self, (quad) => has(that, quad)));
 
 /**
  * @since 0.1.0
@@ -886,9 +905,9 @@ export const difference: {
   (that: Dataset): (self: Dataset) => Dataset;
   (self: Dataset, that: Dataset): Dataset;
 } = dual(2, (self: Dataset, that: Dataset): Dataset =>
-  mutate(self, (b) => {
-    Iterable.forEach(that, (q) => {
-      b.remove(q);
+  mutate(self, (builder) => {
+    Iterable.forEach(that, (quad) => {
+      builder.remove(quad);
     });
   }),
 );
@@ -901,9 +920,9 @@ export const filter: {
   (predicate: (quad: Term.Quad) => boolean): (self: Dataset) => Dataset;
   (self: Dataset, predicate: (quad: Term.Quad) => boolean): Dataset;
 } = dual(2, (self: Dataset, predicate: (quad: Term.Quad) => boolean): Dataset =>
-  mutate(empty, (b) => {
-    Iterable.forEach(self, (q) => {
-      if (predicate(q)) b.add(q);
+  mutate(empty, (builder) => {
+    Iterable.forEach(self, (quad) => {
+      if (predicate(quad)) builder.add(quad);
     });
   }),
 );
@@ -915,10 +934,10 @@ export const filter: {
 export const map: {
   (f: (quad: Term.Quad) => Term.Quad): (self: Dataset) => Dataset;
   (self: Dataset, f: (quad: Term.Quad) => Term.Quad): Dataset;
-} = dual(2, (self: Dataset, f: (quad: Term.Quad) => Term.Quad): Dataset =>
-  mutate(empty, (b) => {
-    Iterable.forEach(self, (q) => {
-      b.add(f(q));
+} = dual(2, (self: Dataset, transform: (quad: Term.Quad) => Term.Quad): Dataset =>
+  mutate(empty, (builder) => {
+    Iterable.forEach(self, (quad) => {
+      builder.add(transform(quad));
     });
   }),
 );
@@ -930,10 +949,10 @@ export const map: {
 export const flatMap: {
   (f: (quad: Term.Quad) => Iterable<Term.Quad>): (self: Dataset) => Dataset;
   (self: Dataset, f: (quad: Term.Quad) => Iterable<Term.Quad>): Dataset;
-} = dual(2, (self: Dataset, f: (quad: Term.Quad) => Iterable<Term.Quad>): Dataset =>
-  mutate(empty, (b) => {
-    Iterable.forEach(self, (q) => {
-      b.addAll(f(q));
+} = dual(2, (self: Dataset, transform: (quad: Term.Quad) => Iterable<Term.Quad>): Dataset =>
+  mutate(empty, (builder) => {
+    Iterable.forEach(self, (quad) => {
+      builder.addAll(transform(quad));
     });
   }),
 );
@@ -945,8 +964,8 @@ export const flatMap: {
 export const reduce: {
   <B>(initial: B, f: (acc: B, quad: Term.Quad) => B): (self: Dataset) => B;
   <B>(self: Dataset, initial: B, f: (acc: B, quad: Term.Quad) => B): B;
-} = dual(3, <B>(self: Dataset, initial: B, f: (acc: B, quad: Term.Quad) => B): B =>
-  Iterable.reduce(self, initial, (acc, q) => f(acc, q)),
+} = dual(3, <B>(self: Dataset, initial: B, transform: (acc: B, quad: Term.Quad) => B): B =>
+  Iterable.reduce(self, initial, (acc, quad) => transform(acc, quad)),
 );
 
 /**
@@ -957,7 +976,7 @@ export const some: {
   (predicate: (quad: Term.Quad) => boolean): (self: Dataset) => boolean;
   (self: Dataset, predicate: (quad: Term.Quad) => boolean): boolean;
 } = dual(2, (self: Dataset, predicate: (quad: Term.Quad) => boolean): boolean =>
-  Iterable.some(self, (q) => predicate(q)),
+  Iterable.some(self, (quad) => predicate(quad)),
 );
 
 /**
@@ -970,7 +989,7 @@ export const every: {
 } = dual(
   2,
   (self: Dataset, predicate: (quad: Term.Quad) => boolean): boolean =>
-    !Iterable.some(self, (q) => !predicate(q)),
+    !Iterable.some(self, (quad) => !predicate(quad)),
 );
 
 /**
@@ -982,7 +1001,7 @@ export const every: {
 export const isSubset: {
   (that: Dataset): (self: Dataset) => boolean;
   (self: Dataset, that: Dataset): boolean;
-} = dual(2, (self: Dataset, that: Dataset): boolean => every(self, (q) => has(that, q)));
+} = dual(2, (self: Dataset, that: Dataset): boolean => every(self, (quad) => has(that, quad)));
 
 // -----------------------------------------------------------------------------
 // Conversions
@@ -992,7 +1011,7 @@ export const isSubset: {
  * @since 0.1.0
  * @category conversions
  */
-export const toArray = (self: Dataset): ReadonlyArray<Term.Quad> => Array.from(self);
+export const toArray = (self: Dataset): ReadonlyArray<Term.Quad> => globalThis.Array.from(self);
 
 /**
  * The quads in a deterministic order (graph, subject, predicate, object).
@@ -1001,7 +1020,7 @@ export const toArray = (self: Dataset): ReadonlyArray<Term.Quad> => Array.from(s
  * @category conversions
  */
 export const toSortedArray = (self: Dataset): ReadonlyArray<Term.Quad> =>
-  Arr.sort(self, Term.compareQuads);
+  Array.sort(self, Term.compareQuads);
 
 /**
  * Serialises to canonical, sorted N-Quads (one statement per line).
@@ -1011,7 +1030,7 @@ export const toSortedArray = (self: Dataset): ReadonlyArray<Term.Quad> =>
  */
 export const toNQuads = (self: Dataset): string =>
   toSortedArray(self)
-    .map((q) => `${q.toString()}\n`)
+    .map((quad) => `${quad.toString()}\n`)
     .join('');
 
 /**
@@ -1093,11 +1112,11 @@ export interface TermGraph {
 export const toGraph = (self: Dataset, options: ToGraphOptions = {}): TermGraph => {
   const keep =
     options.predicates === undefined ? undefined : HashSet.fromIterable(options.predicates);
-  const edges = Arr.filter(
-    options.graph === undefined ? Arr.fromIterable(self) : match(self, { graph: options.graph }),
-    (q) =>
-      (keep === undefined || HashSet.has(keep, q.predicate)) &&
-      (options.literals === true || !Term.isLiteral(q.object)),
+  const edges = Array.filter(
+    options.graph === undefined ? Array.fromIterable(self) : match(self, { graph: options.graph }),
+    (quad) =>
+      (keep === undefined || HashSet.has(keep, quad.predicate)) &&
+      (options.literals === true || !Term.isLiteral(quad.object)),
   );
   let nodes = HashMap.empty<Term.Subject | Term.Object, Graph.NodeIndex>();
   const directed = Graph.directed<Term.Subject | Term.Object, Term.NamedNode>((mutable) => {
@@ -1108,8 +1127,8 @@ export const toGraph = (self: Dataset, options: ToGraphOptions = {}): TermGraph 
         nodes = HashMap.set(nodes, term, added);
         return added;
       });
-    Arr.forEach(edges, (q) => {
-      Graph.addEdge(mutable, nodeOf(q.subject), nodeOf(q.object), q.predicate);
+    Array.forEach(edges, (edge) => {
+      Graph.addEdge(mutable, nodeOf(edge.subject), nodeOf(edge.object), edge.predicate);
     });
     return undefined;
   });
@@ -1130,7 +1149,7 @@ export const fromGraph = (
   graphName: Term.Graph = Term.defaultGraph,
 ): Dataset =>
   fromIterable(
-    Arr.flatMap(Arr.fromIterable(Graph.edges(source)), ([, edge]) => {
+    Array.flatMap(Array.fromIterable(Graph.edges(source)), ([, edge]) => {
       const subject = Graph.getNode(source, edge.source);
       const object = Graph.getNode(source, edge.target);
       return Option.isSome(subject) && Option.isSome(object) && Term.isSubject(subject.value)

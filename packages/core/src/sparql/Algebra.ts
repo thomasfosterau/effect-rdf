@@ -16,7 +16,7 @@
 import * as Term from '../Term.ts';
 import type * as Ast from './Ast.ts';
 import type { Bindings } from './Bindings.ts';
-import * as Arr from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as HashSet from 'effect/HashSet';
 import * as Match from 'effect/Match';
 import * as StringMap from './internal/stringMap.ts';
@@ -471,12 +471,12 @@ type VariableSet = Map<string, true>;
 /** The public, immutable `HashSet` of a variable set, copied once at the boundary. */
 const toHashSet = (vars: VariableSet): HashSet.HashSet<string> => HashSet.fromIterable(vars.keys());
 
-const termVariables = (t: Term.Term | Ast.TermPattern, out: VariableSet): void => {
-  if (Term.isVariable(t)) out.set(t.value, true);
-  else if (Term.isTriple(t)) {
-    termVariables(t.subject, out);
-    termVariables(t.predicate, out);
-    termVariables(t.object, out);
+const termVariables = (target: Term.Term | Ast.TermPattern, out: VariableSet): void => {
+  if (Term.isVariable(target)) out.set(target.value, true);
+  else if (Term.isTriple(target)) {
+    termVariables(target.subject, out);
+    termVariables(target.predicate, out);
+    termVariables(target.object, out);
   }
 };
 
@@ -497,38 +497,40 @@ const variableSet = (op: Operation): VariableSet => {
 
 const collectVariables = (op: Operation, out: VariableSet): void => {
   Match.value(op).pipe(
-    Match.tag('Bgp', (o) =>
-      o.patterns.forEach((p) => {
-        termVariables(p.subject, out);
-        termVariables(p.predicate, out);
-        termVariables(p.object, out);
+    Match.tag('Bgp', (options) =>
+      options.patterns.forEach((pattern) => {
+        termVariables(pattern.subject, out);
+        termVariables(pattern.predicate, out);
+        termVariables(pattern.object, out);
       }),
     ),
-    Match.tag('Path', (o) => {
-      termVariables(o.subject, out);
-      termVariables(o.object, out);
+    Match.tag('Path', (path) => {
+      termVariables(path.subject, out);
+      termVariables(path.object, out);
     }),
-    Match.tag('Join', 'LeftJoin', 'Union', (o) => {
-      collectVariables(o.left, out);
-      collectVariables(o.right, out);
+    Match.tag('Join', 'LeftJoin', 'Union', (options) => {
+      collectVariables(options.left, out);
+      collectVariables(options.right, out);
     }),
-    Match.tag('Minus', (o) => collectVariables(o.left, out)),
-    Match.tag('Filter', 'OrderBy', 'Distinct', 'Reduced', 'Slice', (o) =>
-      collectVariables(o.input, out),
+    Match.tag('Minus', (options) => collectVariables(options.left, out)),
+    Match.tag('Filter', 'OrderBy', 'Distinct', 'Reduced', 'Slice', (options) =>
+      collectVariables(options.input, out),
     ),
-    Match.tag('Graph', 'Service', (o) => {
-      termVariables(o.name, out);
-      collectVariables(o.input, out);
+    Match.tag('Graph', 'Service', (options) => {
+      termVariables(options.name, out);
+      collectVariables(options.input, out);
     }),
-    Match.tag('Extend', (o) => {
-      collectVariables(o.input, out);
-      out.set(o.variable.value, true);
+    Match.tag('Extend', (options) => {
+      collectVariables(options.input, out);
+      out.set(options.variable.value, true);
     }),
-    Match.tag('Group', (o) => {
-      o.keys.forEach((k) => out.set(k.variable.value, true));
-      o.aggregates.forEach((a) => out.set(a.variable.value, true));
+    Match.tag('Group', (group) => {
+      group.keys.forEach((key) => out.set(key.variable.value, true));
+      group.aggregates.forEach((aggregate) => out.set(aggregate.variable.value, true));
     }),
-    Match.tag('Project', 'Values', (o) => o.variables.forEach((v) => out.set(v.value, true))),
+    Match.tag('Project', 'Values', (options) =>
+      options.variables.forEach((variable) => out.set(variable.value, true)),
+    ),
     Match.exhaustive,
   );
 };
@@ -545,33 +547,39 @@ export const certainVariables = (op: Operation): HashSet.HashSet<string> =>
 
 const certainSet = (op: Operation): VariableSet => {
   return Match.value(op).pipe(
-    Match.tag('Bgp', 'Path', (o): VariableSet => variableSet(o)),
-    Match.tag('Join', (o) => {
-      const out = certainSet(o.left);
-      certainSet(o.right).forEach((_, v) => out.set(v, true));
+    Match.tag('Bgp', 'Path', (options): VariableSet => variableSet(options)),
+    Match.tag('Join', (options) => {
+      const out = certainSet(options.left);
+      certainSet(options.right).forEach((_, value) => out.set(value, true));
       return out;
     }),
-    Match.tag('LeftJoin', 'Minus', (o) => certainSet(o.left)),
-    Match.tag('Union', (o) => {
-      const right = certainSet(o.right);
-      return StringMap.setOf(Array.from(certainSet(o.left).keys()).filter((v) => right.has(v)));
+    Match.tag('LeftJoin', 'Minus', (options) => certainSet(options.left)),
+    Match.tag('Union', (options) => {
+      const right = certainSet(options.right);
+      return StringMap.setOf(
+        globalThis.Array.from(certainSet(options.left).keys()).filter((value) => right.has(value)),
+      );
     }),
-    Match.tag('Filter', 'OrderBy', 'Distinct', 'Reduced', 'Slice', 'Extend', (o) =>
-      certainSet(o.input),
+    Match.tag('Filter', 'OrderBy', 'Distinct', 'Reduced', 'Slice', 'Extend', (options) =>
+      certainSet(options.input),
     ),
-    Match.tag('Graph', 'Service', (o) => {
-      const out = certainSet(o.input);
-      if (Term.isVariable(o.name)) out.set(o.name.value, true);
+    Match.tag('Graph', 'Service', (options) => {
+      const out = certainSet(options.input);
+      if (Term.isVariable(options.name)) out.set(options.name.value, true);
       return out;
     }),
     Match.tag('Group', () => StringMap.emptySet()),
-    Match.tag('Project', (o) => {
-      const inner = certainSet(o.input);
-      return StringMap.setOf(o.variables.map((v) => v.value).filter((v) => inner.has(v)));
+    Match.tag('Project', (options) => {
+      const inner = certainSet(options.input);
+      return StringMap.setOf(
+        options.variables.map((variable) => variable.value).filter((value) => inner.has(value)),
+      );
     }),
-    Match.tag('Values', (o) =>
+    Match.tag('Values', (values) =>
       StringMap.setOf(
-        o.variables.map((v) => v.value).filter((v) => o.bindings.every((b) => b.map.has(v))),
+        values.variables
+          .map((variable) => variable.value)
+          .filter((value) => values.bindings.every((binding) => binding.map.has(value))),
       ),
     ),
     Match.exhaustive,
@@ -586,9 +594,9 @@ const certainSet = (op: Operation): VariableSet => {
  */
 export const expressionVariables = (expression: Expression): HashSet.HashSet<string> => {
   const out = StringMap.emptySet();
-  const go = (e: Expression): void => {
-    Match.value(e).pipe(
-      Match.tag('Variable', 'Triple', (t) => termVariables(t, out)),
+  const go = (entry: Expression): void => {
+    Match.value(entry).pipe(
+      Match.tag('Variable', 'Triple', (target) => termVariables(target, out)),
       Match.tag('Operation', 'FunctionCall', (call) => call.args.forEach(go)),
       Match.orElse(() => undefined),
     );
@@ -612,14 +620,14 @@ export const containsExists = (expression: Expression): boolean => {
 };
 
 /**
- * Rewrites an operator tree bottom-up: `f` is applied to every node after
+ * Rewrites an operator tree bottom-up: `callback` is applied to every node after
  * its children have been rewritten.
  *
  * @since 0.1.0
  * @category utils
  */
-export const transform = (op: Operation, f: (op: Operation) => Operation): Operation => {
-  const go = (o: Operation): Operation => f(mapChildren(o, go));
+export const transform = (op: Operation, callback: (op: Operation) => Operation): Operation => {
+  const go = (operation: Operation): Operation => callback(mapChildren(operation, go));
   return go(op);
 };
 
@@ -629,11 +637,19 @@ export const transform = (op: Operation, f: (op: Operation) => Operation): Opera
  * @since 0.1.0
  * @category utils
  */
-export const mapChildren = (op: Operation, f: (op: Operation) => Operation): Operation => {
+export const mapChildren = (op: Operation, callback: (op: Operation) => Operation): Operation => {
   return Match.value(op).pipe(
-    Match.tag('Bgp', 'Path', 'Values', (o): Operation => o),
-    Match.tag('Join', 'Union', 'Minus', (o) => ({ ...o, left: f(o.left), right: f(o.right) })),
-    Match.tag('LeftJoin', (o) => ({ ...o, left: f(o.left), right: f(o.right) })),
+    Match.tag('Bgp', 'Path', 'Values', (options): Operation => options),
+    Match.tag('Join', 'Union', 'Minus', (options) => ({
+      ...options,
+      left: callback(options.left),
+      right: callback(options.right),
+    })),
+    Match.tag('LeftJoin', (options) => ({
+      ...options,
+      left: callback(options.left),
+      right: callback(options.right),
+    })),
     Match.tag(
       'Filter',
       'Graph',
@@ -647,30 +663,36 @@ export const mapChildren = (op: Operation, f: (op: Operation) => Operation): Ope
       'Service',
       // SAFETY: every operator listed here has an `input`, and replacing it keeps the
       // operator's own tag.
-      (o) => ({ ...o, input: f(o.input) }),
+      (options) => ({ ...options, input: callback(options.input) }),
     ),
     Match.exhaustive,
   );
 };
 
-const termText = (t: Term.Term | Ast.TermPattern): string =>
-  Term.isTriple(t)
-    ? `<<( ${termText(t.subject)} ${termText(t.predicate)} ${termText(t.object)} )>>`
-    : t.toString();
+const termText = (target: Term.Term | Ast.TermPattern): string =>
+  Term.isTriple(target)
+    ? `<<( ${termText(target.subject)} ${termText(target.predicate)} ${termText(target.object)} )>>`
+    : target.toString();
 
-const pathText = (p: Ast.Path): string => {
-  return Match.value(p).pipe(
-    Match.tag('PathLink', (l) => termText(l.iri)),
-    Match.tag('PathInverse', (i) => `(inv ${pathText(i.path)})`),
-    Match.tag('PathSequence', (s) => `(seq ${s.paths.map(pathText).join(' ')})`),
-    Match.tag('PathAlternative', (a) => `(alt ${a.paths.map(pathText).join(' ')})`),
-    Match.tag('PathZeroOrMore', (z) => `(path* ${pathText(z.path)})`),
-    Match.tag('PathOneOrMore', (o) => `(path+ ${pathText(o.path)})`),
-    Match.tag('PathZeroOrOne', (z) => `(path? ${pathText(z.path)})`),
+const pathText = (path: Ast.Path): string => {
+  return Match.value(path).pipe(
+    Match.tag('PathLink', (pathLink) => termText(pathLink.iri)),
+    Match.tag('PathInverse', (pathInverse) => `(inv ${pathText(pathInverse.path)})`),
+    Match.tag(
+      'PathSequence',
+      (pathSequence) => `(seq ${pathSequence.paths.map(pathText).join(' ')})`,
+    ),
+    Match.tag(
+      'PathAlternative',
+      (pathAlternative) => `(alt ${pathAlternative.paths.map(pathText).join(' ')})`,
+    ),
+    Match.tag('PathZeroOrMore', (pathZeroOrMore) => `(path* ${pathText(pathZeroOrMore.path)})`),
+    Match.tag('PathOneOrMore', (pathOneOrMore) => `(path+ ${pathText(pathOneOrMore.path)})`),
+    Match.tag('PathZeroOrOne', (pathZeroOrOne) => `(path? ${pathText(pathZeroOrOne.path)})`),
     Match.tag(
       'PathNegated',
-      (n) =>
-        `(notoneof ${[...n.iris.map(termText), ...n.inverse.map((i) => `^${termText(i)}`)].join(' ')})`,
+      (pathNegated) =>
+        `(notoneof ${[...pathNegated.iris.map(termText), ...pathNegated.inverse.map((namedNode) => `^${termText(namedNode)}`)].join(' ')})`,
     ),
     Match.exhaustive,
   );
@@ -682,18 +704,24 @@ const pathText = (p: Ast.Path): string => {
  * @since 0.1.0
  * @category formatting
  */
-export const formatExpression = (e: Expression): string => {
-  return Match.value(e).pipe(
+export const formatExpression = (expression: Expression): string => {
+  return Match.value(expression).pipe(
     Match.tag(
       'Operation',
-      (o) => `(${o.operator.toLowerCase()} ${o.args.map(formatExpression).join(' ')})`,
+      (operationExpression) =>
+        `(${operationExpression.operator.toLowerCase()} ${operationExpression.args.map(formatExpression).join(' ')})`,
     ),
     Match.tag(
       'FunctionCall',
-      (c) => `(${termText(c.function)} ${c.args.map(formatExpression).join(' ')})`,
+      (functionCallExpression) =>
+        `(${termText(functionCallExpression.function)} ${functionCallExpression.args.map(formatExpression).join(' ')})`,
     ),
-    Match.tag('Exists', (x) => `(${x.negated ? 'notexists' : 'exists'} ${format(x.input)})`),
-    Match.orElse((t) => termText(t)),
+    Match.tag(
+      'Exists',
+      (existsExpression) =>
+        `(${existsExpression.negated ? 'notexists' : 'exists'} ${format(existsExpression.input)})`,
+    ),
+    Match.orElse((target) => termText(target)),
   );
 };
 
@@ -706,61 +734,69 @@ export const formatExpression = (e: Expression): string => {
  */
 export const format = (op: Operation, indent = ''): string => {
   const next = `${indent}  `;
-  const sub = (o: Operation) => `\n${next}${format(o, next)}`;
+  const sub = (operation: Operation) => `\n${next}${format(operation, next)}`;
   return Match.value(op).pipe(
     Match.tag(
       'Bgp',
-      (o) =>
-        `(bgp${o.patterns.map((p) => ` (triple ${termText(p.subject)} ${termText(p.predicate)} ${termText(p.object)})`).join('')})`,
+      (options) =>
+        `(bgp${options.patterns.map((pattern) => ` (triple ${termText(pattern.subject)} ${termText(pattern.predicate)} ${termText(pattern.object)})`).join('')})`,
     ),
     Match.tag(
       'Path',
-      (o) => `(path ${termText(o.subject)} ${pathText(o.path)} ${termText(o.object)})`,
+      (path) => `(path ${termText(path.subject)} ${pathText(path.path)} ${termText(path.object)})`,
     ),
-    Match.tag('Join', (o) => `(join${sub(o.left)}${sub(o.right)})`),
+    Match.tag('Join', (options) => `(join${sub(options.left)}${sub(options.right)})`),
     Match.tag(
       'LeftJoin',
-      (o) =>
-        `(leftjoin${sub(o.left)}${sub(o.right)}${o.expression !== undefined ? `\n${next}${formatExpression(o.expression)}` : ''})`,
+      (options) =>
+        `(leftjoin${sub(options.left)}${sub(options.right)}${options.expression !== undefined ? `\n${next}${formatExpression(options.expression)}` : ''})`,
     ),
-    Match.tag('Filter', (o) => `(filter ${formatExpression(o.expression)}${sub(o.input)})`),
-    Match.tag('Union', (o) => `(union${sub(o.left)}${sub(o.right)})`),
-    Match.tag('Graph', (o) => `(graph ${termText(o.name)}${sub(o.input)})`),
+    Match.tag(
+      'Filter',
+      (options) => `(filter ${formatExpression(options.expression)}${sub(options.input)})`,
+    ),
+    Match.tag('Union', (options) => `(union${sub(options.left)}${sub(options.right)})`),
+    Match.tag('Graph', (graph) => `(graph ${termText(graph.name)}${sub(graph.input)})`),
     Match.tag(
       'Extend',
-      (o) =>
-        `(extend ((${termText(o.variable)} ${formatExpression(o.expression)}))${sub(o.input)})`,
+      (options) =>
+        `(extend ((${termText(options.variable)} ${formatExpression(options.expression)}))${sub(options.input)})`,
     ),
-    Match.tag('Minus', (o) => `(minus${sub(o.left)}${sub(o.right)})`),
+    Match.tag('Minus', (options) => `(minus${sub(options.left)}${sub(options.right)})`),
     Match.tag(
       'Group',
-      (o) =>
-        `(group (${o.keys.map((k) => `(${termText(k.variable)} ${formatExpression(k.expression)})`).join(' ')}) (${o.aggregates
+      (group) =>
+        `(group (${group.keys.map((key) => `(${termText(key.variable)} ${formatExpression(key.expression)})`).join(' ')}) (${group.aggregates
           .map(
-            (a) =>
-              `(${termText(a.variable)} (${a.aggregate.name.toLowerCase()}${a.aggregate.distinct ? ' distinct' : ''} ${a.aggregate.expression === '*' ? '*' : formatExpression(a.aggregate.expression)}))`,
+            (aggregate) =>
+              `(${termText(aggregate.variable)} (${aggregate.aggregate.name.toLowerCase()}${aggregate.aggregate.distinct ? ' distinct' : ''} ${aggregate.aggregate.expression === '*' ? '*' : formatExpression(aggregate.aggregate.expression)}))`,
           )
-          .join(' ')})${sub(o.input)})`,
+          .join(' ')})${sub(group.input)})`,
     ),
     Match.tag(
       'OrderBy',
-      (o) =>
-        `(order (${o.conditions.map((c) => (c.descending ? `(desc ${formatExpression(c.expression)})` : formatExpression(c.expression))).join(' ')})${sub(o.input)})`,
+      (orderBy) =>
+        `(order (${orderBy.conditions.map((condition) => (condition.descending ? `(desc ${formatExpression(condition.expression)})` : formatExpression(condition.expression))).join(' ')})${sub(orderBy.input)})`,
     ),
     Match.tag(
       'Project',
-      (o) => `(project (${o.variables.map(termText).join(' ')})${sub(o.input)})`,
+      (options) => `(project (${options.variables.map(termText).join(' ')})${sub(options.input)})`,
     ),
-    Match.tag('Distinct', (o) => `(distinct${sub(o.input)})`),
-    Match.tag('Reduced', (o) => `(reduced${sub(o.input)})`),
-    Match.tag('Slice', (o) => `(slice ${o.offset} ${o.limit ?? '_'}${sub(o.input)})`),
+    Match.tag('Distinct', (distinct) => `(distinct${sub(distinct.input)})`),
+    Match.tag('Reduced', (reduced) => `(reduced${sub(reduced.input)})`),
+    Match.tag(
+      'Slice',
+      (slice) => `(slice ${slice.offset} ${slice.limit ?? '_'}${sub(slice.input)})`,
+    ),
     Match.tag(
       'Values',
-      (o) => `(table (vars ${o.variables.map(termText).join(' ')}) ${o.bindings.length} rows)`,
+      (values) =>
+        `(table (vars ${values.variables.map(termText).join(' ')}) ${values.bindings.length} rows)`,
     ),
     Match.tag(
       'Service',
-      (o) => `(service ${o.silent ? 'silent ' : ''}${termText(o.name)}${sub(o.input)})`,
+      (service) =>
+        `(service ${service.silent ? 'silent ' : ''}${termText(service.name)}${sub(service.input)})`,
     ),
     Match.exhaustive,
   );
@@ -787,19 +823,22 @@ export const internalVariable = (name: string): Term.Variable => Term.variable(`
  */
 export const mapExpressionPatterns = (
   expression: Expression,
-  f: (op: Operation) => Operation,
+  callback: (op: Operation) => Operation,
 ): Expression => {
   return Match.value(expression).pipe(
-    Match.tag('Exists', (x): Expression => ({ ...x, input: f(x.input) })),
-    Match.tag('Operation', (o) => ({
-      ...o,
-      args: o.args.map((a) => mapExpressionPatterns(a, f)),
+    Match.tag('Exists', (existsExpression): Expression => ({
+      ...existsExpression,
+      input: callback(existsExpression.input),
     })),
-    Match.tag('FunctionCall', (c) => ({
-      ...c,
-      args: c.args.map((a) => mapExpressionPatterns(a, f)),
+    Match.tag('Operation', (operationExpression) => ({
+      ...operationExpression,
+      args: operationExpression.args.map((arg) => mapExpressionPatterns(arg, callback)),
     })),
-    Match.orElse((e) => e),
+    Match.tag('FunctionCall', (functionCallExpression) => ({
+      ...functionCallExpression,
+      args: functionCallExpression.args.map((arg) => mapExpressionPatterns(arg, callback)),
+    })),
+    Match.orElse((entry) => entry),
   );
 };
 
@@ -830,82 +869,100 @@ export const prebind = (op: Operation, bindings: Bindings): Operation => {
   if (bindings.map.size === 0) return op;
   const table: Values = {
     _tag: 'Values',
-    variables: Array.from(bindings.map.keys(), (v) => Term.variable(v)),
+    variables: globalThis.Array.from(bindings.map.keys(), (value) => Term.variable(value)),
     bindings: [bindings],
   };
-  const term = (t: Ast.TermPattern): Ast.TermPattern => {
-    if (Term.isVariable(t)) return bindings.map.get(t.value) ?? t;
-    if (Term.isTriple(t)) {
-      const s = term(t.subject);
-      const p = term(t.predicate);
-      const o = term(t.object);
+  const term = (termPattern: Ast.TermPattern): Ast.TermPattern => {
+    if (Term.isVariable(termPattern)) return bindings.map.get(termPattern.value) ?? termPattern;
+    if (Term.isTriple(termPattern)) {
+      const firstTermPattern = term(termPattern.subject);
+      const secondTermPattern = term(termPattern.predicate);
+      const thirdTermPattern = term(termPattern.object);
       // Substituting ground terms into a triple pattern keeps each position's kind.
-      return s === t.subject && p === t.predicate && o === t.object
-        ? t
-        : Term.triple<any, any, any>(s, p, o);
+      return firstTermPattern === termPattern.subject &&
+        secondTermPattern === termPattern.predicate &&
+        thirdTermPattern === termPattern.object
+        ? termPattern
+        : Term.triple<any, any, any>(firstTermPattern, secondTermPattern, thirdTermPattern);
     }
-    return t;
+    return termPattern;
   };
-  const predicate = (p: Ast.VarOrIri): Ast.VarOrIri => {
-    if (!Term.isVariable(p)) return p;
-    const v = bindings.map.get(p.value);
-    return Term.isNamedNode(v) ? v : p;
+  const predicate = (varOrIri: Ast.VarOrIri): Ast.VarOrIri => {
+    if (!Term.isVariable(varOrIri)) return varOrIri;
+    const groundTerm = bindings.map.get(varOrIri.value);
+    return Term.isNamedNode(groundTerm) ? groundTerm : varOrIri;
   };
-  const expr = (e: Expression): Expression => mapExpressionPatterns(e, go);
-  const go = (o: Operation): Operation => {
-    return Match.value(o).pipe(
-      Match.tag('Bgp', (b): Operation =>
-        Arr.isReadonlyArrayEmpty(b.patterns)
+  const expr = (expression: Expression): Expression => mapExpressionPatterns(expression, go);
+  const go = (operation: Operation): Operation => {
+    return Match.value(operation).pipe(
+      Match.tag('Bgp', (other): Operation =>
+        Array.isReadonlyArrayEmpty(other.patterns)
           ? table
           : join(
               table,
               bgp(
-                b.patterns.map((p): Ast.TriplePattern => ({
+                other.patterns.map((pattern): Ast.TriplePattern => ({
                   _tag: 'TriplePattern',
-                  subject: term(p.subject),
-                  predicate: predicate(p.predicate),
-                  object: term(p.object),
+                  subject: term(pattern.subject),
+                  predicate: predicate(pattern.predicate),
+                  object: term(pattern.object),
                 })),
               ),
             ),
       ),
-      Match.tag('Path', (p) =>
-        join(table, { ...p, subject: term(p.subject), object: term(p.object) }),
+      Match.tag('Path', (path) =>
+        join(table, { ...path, subject: term(path.subject), object: term(path.object) }),
       ),
-      Match.tag('Graph', (g) => {
-        const input = go(g.input);
-        const value = Term.isVariable(g.name) ? bindings.map.get(g.name.value) : undefined;
-        if (value === undefined) return { ...g, input };
+      Match.tag('Graph', (graph) => {
+        const input = go(graph.input);
+        const value = Term.isVariable(graph.name) ? bindings.map.get(graph.name.value) : undefined;
+        if (value === undefined) return { ...graph, input };
         return join(
           table,
-          Term.isNamedNode(value) ? { ...g, name: value, input } : { ...g, input },
+          Term.isNamedNode(value) ? { ...graph, name: value, input } : { ...graph, input },
         );
       }),
-      Match.tag('Filter', (x) => ({ ...x, expression: expr(x.expression), input: go(x.input) })),
-      Match.tag('LeftJoin', (l) =>
-        l.expression === undefined
-          ? { ...l, left: go(l.left), right: go(l.right) }
-          : { ...l, left: go(l.left), right: go(l.right), expression: expr(l.expression) },
-      ),
-      Match.tag('Extend', (x) => ({ ...x, expression: expr(x.expression), input: go(x.input) })),
-      Match.tag('OrderBy', (x) => ({
-        ...x,
-        input: go(x.input),
-        conditions: x.conditions.map((c) => ({ ...c, expression: expr(c.expression) })),
+      Match.tag('Filter', (item) => ({
+        ...item,
+        expression: expr(item.expression),
+        input: go(item.input),
       })),
-      Match.tag('Group', (x) => ({
-        ...x,
-        input: go(x.input),
-        keys: x.keys.map((k) => ({ ...k, expression: expr(k.expression) })),
-        aggregates: x.aggregates.map((a) => ({
-          ...a,
-          aggregate:
-            a.aggregate.expression === '*'
-              ? a.aggregate
-              : { ...a.aggregate, expression: expr(a.aggregate.expression) },
+      Match.tag('LeftJoin', (left) =>
+        left.expression === undefined
+          ? { ...left, left: go(left.left), right: go(left.right) }
+          : {
+              ...left,
+              left: go(left.left),
+              right: go(left.right),
+              expression: expr(left.expression),
+            },
+      ),
+      Match.tag('Extend', (item) => ({
+        ...item,
+        expression: expr(item.expression),
+        input: go(item.input),
+      })),
+      Match.tag('OrderBy', (orderBy) => ({
+        ...orderBy,
+        input: go(orderBy.input),
+        conditions: orderBy.conditions.map((condition) => ({
+          ...condition,
+          expression: expr(condition.expression),
         })),
       })),
-      Match.orElse((x) => mapChildren(x, go)),
+      Match.tag('Group', (group) => ({
+        ...group,
+        input: go(group.input),
+        keys: group.keys.map((key) => ({ ...key, expression: expr(key.expression) })),
+        aggregates: group.aggregates.map((aggregate) => ({
+          ...aggregate,
+          aggregate:
+            aggregate.aggregate.expression === '*'
+              ? aggregate.aggregate
+              : { ...aggregate.aggregate, expression: expr(aggregate.aggregate.expression) },
+        })),
+      })),
+      Match.orElse((item) => mapChildren(item, go)),
     );
   };
   return go(op);
