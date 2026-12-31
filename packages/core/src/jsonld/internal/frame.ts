@@ -500,22 +500,18 @@ const valueMatch = (pattern: Json, value: Json): boolean => {
   if (Arr.isReadonlyArrayEmpty(v2) && Arr.isReadonlyArrayEmpty(t2) && Arr.isReadonlyArrayEmpty(l2))
     return true;
   if (!(v2.includes(v1) || isEmptyObject(v2[0]))) return false;
-  if (
-    !(
-      (t1 === undefined && Arr.isReadonlyArrayEmpty(t2)) ||
-      t2.includes(t1) ||
-      (t1 !== undefined && isEmptyObject(t2[0]))
-    )
-  ) {
+  if (!(
+    (t1 === undefined && Arr.isReadonlyArrayEmpty(t2)) ||
+    t2.includes(t1) ||
+    (t1 !== undefined && isEmptyObject(t2[0]))
+  )) {
     return false;
   }
-  if (
-    !(
-      (l1 === undefined && Arr.isReadonlyArrayEmpty(l2)) ||
-      l2.map(lowerIfString).includes(lowerIfString(l1)) ||
-      (l1 !== undefined && isEmptyObject(l2[0]))
-    )
-  ) {
+  if (!(
+    (l1 === undefined && Arr.isReadonlyArrayEmpty(l2)) ||
+    l2.map(lowerIfString).includes(lowerIfString(l1)) ||
+    (l1 !== undefined && isEmptyObject(l2[0]))
+  )) {
     return false;
   }
   return true;

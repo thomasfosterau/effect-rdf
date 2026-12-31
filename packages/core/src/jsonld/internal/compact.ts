@@ -254,7 +254,7 @@ const compactPropertyEntry = (
       insideReverse,
       options,
     );
-    const nestResult = nestResultFor(env, active, result, itemActiveProperty, options);
+    const nestResult = nestResultFor(env, active, result, itemActiveProperty);
     addValue(nestResult, itemActiveProperty, [], true);
   }
   // 12.8
@@ -287,7 +287,7 @@ const compactPropertyItem = (scope: Scope, expandedProperty: string, expandedIte
   const container = containerOf(active, property);
   const target: ItemTarget = {
     property,
-    nestResult: nestResultFor(env, active, result, property, options),
+    nestResult: nestResultFor(env, active, result, property),
     container,
     asArr:
       container.includes('@set') ||
@@ -483,14 +483,12 @@ const nestResultFor = (
   active: ActiveContext,
   result: JsonObject,
   itemActiveProperty: string,
-  options: CompactOptions,
 ): JsonObject => {
   const nestTerm = definitionOf(active, itemActiveProperty)?.nest;
   if (nestTerm === undefined) return result;
   if (nestTerm !== '@nest' && !Option.contains(expandIri(env, active, nestTerm, true), '@nest')) {
     fail('invalid @nest value');
   }
-  void options;
   if (!isObject(result[nestTerm])) result[nestTerm] = {};
   return result[nestTerm];
 };

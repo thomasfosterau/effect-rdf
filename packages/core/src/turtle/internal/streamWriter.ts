@@ -32,7 +32,7 @@ export class StreamWriter {
   }
 
   /** Created lazily so that option validation errors surface as failures. */
-  private get writer(): Writer {
+  private ensureWriter(): Writer {
     if (Option.isSome(this.writerInstance)) return this.writerInstance.value;
     const writer = new Writer({ ...this.options, autoPrefixes: false }, [], false);
     this.writerInstance = Option.some(writer);
@@ -41,7 +41,7 @@ export class StreamWriter {
 
   /** The document header: base and all declared prefixes. */
   private header(): string {
-    void this.writer;
+    this.ensureWriter();
     const sparql = this.options.sparqlDirectives;
     const base = Option.match(this.options.baseIri, {
       onNone: () => '',
@@ -77,7 +77,7 @@ export class StreamWriter {
       out += this.header();
     }
     const indent = this.options.indent;
-    const writer = this.writer;
+    const writer = this.ensureWriter();
     Iterable.forEach(quads, (q) => {
       checkQuad(q, this.options.trig);
       const graph = q.graph.key;
@@ -113,7 +113,7 @@ export class StreamWriter {
   }
 
   private verb(p: Term.NamedNode): string {
-    return p.value === rdf.type.value ? 'a' : this.writer.iri(p.value);
+    return p.value === rdf.type.value ? 'a' : this.ensureWriter().iri(p.value);
   }
 
   private closeGraph(): string {

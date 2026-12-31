@@ -71,12 +71,9 @@ describe.skipIf(!exists)('veraPDF corpus', () => {
 
   it('fails a malformed packet with an error, never a defect', () => {
     const defects = failing.filter((file) =>
-      Option.match(lastPacket(file), {
-        onNone: () => false,
-        onSome: (p) => {
-          const exit = Effect.runSyncExit(Xmp.parseMetadata(p.text));
-          return Exit.isFailure(exit) && Cause.hasDies(exit.cause);
-        },
+      Option.exists(lastPacket(file), (p) => {
+        const exit = Effect.runSyncExit(Xmp.parseMetadata(p.text));
+        return Exit.isFailure(exit) && Cause.hasDies(exit.cause);
       }),
     );
     expect(defects).toEqual([]);

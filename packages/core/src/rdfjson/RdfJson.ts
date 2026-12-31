@@ -665,8 +665,8 @@ const jsonErrorOffset = (input: string): number => {
     else {
       NUMBER.lastIndex = i;
       const m = NUMBER.exec(input);
-      if (m === null) return fail();
-      i += m[0].length;
+      if (m === null) fail();
+      else i += m[0].length;
     }
   };
   const scan = () => {
