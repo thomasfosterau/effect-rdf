@@ -45,7 +45,7 @@ const SKIPPED_DIRECTORIES = {
 
 /** Whether the test holds under a regime `Rdfs.closure` computes. */
 const isRdfsTest = (testCase: TestCase): boolean =>
-  testCase.entailmentRegimes.some((regime) => regime === 'RDF' || regime === 'RDFS');
+  testCase.entailmentRegimes.some((regime) => ['RDF', 'RDFS', 'D'].includes(regime));
 
 const EVAL_TYPES = MutableHashSet.make(
   'QueryEvaluationTest',

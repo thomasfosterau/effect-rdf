@@ -8,6 +8,8 @@
 
 /** @since 0.1.0 */
 export * as Dataset from './Dataset.ts';
+/** @since 0.9.0 */
+export * as Entailment from './Entailment.ts';
 /** @since 0.1.0 */
 export * as Iri from './Iri.ts';
 /** @since 0.1.0 */

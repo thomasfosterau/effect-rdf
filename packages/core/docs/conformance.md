@@ -16,7 +16,7 @@ RDF results are compared with `Isomorphism.isomorphic`, JSON results structurall
 
 **SHACL**: the W3C SHACL test suite (`.test-suites/data-shapes`): all 98 SHACL Core tests pass. The 22 SHACL-SPARQL tests (`sparql/`) need a SPARQL evaluator; they run in `@thomasfosterau/effect-rdf/sparql`'s suite, where all 22 pass, and all 98 Core tests pass with the evaluator installed.
 
-**RDF Semantics** (root, `Rdfs.closure`): `test/rdfs/conformance.test.ts` runs the W3C RDF 1.1 and RDF 1.2 Semantics tests (`rdf-tests/rdf/rdf11/rdf-mt`, `rdf-tests/rdf/rdf12/rdf-semantics`) that need no recognised datatypes and expect a graph; under the RDF and RDFS regimes the action is closed with `closure(…, { full: true })` first. All 23 RDF 1.1 tests pass, and 18 of 20 RDF 1.2 tests: `triple-terms-propositions` and `reifies-range` are skipped, since the closure has no `rdfs:Proposition` rules. Not run: the tests that need D-entailment (`mf:recognizedDatatypes`) and the inconsistency tests (`mf:result false`); the closure implements neither.
+**RDF Semantics** (root, `Entailment`): `test/rdfs/conformance.test.ts` runs every W3C RDF 1.1 and RDF 1.2 Semantics test (`rdf-tests/rdf/rdf11/rdf-mt`, `rdf-tests/rdf/rdf12/rdf-semantics`) under its own regime and recognised datatypes, through `Entailment.entails` and, where the expected result is a contradiction, `Entailment.inconsistencies`. 47 of 48 RDF 1.1 tests pass, and all 29 RDF 1.2 tests. Skipped: `rdfs-entailment-test001`, which needs `rdf:XMLLiteral` recognised.
 
 **N-Triples and N-Quads** (`/ntriples`): The full W3C rdf11 / rdf12 N-Triples and N-Quads suites pass (syntax and canonicalisation): `test/ntriples/conformance.test.ts`.
 
@@ -50,13 +50,13 @@ manifests and data:
 
 - **Syntax**: 574 / 574 (SPARQL 1.0, 1.1 query and update, 1.2) — every
   positive test also round-trips through `Generator.print`.
-- **Evaluation**: 744 / 744 runnable query, update and CSV/TSV result tests
+- **Evaluation**: 745 / 745 runnable query, update and CSV/TSV result tests
   (SPARQL 1.0, 1.1, 1.2). Result sets are compared up to blank node renaming
   (numeric literals by value); ordered results check the `ORDER BY` keys.
-  The engine has no entailment regimes; the 39 `sparql11/entailment` tests that
-  hold under RDF or RDFS entailment query the data's `Rdfs.closure`.
-  Skipped (38): the other 31 `sparql11/entailment` tests (OWL, RIF and D
-  entailment) and `sparql11/service` (7; federation needs remote endpoints,
+  The engine has no entailment regimes; the 40 `sparql11/entailment` tests that
+  hold under RDF, RDFS or D entailment query the data's `Rdfs.closure`.
+  Skipped (37): the other 30 `sparql11/entailment` tests (26 OWL, and 4 RIF
+  whose rule documents the suite does not include) and `sparql11/service` (7; federation needs remote endpoints,
   so these run over HTTP below).
 - **Evaluation over HTTP** (`test/sparql/HttpEvalConformance.test.ts`): 705 / 705
   runnable tests pass with each test's data loaded into an

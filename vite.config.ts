@@ -353,7 +353,7 @@ export default defineConfig({
       },
       // Measured hot paths that step a cursor or a fixpoint until a
       // condition holds: the lexers and parsers, the writers' scans, the
-      // regex compiler and matcher, the isomorphism oracles' searches, the
+      // regex compiler and matcher, the isomorphism and entailment searches, the
       // dataset index, IRI resolution and the inference rounds. A plain
       // `for` / `while` is the fastest form and keeps the stop condition in
       // the loop header (see `bench`, `bench:turtle`, `bench:sparql`,
@@ -361,9 +361,11 @@ export default defineConfig({
       {
         files: [
           'packages/core/src/Dataset.ts',
+          'packages/core/src/Entailment.ts',
           'packages/core/src/Iri.ts',
           'packages/core/src/Isomorphism.ts',
           'packages/core/src/Rdfs.ts',
+          'packages/core/src/internal/datatypes.ts',
           'packages/core/src/internal/regex.ts',
           'packages/core/src/n3/Isomorphism.ts',
           'packages/core/src/n3/Mapping.ts',

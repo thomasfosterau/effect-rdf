@@ -15,6 +15,7 @@
 | `Namespace`, `Vocab` | `Namespace.make(base)` builds IRIs; `Namespace.vocabulary(base, terms)` a typed vocabulary. `Vocab` ships `rdf`, `rdfs`, `xsd`, `owl` and `commonPrefixes`.                                                                                                                                                                                                                                                                                                                                                              |
 | `Xsd`                | Lexical validation, canonicalisation and value mapping for the XSD datatypes, literal constructors (`integer`, `decimal`, `dateTime`, …) and `fromJs` / `toJs`.                                                                                                                                                                                                                                                                                                                                                          |
 | `Rdfs`               | Class and property hierarchies (`superClasses`, `instancesOf`, …) and the RDFS `closure`.                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `Entailment`         | Whether one graph `entails` another, and the `inconsistencies` in one, under simple, RDF or RDFS entailment with recognised datatypes.                                                                                                                                                                                                                                                                                                                                                                                   |
 | `Reification`        | RDF 1.2 reifiers and annotations: `annotate`, `reifiers`, `annotations`, `toStandardReification`.                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `Isomorphism`        | Blank-node-aware graph comparison: `isomorphic`, `bijection`, deterministic `relabel`.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `RdfJs`              | Conversion to and from the [RDF/JS data model](https://rdf.js.org/data-model-spec/).                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -81,6 +82,34 @@ const program = Effect.gen(function* () {
   yield* Serialization.writeFile('data.nq', dataset, { serializer: NQuads.serializer });
 });
 ```
+
+### Entailment
+
+`Rdfs.closure` writes out what a graph implies, so that you can query it. `Entailment.entails` answers whether one graph follows from another, which covers more: literals count by value, a blank node in the conclusion matches anything, and a literal can have a type.
+
+```ts
+import { Dataset, Entailment, Term, Vocab, Xsd } from '@thomasfosterau/effect-rdf';
+
+const { rdf, rdfs, xsd } = Vocab;
+const age = Term.namedNode('http://example.org/age');
+const alice = Term.namedNode('http://example.org/alice');
+
+const data = Dataset.make(Term.quad(alice, age, Term.literal('042', xsd.integer)));
+Entailment.entails(data, Dataset.make(Term.quad(alice, age, Xsd.integer(42)))); // true
+
+const someone = Term.blankNode();
+Entailment.entails(
+  data,
+  Dataset.make(Term.quad(alice, age, someone), Term.quad(someone, rdf.type, xsd.decimal)),
+); // true
+
+// A range the data breaks
+const schema = Dataset.make(Term.quad(age, rdfs.range, xsd.string));
+Entailment.inconsistencies(Dataset.union(data, schema));
+// [{ _tag: 'DatatypeClash', term: "042"^^xsd:integer, datatypes: [xsd:integer, xsd:string] }]
+```
+
+The `regime` is `Simple`, `RDF` or `RDFS` (the default), and `datatypes` lists the ones to recognise: by default all of `Entailment.datatypes`, which has the XSD datatypes and `rdf:JSON` but not `rdf:XMLLiteral` or `rdf:HTML`. Both functions read the default graph; use `Dataset.withGraph` for another. An inconsistent graph entails everything, so check `inconsistencies` first when the data may be wrong. Matching blank nodes takes exponential time in the worst case, so don't pass a conclusion from an untrusted source. OWL and RIF entailment are not supported.
 
 ### Graph algorithms
 
