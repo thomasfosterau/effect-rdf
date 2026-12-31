@@ -407,6 +407,7 @@ export const make = (
     dataset,
     graph: { _tag: 'DefaultGraph' },
     context: B.empty,
+    short: false,
     expr: Expression.makeContext({
       ...Option.match(baseIri, { onNone: () => ({}), onSome: (right) => ({ baseIri: right }) }),
       ...(options.functions !== undefined && { functions: options.functions }),
@@ -459,7 +460,10 @@ export const make = (
       const ast = yield* parseQuery(value, request);
       const { algebra, env, input } = yield* run(ast, request);
       yield* Effect.annotateCurrentSpan('sparql.query.form', algebra._tag);
-      const solutions = Evaluator.evaluate(input, env);
+      const solutions = Evaluator.evaluate(
+        input,
+        Predicate.isTagged(algebra, 'Ask') ? { ...env, short: true } : env,
+      );
       return yield* Match.value(algebra).pipe(
         Match.tag('Select', (state) =>
           Effect.succeed({

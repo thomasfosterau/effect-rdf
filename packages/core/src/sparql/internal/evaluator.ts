@@ -6,7 +6,6 @@
 import * as Array from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
-import * as Iterable from 'effect/Iterable';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -20,6 +19,7 @@ import * as B from '../Bindings.ts';
 import { EvaluationError } from '../Errors.ts';
 import * as Expression from '../Expression.ts';
 import type * as Store from '../Store.ts';
+import { bindable, isUnit } from './bindJoin.ts';
 import * as StringMap from './stringMap.ts';
 import * as V from './values.ts';
 
@@ -41,6 +41,8 @@ export interface Env {
   /** The context solution (μctx) flowing into EXISTS patterns. */
   readonly context: Bindings;
   readonly expr: Expression.Context;
+  /** Whether only the first few solutions are likely to be read. */
+  readonly short: boolean;
   /** The handler for `SERVICE` patterns, if federation is configured. */
   readonly service: Option.Option<ServiceHandler>;
 }
@@ -200,34 +202,85 @@ const singleGraph = (env: Env): Option.Option<Term.Graph> => {
   return Array.head(def);
 };
 
+/** A pattern being joined: the solution it extends and the quads left to try. */
+interface JoinLevel {
+  readonly group: GroundPattern;
+  readonly bindings: Bindings;
+  readonly quads: Iterator<Term.Quad>;
+}
+
+/**
+ * The solutions of the patterns joined in order, enumerated lazily and depth
+ * first. One iterator over a stack of levels, as nested `Iterable.flatMap`s
+ * cost more per solution than the index lookups do.
+ */
 const joinSnapshot = (
   match: (pattern: Store.QuadPattern) => Iterable<Term.Quad>,
   graph: Term.Graph,
-  patterns: ReadonlyArray<Ast.TriplePattern>,
-  index: number,
-  bindings: Bindings,
+  patterns: Array.NonEmptyReadonlyArray<Ast.TriplePattern>,
+  initial: Bindings,
 ): Iterable<Bindings> => {
-  const pattern = patterns[index];
-  if (pattern === undefined) return [bindings];
-  const groundPatternResult = groundPattern(pattern, bindings);
-  return Iterable.flatMap(
-    Iterable.filterMap(match({ ...groundPatternResult.quad, graph }), (quad) =>
-      bindQuad(groundPatternResult, bindings, quad),
-    ),
-    (next) => joinSnapshot(match, graph, patterns, index + 1, next),
-  );
+  const open = (pattern: Ast.TriplePattern, bindings: Bindings): JoinLevel => {
+    const group = groundPattern(pattern, bindings);
+    return { group, bindings, quads: match({ ...group.quad, graph })[Symbol.iterator]() };
+  };
+  return {
+    [Symbol.iterator]: () => {
+      const levels: Array<JoinLevel> = [open(Array.headNonEmpty(patterns), initial)];
+      return {
+        next: (): IteratorResult<Bindings> => {
+          for (;;) {
+            const level = levels[levels.length - 1];
+            if (level === undefined) return { done: true, value: undefined };
+            const quad = level.quads.next();
+            if (quad.done === true) {
+              levels.pop();
+              continue;
+            }
+            const bound = bindQuad(level.group, level.bindings, quad.value);
+            if (Result.isFailure(bound)) continue;
+            const pattern = patterns[levels.length];
+            if (pattern === undefined) return { done: false, value: bound.success };
+            levels.push(open(pattern, bound.success));
+          }
+        },
+      };
+    },
+  };
 };
+
+/** The most solutions a snapshot join computes before passing them on. */
+const SNAPSHOT_CHUNK = 1024;
+
+/**
+ * The same under a `LIMIT`, an `ASK` or an `EXISTS`, which often need only a
+ * few solutions: the rest of a chunk is computed for nothing.
+ */
+const SHORT_CHUNK = 64;
+
+/**
+ * Yields to other fibers after each full chunk. A snapshot is enumerated
+ * synchronously, so without this a large join holds the thread for seconds,
+ * keeping other requests waiting and timeouts from firing. A chunk that is
+ * not full ends its stream, so the small joins of a bind join don't pay.
+ */
+const yieldPerChunk = (stream: S, chunkSize: number): S =>
+  Stream.mapArrayEffect(stream, (chunk) =>
+    chunk.length < chunkSize ? Effect.succeed(chunk) : Effect.as(Effect.yieldNow, chunk),
+  );
 
 const evalBgp = (patterns: ReadonlyArray<Ast.TriplePattern>, env: Env, initial: Bindings): S => {
   const snapshot = env.store.snapshotMatcher;
   const graph = singleGraph(env);
   if (snapshot !== undefined && Option.isSome(graph) && Array.isReadonlyArrayNonEmpty(patterns)) {
+    const chunkSize = env.short ? SHORT_CHUNK : SNAPSHOT_CHUNK;
     // One snapshot for the whole pattern, enumerated without a stream per solution.
     return Stream.unwrap(
       Effect.map(snapshot, (match) =>
-        Stream.fromIterable(joinSnapshot(match, graph.value, patterns, 0, initial), {
-          chunkSize: 1024,
-        }),
+        yieldPerChunk(
+          Stream.fromIterable(joinSnapshot(match, graph.value, patterns, initial), { chunkSize }),
+          chunkSize,
+        ),
       ),
     );
   }
@@ -254,7 +307,16 @@ const forEachFlat = <A, B>(
 const collect = (
   env: Env,
   pattern: Omit<Store.QuadPattern, 'graph'>,
-): E<ReadonlyArray<Term.Quad>> => Stream.runCollect(matchQuads(env, pattern));
+): E<ReadonlyArray<Term.Quad>> => {
+  const snapshot = env.store.snapshotMatcher;
+  const graph = singleGraph(env);
+  // Without a stream: a path closure collects the matches of every node it reaches.
+  return snapshot !== undefined && Option.isSome(graph)
+    ? Effect.map(snapshot, (match) =>
+        globalThis.Array.from(match({ ...pattern, graph: graph.value })),
+      )
+    : Stream.runCollect(matchQuads(env, pattern));
+};
 
 const iriValueSet = (list: ReadonlyArray<Term.NamedNode>) =>
   StringMap.setOf(list.map((namedNode) => namedNode.value));
@@ -545,7 +607,7 @@ const prepare = (
         nodes,
         (node) =>
           Effect.map(
-            Stream.runHead(evaluate(node.input, { ...env, context: bindings })),
+            Stream.runHead(evaluate(node.input, { ...env, context: bindings, short: true })),
             Option.isSome,
           ),
         { concurrency: 1 },
@@ -585,14 +647,6 @@ const Algebra_containsExists = (expression: Algebra.Expression): boolean => {
 // Joins
 // -----------------------------------------------------------------------------
 
-/** Operators that can be evaluated with an initial solution (bind join). */
-const bindable = (op: Algebra.Operation): boolean =>
-  Predicate.isTagged(op, 'Bgp') ||
-  Predicate.isTagged(op, 'Path') ||
-  // `SERVICE ?endpoint` is evaluated per solution once `?endpoint` is bound.
-  (Predicate.isTagged(op, 'Service') && Term.isVariable(op.name)) ||
-  (Predicate.isTagged(op, 'Join') && bindable(op.left) && bindable(op.right));
-
 /**
  * Evaluates a bindable operator with an initial solution. Plain branches
  * rather than `Match`: a bind join runs it once per solution of its left
@@ -609,9 +663,6 @@ const evalWith = (op: Algebra.Operation, env: Env, initial: Bindings): S => {
   if (Predicate.isTagged(op, 'Service')) return evalBoundService(op, env, initial);
   return Stream.die(new Cause.IllegalArgumentError('not bindable'));
 };
-
-const isUnit = (op: Algebra.Operation): boolean =>
-  Predicate.isTagged(op, 'Bgp') && Array.isReadonlyArrayEmpty(op.patterns);
 
 /** An index of solutions by the values of the variables bound in all of them. */
 /** The index key of a solution: its terms for `vars`, all of which it binds. */
@@ -753,12 +804,17 @@ const namedGraphs = (env: Env): E<ReadonlyArray<Term.NamedNode | Term.BlankNode>
     ? Stream.runCollect(env.store.graphs)
     : Effect.succeed(env.dataset.namedGraphs);
 
+const isNamedGraph = (env: Env, name: Term.NamedNode): E<boolean> =>
+  env.dataset.namedGraphs === 'all'
+    ? env.store.hasGraph(name)
+    : Effect.succeed(env.dataset.namedGraphs.some((graph) => graph.key === name.key));
+
 const evalGraph = (op: Algebra.Graph, env: Env): S => {
   const name = op.name;
   if (Term.isNamedNode(name)) {
     return Stream.unwrap(
-      Effect.map(namedGraphs(env), (graphs) =>
-        graphs.some((graph) => graph.key === name.key)
+      Effect.map(isNamedGraph(env, name), (exists) =>
+        exists
           ? evaluate(op.input, { ...env, graph: { _tag: 'NamedGraph', graph: name } })
           : Stream.empty,
       ),
@@ -1098,7 +1154,8 @@ const sliceInput = (op: Algebra.Slice, env: Env): S => {
 };
 
 const evalSlice = (op: Algebra.Slice, env: Env): S => {
-  const input = sliceInput(op, env);
+  const position = op.offset + (op.limit ?? Infinity);
+  const input = sliceInput(op, position < SNAPSHOT_CHUNK ? { ...env, short: true } : env);
   const dropped = op.offset > 0 ? Stream.drop(input, op.offset) : input;
   return op.limit !== undefined ? Stream.take(dropped, op.limit) : dropped;
 };

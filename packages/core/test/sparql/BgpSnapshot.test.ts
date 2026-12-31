@@ -34,6 +34,11 @@ const queries = [
   'SELECT * FROM ex:g0 FROM ex:g1 WHERE { ?a ?p ?o }',
   'SELECT * WHERE { ?a ex:age ?n OPTIONAL { ?a ex:knows ?b . ?b ex:age ?n } }',
   'SELECT * WHERE { ?a ex:knows ?b } ORDER BY ?a ?b LIMIT 5',
+  'SELECT * WHERE { ?a ex:age ?n OPTIONAL { ?b ex:age ?m . ?a ex:knows ?b FILTER (?m > ?n) } }',
+  'SELECT * WHERE { ?a ex:age ?n FILTER NOT EXISTS { ?b ex:age ?m . ?a ex:knows ?b FILTER (?m > ?n) } }',
+  'SELECT * WHERE { ex:p3 (ex:knows/ex:knows)* ?b }',
+  'SELECT * WHERE { ?a ^ex:knows|!ex:age ?b }',
+  'SELECT * WHERE { GRAPH ex:missing { ?a ?p ?o } }',
 ];
 
 const rows = (engine: Engine.SparqlEngineShape, query: string) =>

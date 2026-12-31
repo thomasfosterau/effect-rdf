@@ -217,6 +217,15 @@ export default defineConfig({
         files: ['packages/*/bench/**'],
         rules: { 'no-console': 'off' },
       },
+      // The server benchmark forks the server and times it over bare `node:http`:
+      // an `HttpClient`'s own work per request would be part of every latency.
+      {
+        files: ['packages/sparql-node/bench/**'],
+        rules: {
+          'effect/use-command-executor-service': 'off',
+          'effect/use-http-client-service': 'off',
+        },
+      },
       // Effect 4.1 ships HTTP, SQL, AI, the CLI, `FileSystem` / `Path` and
       // `Graph` only in its "unstable" tier: the marker states their
       // stability, it does not point at a stable alternative. These are the

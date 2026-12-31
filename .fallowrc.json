@@ -23,6 +23,7 @@
     "packages/core/src/xmp/*.ts",
     "packages/*/test/**/*.test.ts",
     "packages/core/bench/*/*.ts",
+    "packages/sparql-node/bench/*.ts",
     "packages/sparql-node/bin/*.mjs",
     "packages/domain/bin/*.mjs",
     // The scaffolder's checked-in output, which the type gate compiles.

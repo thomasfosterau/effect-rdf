@@ -44,6 +44,7 @@ import * as ProtocolErrors from './ProtocolErrors.ts';
 import * as ServerFormats from './ServerFormats.ts';
 import * as GraphStore from './GraphStore.ts';
 import { compress } from './internal/compress.ts';
+import { encodeBody } from './internal/encodeBody.ts';
 import * as Negotiate from './internal/negotiate.ts';
 import { prefetch, QueryTimeout } from './internal/prefetch.ts';
 import * as Options from './Options.ts';
@@ -142,7 +143,7 @@ const runQuery = Effect.fn('SparqlServer.query')(function* (
     const body = serializer.serializeStream(quads, {
       prefixes: PrefixMap.make(options.prefixes),
     });
-    return HttpServerResponse.stream(Stream.encodeText(body), {
+    return HttpServerResponse.stream(encodeBody(body), {
       contentType: charsetUtf8(serializer.format.mediaType),
     });
   }
@@ -180,7 +181,7 @@ const runQuery = Effect.fn('SparqlServer.query')(function* (
   if (Option.isNone(result)) return yield* ProtocolErrors.internal('Unexpected graph result');
 
   const body = codec.value.serialize(result.value);
-  return HttpServerResponse.stream(Stream.encodeText(body), {
+  return HttpServerResponse.stream(encodeBody(body), {
     contentType: charsetUtf8(codec.value.format.mediaType),
   });
 });
