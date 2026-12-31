@@ -196,6 +196,12 @@ back to the engine. The algebra types live in `Algebra` (with `format`,
 `transform`, `variables`, `certainVariables` helpers); internal variables
 (blank nodes, path steps, aggregates) start with `@`.
 
+### Entailment
+
+A store may have `basicGraphPattern`, which answers a whole basic graph pattern
+in place of matching its triples one by one. `/sparql/owl` uses it to answer
+queries [under OWL entailment](owl.md#queries-thomasfosteraueffect-rdfsparqlowl).
+
 ### Federation (`SERVICE`) and `LOAD`
 
 `EngineOptions.service` receives the endpoint IRI and the `Algebra.Service`

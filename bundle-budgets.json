@@ -1,7 +1,7 @@
 {
   "@thomasfosterau/effect-rdf": {
-    "gzip": 29700,
-    "unused": 21800
+    "gzip": 30100,
+    "unused": 24300
   },
   "@thomasfosterau/effect-rdf/canonicalization": {
     "gzip": 12300,
@@ -106,6 +106,30 @@
   "@thomasfosterau/effect-rdf/ntriples/NTriples": {
     "gzip": 10800,
     "unused": 19500
+  },
+  "@thomasfosterau/effect-rdf/owl": {
+    "gzip": 46700,
+    "unused": 24200
+  },
+  "@thomasfosterau/effect-rdf/owl/Axiom": {
+    "gzip": 200,
+    "unused": 0
+  },
+  "@thomasfosterau/effect-rdf/owl/ClassExpression": {
+    "gzip": 200,
+    "unused": 0
+  },
+  "@thomasfosterau/effect-rdf/owl/DataRange": {
+    "gzip": 200,
+    "unused": 0
+  },
+  "@thomasfosterau/effect-rdf/owl/Ontology": {
+    "gzip": 14200,
+    "unused": 23900
+  },
+  "@thomasfosterau/effect-rdf/owl/Reasoner": {
+    "gzip": 39400,
+    "unused": 24200
   },
   "@thomasfosterau/effect-rdf/rdfjson": {
     "gzip": 9600,
@@ -342,6 +366,14 @@
   "@thomasfosterau/effect-rdf/sparql/ai/Tools": {
     "gzip": 32100,
     "unused": 56200
+  },
+  "@thomasfosterau/effect-rdf/sparql/owl": {
+    "gzip": 51900,
+    "unused": 24600
+  },
+  "@thomasfosterau/effect-rdf/sparql/owl/OwlStore": {
+    "gzip": 51800,
+    "unused": 24600
   },
   "@thomasfosterau/effect-rdf/sparql/shacl": {
     "gzip": 64100,

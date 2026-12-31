@@ -113,9 +113,11 @@ effect-rdf ── Term · Dataset · Serialization · Formats · PrefixMap · Rd
  │   └─ /structured (a page's RDFa, microdata and JSON-LD, on /rdfa and /jsonld)
  ├─ /canonicalization (RDFC-1.0)
  ├─ /csvw (CSV on the Web)
+ ├─ /owl (OWL 2 DL reasoner) ←─ /sparql/owl
  ├─ /shacl ── SparqlConstraintEvaluator ←─ /sparql/shacl
  ├─ /sparql ── engine · protocol handler and client · QuadStore / QueryCapability ←─ /sparql/sql
  │   ├─ /shacl (SHACL-SPARQL: the evaluator for /shacl)
+ │   ├─ /owl (queries under OWL entailment, a store wrapped around another)
  │   ├─ /ai (effect/ai Toolkit and MCP tools over the engine)
  │   └─ /sql (driver-agnostic SQL store ←─ effect-sparql-<driver> backends, none yet)
  └─ /shex

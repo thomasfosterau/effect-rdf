@@ -354,7 +354,7 @@ export default defineConfig({
       // Measured hot paths that step a cursor or a fixpoint until a
       // condition holds: the lexers and parsers, the writers' scans, the
       // regex compiler and matcher, the isomorphism and entailment searches, the
-      // dataset index, IRI resolution, the inference rounds, the hash functions
+      // OWL tableau, the dataset index, IRI resolution, the inference rounds, the hash functions
       // and the canonicalisation that runs them in its inner loop. A plain
       // `for` / `while` is the fastest form and keeps the stop condition in
       // the loop header (see `bench`, `bench:turtle`, `bench:sparql`,
@@ -379,6 +379,7 @@ export default defineConfig({
           'packages/core/src/n3/internal/parser.ts',
           'packages/core/src/n3/internal/writer.ts',
           'packages/core/src/ntriples/internal/lineParser.ts',
+          'packages/core/src/owl/internal/**',
           'packages/core/src/rdfa/internal/processor.ts',
           'packages/core/src/rdfa/internal/writer.ts',
           'packages/core/src/rdfa/internal/xml.ts',
@@ -401,10 +402,16 @@ export default defineConfig({
         files: ['packages/core/src/canonicalization/internal/rdfc10.ts'],
         rules: { 'effect/yield-in-for-loop': 'off' },
       },
+      // The oracle for the OWL reasoner tries every interpretation of a few
+      // elements, hundreds of thousands for each ontology.
+      {
+        files: ['packages/core/test/owl/support/random.ts'],
+        rules: { 'effect/imperative-loops': 'off' },
+      },
       // String- and number-keyed maps on hot paths (SPARQL solution mappings,
       // hash joins and indexes; the N3 parser, writer, reasoner and
       // isomorphism; the JSON-LD active context; the RDFa list and label maps; the
-      // canonicalisation state) are native `Map`s: these keys
+      // OWL tableau and the names it answers with; the canonicalisation state) are native `Map`s: these keys
       // need no hashing, and a `MutableHashMap` lookup costs a `dual` call and
       // an `Option` each.
       {
@@ -419,11 +426,14 @@ export default defineConfig({
           'packages/core/src/n3/internal/lists.ts',
           'packages/core/src/n3/internal/parser.ts',
           'packages/core/src/n3/internal/writer.ts',
+          'packages/core/src/owl/**',
           'packages/core/src/rdfa/internal/processor.ts',
           'packages/core/src/rdfa/internal/writer.ts',
           'packages/core/src/rdfa/internal/xml.ts',
           'packages/core/src/structured/internal/microdata.ts',
           'packages/core/src/sparql/internal/stringMap.ts',
+          'packages/core/src/sparql/owl/internal/**',
+          'packages/core/test/owl/support/**',
         ],
         rules: { 'effect/avoid-native-object-helpers': 'off' },
       },

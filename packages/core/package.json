@@ -10,6 +10,7 @@
     "n-quads",
     "n-triples",
     "n3",
+    "owl",
     "rdf",
     "rdf-canon",
     "rdf-json",
@@ -57,6 +58,8 @@
     "./n3/*": "./src/n3/*.ts",
     "./ntriples": "./src/ntriples/index.ts",
     "./ntriples/*": "./src/ntriples/*.ts",
+    "./owl": "./src/owl/index.ts",
+    "./owl/*": "./src/owl/*.ts",
     "./rdfjson": "./src/rdfjson/index.ts",
     "./rdfjson/*": "./src/rdfjson/*.ts",
     "./rdfa": "./src/rdfa/index.ts",
@@ -73,6 +76,8 @@
     "./sparql/*": "./src/sparql/*.ts",
     "./sparql/ai": "./src/sparql/ai/index.ts",
     "./sparql/ai/*": "./src/sparql/ai/*.ts",
+    "./sparql/owl": "./src/sparql/owl/index.ts",
+    "./sparql/owl/*": "./src/sparql/owl/*.ts",
     "./sparql/shacl": "./src/sparql/shacl/index.ts",
     "./sparql/shacl/*": "./src/sparql/shacl/*.ts",
     "./sparql/sql": "./src/sparql/sql/index.ts",
@@ -128,6 +133,14 @@
       "./ntriples/*": {
         "types": "./dist/ntriples/*.d.mts",
         "default": "./dist/ntriples/*.mjs"
+      },
+      "./owl": {
+        "types": "./dist/owl/index.d.mts",
+        "default": "./dist/owl/index.mjs"
+      },
+      "./owl/*": {
+        "types": "./dist/owl/*.d.mts",
+        "default": "./dist/owl/*.mjs"
       },
       "./rdfjson": {
         "types": "./dist/rdfjson/index.d.mts",
@@ -192,6 +205,14 @@
       "./sparql/ai/*": {
         "types": "./dist/sparql/ai/*.d.mts",
         "default": "./dist/sparql/ai/*.mjs"
+      },
+      "./sparql/owl": {
+        "types": "./dist/sparql/owl/index.d.mts",
+        "default": "./dist/sparql/owl/index.mjs"
+      },
+      "./sparql/owl/*": {
+        "types": "./dist/sparql/owl/*.d.mts",
+        "default": "./dist/sparql/owl/*.mjs"
       },
       "./sparql/shacl": {
         "types": "./dist/sparql/shacl/index.d.mts",

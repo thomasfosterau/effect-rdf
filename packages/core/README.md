@@ -1,6 +1,6 @@
 # @thomasfosterau/effect-rdf
 
-An [RDF 1.2](https://www.w3.org/TR/rdf12-concepts/) / RDF-star toolkit for [Effect](https://effect.website) 4: the data model, parsers and serialisers for the common syntaxes, a SPARQL 1.1 / 1.2 engine, and SHACL and ShEx validation, checked against the W3C conformance suites.
+An [RDF 1.2](https://www.w3.org/TR/rdf12-concepts/) / RDF-star toolkit for [Effect](https://effect.website) 4: the data model, parsers and serialisers for the common syntaxes, a SPARQL 1.1 / 1.2 engine, an OWL 2 reasoner, and SHACL and ShEx validation, checked against the W3C conformance suites.
 
 > [!CAUTION]
 > Experimental and pre-1.0, largely written with Claude Code. The API may change between minor versions.
@@ -49,6 +49,7 @@ The root entry is the data model; each module is also its own subpath (`@thomasf
 | `/xmp`                                   | XMP packets; JPEG and PNG extraction                                                                              | [xmp](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/xmp.md)                           |
 | `/canonicalization`                      | RDF Dataset Canonicalization (RDFC-1.0): stable blank node labels and N-Quads to hash or sign                     | [canonicalization](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/canonicalization.md) |
 | `/csvw`                                  | CSV on the Web                                                                                                    | [csvw](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/csvw.md)                         |
+| `/owl`, `/sparql/owl`                    | An OWL 2 DL reasoner; SPARQL under OWL entailment                                                                 | [owl](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/owl.md)                           |
 | `/shacl`                                 | SHACL Core                                                                                                        | [shacl](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/shacl.md)                       |
 | `/sparql`, `/sparql/shacl`, `/sparql/ai` | SPARQL engine, results, builder, protocol handler and client; SHACL-SPARQL; `effect/ai` tools                     | [sparql](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/sparql.md)                     |
 | `/sparql/sql`                            | The SQL store and SPARQL-to-SQL translation                                                                       | [sparql-sql](https://github.com/thomasfosterau/effect-rdf/blob/trunk/packages/core/docs/sparql-sql.md)             |

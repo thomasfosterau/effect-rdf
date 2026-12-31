@@ -70,7 +70,9 @@ const subpathModules = (subpath: string) =>
 
 const parseFree = [
   ...flatModules,
-  ...['canonicalization', 'csvw', 'rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
+  ...['canonicalization', 'csvw', 'owl', 'rdfjson', 'shacl', 'sparql/owl', 'sparql/sql'].flatMap(
+    subpathModules,
+  ),
 ];
 const parsing = [
   'jsonld',
@@ -87,7 +89,9 @@ const readingXml = ['rdfa', 'rdfxml', 'sparql', 'sparql/ai', 'sparql/shacl', 'st
 const subpaths = Array.dedupe([...parsing, ...readingXml]);
 const xmlFree = [
   ...flatModules,
-  ...['canonicalization', 'csvw', 'rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
+  ...['canonicalization', 'csvw', 'owl', 'rdfjson', 'shacl', 'sparql/owl', 'sparql/sql'].flatMap(
+    subpathModules,
+  ),
   ...subpaths
     .filter((subpath) => !readingXml.includes(subpath))
     .map((subpath) => `${subpath}/index.ts`),
@@ -96,7 +100,9 @@ const xmlFree = [
 // Every entry but `/csvw`'s modules.
 const extFree = [
   ...flatModules,
-  ...['canonicalization', 'rdfjson', 'shacl', 'sparql/sql'].flatMap(subpathModules),
+  ...['canonicalization', 'owl', 'rdfjson', 'shacl', 'sparql/owl', 'sparql/sql'].flatMap(
+    subpathModules,
+  ),
   ...subpaths.map((subpath) => `${subpath}/index.ts`),
 ];
 

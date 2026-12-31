@@ -29,6 +29,7 @@ import * as Stream from 'effect/Stream';
 import * as Dataset from '../Dataset.ts';
 import * as Term from '../Term.ts';
 import type * as Algebra from './Algebra.ts';
+import type * as Ast from './Ast.ts';
 import * as StringMap from './internal/stringMap.ts';
 import type { Bindings } from './Bindings.ts';
 
@@ -129,6 +130,19 @@ export interface QueryCapability {
 }
 
 /**
+ * What `QuadStoreShape.basicGraphPattern` receives with the patterns.
+ *
+ * @since 0.9.0
+ * @category models
+ */
+export interface BasicGraphPatternContext {
+  readonly dataset: DatasetSpec;
+  readonly activeGraph: ActiveGraph;
+  /** The solution to extend: variables it binds are as good as constants. */
+  readonly bindings: Bindings;
+}
+
+/**
  * The interface implemented by storage backends.
  *
  * @since 0.1.0
@@ -167,6 +181,22 @@ export interface QuadStoreShape {
   ) => Effect.Effect<A, E | StoreError, R>;
   /** Native algebra evaluation, if supported. */
   readonly query?: QueryCapability;
+  /**
+   * Matches a whole basic graph pattern in place of the engine, which is what
+   * SPARQL lets an entailment regime redefine. The engine uses it for every
+   * pattern, steps of property paths and `DESCRIBE` included; `match` stays
+   * what the graph states, for updates to act on.
+   *
+   * Blank nodes of the query come as variables with names that start with
+   * `@`. The solutions must extend `context.bindings`, and may leave those
+   * variables out.
+   *
+   * @since 0.9.0
+   */
+  readonly basicGraphPattern?: (
+    patterns: ReadonlyArray<Ast.TriplePattern>,
+    context: BasicGraphPatternContext,
+  ) => Stream.Stream<Bindings, StoreError>;
   /**
    * Reads one consistent snapshot and matches patterns against it
    * synchronously, if the backend holds its quads in memory. The engine then
