@@ -161,6 +161,25 @@ describe('N3.parse', () => {
     }),
   );
 
+  it.effect('says when formulas, lists or blank nodes are nested too deeply', () =>
+    Effect.gen(function* () {
+      const depth = 20_000;
+      const messages = yield* Effect.forEach(
+        [
+          ['{ <a> <b> ', ' }'],
+          ['( ', ' )'],
+          ['[ <b> ', ' ]'],
+        ] as const,
+        ([open, close]) =>
+          Effect.flip(N3.parse(`<a> <b> ${open.repeat(depth)}<c>${close.repeat(depth)} .`)).pipe(
+            Effect.map((error) => error.message),
+          ),
+        { concurrency: 1 },
+      );
+      expect(messages).toEqual(['Nested too deeply', 'Nested too deeply', 'Nested too deeply']);
+    }),
+  );
+
   it.effect('reports syntax errors with positions', () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(N3.parse('@prefix : <http://e/> .\n:a :b .'));

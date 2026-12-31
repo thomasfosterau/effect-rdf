@@ -1305,8 +1305,12 @@ const grammarError = (
   tokens: ReadonlyArray<Tok>,
   error: ParseError.ParseError<SemanticError>,
 ): ShExCError => {
-  if (error.cause !== undefined) {
-    return { message: error.cause.message, offset: offsetOf(tokens, input, error.cause.at) };
+  if (Option.isSome(error.cause)) {
+    const { message, at } = error.cause.value;
+    return { message, offset: offsetOf(tokens, input, at) };
+  }
+  if (error.kind === 'TooDeep') {
+    return { message: 'nested too deeply', offset: offsetOf(tokens, input, error.offset) };
   }
   const token = tokens[error.offset];
   if (token?.type === 'ERROR') return { message: token.text, offset: token.start };

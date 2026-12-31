@@ -83,6 +83,16 @@ describe('ShExC', () => {
     }),
   );
 
+  it.effect('says when a schema is nested too deeply', () =>
+    Effect.gen(function* () {
+      const depth = 20_000;
+      const error = yield* Effect.flip(
+        ShExC.parse(`<http://a/S> ${'('.repeat(depth)}IRI${')'.repeat(depth)}`),
+      );
+      expect(error.message).toBe('nested too deeply');
+    }),
+  );
+
   it.effect('prints parseable ShExC', () =>
     Effect.gen(function* () {
       const schema = yield* ShExC.parse(schemaText);

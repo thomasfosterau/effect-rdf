@@ -35,8 +35,8 @@ catalog:
   # effect-rdf-domain's peer; the kernel the RDF encoding reads.
   '@thomasfosterau/effect-domain': ^0.2.0
   '@thomasfosterau/effect-ext': ^0.13.0
-  '@thomasfosterau/effect-parse': 0.6.2
-  '@thomasfosterau/effect-xml': 0.6.0
+  '@thomasfosterau/effect-parse': 0.11.0
+  '@thomasfosterau/effect-xml': 0.9.0
   '@types/n3': 1.26.6
   '@types/node': ^26.6.11
   # Must equal the vitest vite-plus bundles.
@@ -60,12 +60,11 @@ catalog:
 catalogs:
   peers:
     # Carets: a 0.x minor may break the API the grammars use, so each minor
-    # line is listed once the suites pass against it. 0.4 no longer loads the
-    # grammars and 0.7 changed the failure types: both fail the suites.
-    '@thomasfosterau/effect-parse': ^0.5.0 || ^0.6.0
-    # Each line from 0.3 to 0.6 passes the RDF/XML, XMP and SPARQL suites;
-    # 0.4 and later also accept effect-parse 0.6.
-    '@thomasfosterau/effect-xml': ^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0
+    # line is listed once it is known to work. The suites pass on 0.7, which
+    # changed the failure types, and on 0.11.
+    '@thomasfosterau/effect-parse': ^0.7.0 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0
+    # 0.9 is the first line that accepts effect-parse 0.7 or later.
+    '@thomasfosterau/effect-xml': ^0.9.0
     # 0.2 is the release the adapter is tested against; its `Locale` is what the RDF encoding reads.
     '@thomasfosterau/effect-domain': ^0.2.0
     # The CSVW processor uses only `UriTemplate`, which 0.4 to 0.8 and
