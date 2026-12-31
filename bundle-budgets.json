@@ -1,6 +1,6 @@
 {
   "@thomasfosterau/effect-rdf": {
-    "gzip": 25900,
+    "gzip": 29700,
     "unused": 21800
   },
   "@thomasfosterau/effect-rdf/csvw": {
@@ -446,6 +446,10 @@
   "@thomasfosterau/effect-rdf/Dataset": {
     "gzip": 8800,
     "unused": 19300
+  },
+  "@thomasfosterau/effect-rdf/Entailment": {
+    "gzip": 15000,
+    "unused": 22300
   },
   "@thomasfosterau/effect-rdf/Iri": {
     "gzip": 1900,

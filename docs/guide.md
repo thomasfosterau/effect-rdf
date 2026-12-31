@@ -106,7 +106,7 @@ program.pipe(Effect.provide(Observability));
 ## Architecture
 
 ```
-effect-rdf ── Term · Dataset · Serialization · Formats · PrefixMap · Rdfs · Isomorphism (root entry)
+effect-rdf ── Term · Dataset · Serialization · Formats · PrefixMap · Rdfs · Entailment · Isomorphism (root entry)
  ├─ syntaxes: /ntriples · /turtle · /n3 · /jsonld · /rdfxml · /rdfjson
  │   ├─ /xmp (on /rdfxml)
  │   ├─ /rdfa (HTML, XHTML, SVG and XML, through effect-xml)
@@ -132,7 +132,7 @@ form). `Dataset` is a persistent, indexed set of quads (Effect `HashMap`s
 with per-position indexes) with pattern matching, set operations, RDF list
 helpers and a `Schema`. `Isomorphism.isomorphic` compares datasets up to
 blank node renaming; `Rdfs` provides class/property reasoning and
-entailment; `Iri`, `PrefixMap`, `Namespace`, `Vocab` and `Xsd` cover IRIs,
+the RDFS closure; `Entailment` decides whether a graph follows from another; `Iri`, `PrefixMap`, `Namespace`, `Vocab` and `Xsd` cover IRIs,
 prefixes, vocabularies and datatypes; `RdfJs` converts to and from RDF/JS.
 
 ### Serialization interfaces

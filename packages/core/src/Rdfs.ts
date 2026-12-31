@@ -139,9 +139,10 @@ export const instancesOf = (
  */
 export interface EntailmentOptions {
   /**
-   * Include the RDF and RDFS axiomatic triples (RDF 1.1 Semantics §8.1.1 and
-   * §9.1) and the rules that make every resource an `rdfs:Resource` (rdf1,
-   * rdfs1, rdfs4a, rdfs4b, rdfs6, rdfs8, rdfs10, rdfs12, rdfs13). The
+   * Include the RDF and RDFS axiomatic triples (RDF 1.2 Semantics §8 and
+   * §9), the rules that make every resource an `rdfs:Resource` (rdf1, rdfs1,
+   * rdfs4a, rdfs4b, rdfs6, rdfs8, rdfs10, rdfs12, rdfs13) and the one that
+   * makes every triple term an `rdfs:Proposition` (rdfs14). The
    * `rdf:_n` axioms are added for the `rdf:_n` IRIs the graph uses, since
    * the family is infinite; rdfs1 covers the recognised datatypes of the
    * graph's literals. These produce many uninteresting triples; disabled by
@@ -158,7 +159,9 @@ export interface EntailmentOptions {
  * transitivity), rdfs7 (subproperty inheritance), rdfs9 (type inheritance),
  * rdfs11 (subClassOf transitivity), and — when `full` is set — the RDF and
  * RDFS axiomatic triples, rdf1, rdfs1, rdfs4a, rdfs4b, rdfs6, rdfs8, rdfs10,
- * rdfs12 and rdfs13. Literals never become subjects (no generalized RDF).
+ * rdfs12, rdfs13 and rdfs14. Literals never become subjects (no generalized
+ * RDF), though with `full` a triple term does. For what follows from the values
+ * of literals, see `Entailment`.
  *
  * @since 0.1.0
  * @category entailment
@@ -180,13 +183,14 @@ const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
 const iri = (curie: string): Term.NamedNode =>
   Term.namedNode(curie.startsWith('rdfs:') ? RDFS + curie.slice(5) : RDF + curie.slice(4));
 
-/** The finite RDF (§8.1.1) and RDFS (§9.1) axiomatic triples, as CURIEs. */
+/** The finite RDF (§8) and RDFS (§9) axiomatic triples, as CURIEs. */
 const axioms: ReadonlyArray<readonly [string, string, string]> = [
   ...[
     'rdf:type',
     'rdf:subject',
     'rdf:predicate',
     'rdf:object',
+    'rdf:reifies',
     'rdf:first',
     'rdf:rest',
     'rdf:value',
@@ -200,6 +204,7 @@ const axioms: ReadonlyArray<readonly [string, string, string]> = [
   ['rdf:subject', 'rdfs:domain', 'rdf:Statement'],
   ['rdf:predicate', 'rdfs:domain', 'rdf:Statement'],
   ['rdf:object', 'rdfs:domain', 'rdf:Statement'],
+  ['rdf:reifies', 'rdfs:domain', 'rdfs:Resource'],
   ['rdfs:member', 'rdfs:domain', 'rdfs:Resource'],
   ['rdf:first', 'rdfs:domain', 'rdf:List'],
   ['rdf:rest', 'rdfs:domain', 'rdf:List'],
@@ -216,6 +221,7 @@ const axioms: ReadonlyArray<readonly [string, string, string]> = [
   ['rdf:subject', 'rdfs:range', 'rdfs:Resource'],
   ['rdf:predicate', 'rdfs:range', 'rdfs:Resource'],
   ['rdf:object', 'rdfs:range', 'rdfs:Resource'],
+  ['rdf:reifies', 'rdfs:range', 'rdfs:Proposition'],
   ['rdfs:member', 'rdfs:range', 'rdfs:Resource'],
   ['rdf:first', 'rdfs:range', 'rdfs:Resource'],
   ['rdf:rest', 'rdfs:range', 'rdf:List'],
@@ -230,12 +236,30 @@ const axioms: ReadonlyArray<readonly [string, string, string]> = [
   ['rdfs:ContainerMembershipProperty', 'rdfs:subClassOf', 'rdf:Property'],
   ['rdfs:isDefinedBy', 'rdfs:subPropertyOf', 'rdfs:seeAlso'],
   ['rdfs:Datatype', 'rdfs:subClassOf', 'rdfs:Class'],
+  ['rdfs:Proposition', 'rdfs:subClassOf', 'rdfs:Resource'],
 ];
 
-const isMembershipProperty = (term: Term.Term): term is Term.NamedNode =>
+/**
+ * Whether a term is one of `rdf:_1`, `rdf:_2`, ….
+ *
+ * @internal
+ */
+export const isMembershipProperty = (term: Term.Term): term is Term.NamedNode =>
   Term.isNamedNode(term) &&
   term.value.startsWith(RDF) &&
   /^_[1-9][0-9]*$/.test(term.value.slice(RDF.length));
+
+/**
+ * The axiomatic triples of RDF alone, less the `rdf:_n` ones.
+ *
+ * @internal
+ */
+export const rdfAxioms = (): ReadonlyArray<Term.Quad> =>
+  axioms
+    .filter(([, path, output]) => path === 'rdf:type' && output.startsWith('rdf:'))
+    .map(
+      ([text, path, output]) => new Term.Quad(iri(text), iri(path), iri(output), Term.defaultGraph),
+    );
 
 /** The axioms, the `rdf:_n` axioms for the `rdf:_n` the graph uses, and rdfs1. */
 const axiomQuads = (input: Dataset.Dataset, graph: Term.Graph): ReadonlyArray<Term.Quad> => {
@@ -267,6 +291,20 @@ const axiomQuads = (input: Dataset.Dataset, graph: Term.Graph): ReadonlyArray<Te
   ];
 };
 
+/** What the terms of a quad are, whatever they are used for: rdf1, rdfs4a, rdfs4b and rdfs14. */
+const termTypes = (quad: Term.Quad): ReadonlyArray<readonly [Term.Subject, Term.NamedNode]> => [
+  [quad.predicate, rdf.Property],
+  ...[quad.subject, ...Option.toArray(asSubject(quad.object))].flatMap(
+    (term): ReadonlyArray<readonly [Term.Subject, Term.NamedNode]> =>
+      Term.isTriple(term)
+        ? [
+            [term, rdfs.Resource],
+            [term, rdfs.Proposition],
+          ]
+        : [[term, rdfs.Resource]],
+  ),
+];
+
 const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): Dataset.Dataset => {
   let ds = full ? Dataset.union(input, Dataset.fromIterable(axiomQuads(input, graph))) : input;
   const callback = (subject: Term.Subject, predicate: Term.Predicate, options: Term.Object) =>
@@ -289,11 +327,7 @@ const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): D
       all.forEach((quad) => {
         const { subject, predicate, object: options } = quad;
         const os = asSubject(options);
-        if (full) {
-          add(predicate, rdf.type, rdf.Property);
-          add(subject, rdf.type, rdfs.Resource);
-          addFrom(os, rdf.type, rdfs.Resource);
-        }
+        if (full) termTypes(quad).forEach(([term, cls]) => add(term, rdf.type, cls));
         // rdfs2 / rdfs3
         Dataset.objectsOf(ds, predicate, rdfs.domain, graph).forEach((data) =>
           add(subject, rdf.type, data),
