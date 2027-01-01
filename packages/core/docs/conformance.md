@@ -52,15 +52,18 @@ manifests and data:
 
 - **Syntax**: 574 / 574 (SPARQL 1.0, 1.1 query and update, 1.2) — every
   positive test also round-trips through `Generator.print`.
-- **Evaluation**: 771 / 771 runnable query, update and CSV/TSV result tests
+- **Evaluation**: 775 / 775 runnable query, update and CSV/TSV result tests
   (SPARQL 1.0, 1.1, 1.2). Result sets are compared up to blank node renaming
   (numeric literals by value); ordered results check the `ORDER BY` keys.
   The 40 `sparql11/entailment` tests that hold under RDF, RDFS or D entailment
   query the data's `Rdfs.closure`. The 47 that hold under OWL 2 Direct Semantics,
   26 of them under nothing weaker, query it through `/sparql/owl`'s `OwlStore`.
-  Skipped (11): 4 RIF tests, whose rule documents the suite does not include,
-  and `sparql11/service` (7; federation needs remote endpoints, so these run
-  over HTTP below).
+  The 4 that hold under RIF entailment query it through `/sparql/rif`'s
+  `RifStore`: three name documents of the RIF test suite below, and `rif01`'s
+  comes from a copy in [Sesame](https://github.com/ansell/openrdf-sesame). `rif04`
+  imports an OWL ontology, which is read under RDFS (`owlProfiles: 'rdfs'`).
+  Skipped (7): `sparql11/service` (federation needs remote endpoints, so these
+  run over HTTP below).
 - **Evaluation over HTTP** (`test/sparql/HttpEvalConformance.test.ts`): 705 / 705
   runnable tests pass with each test's data loaded into an
   in-process server and every query sent by the client, with results parsed
@@ -103,6 +106,16 @@ They live in `@thomasfosterau/effect-sparql-node`'s tests
 `test/owl/Differential.test.ts` compares the reasoner with a brute-force search of small models on
 random ontologies, and each list it gives (instances, superclasses, values, …) with asking about
 every candidate in turn.
+
+**RIF** (`/rif`): `test/rif/conformance.test.ts` runs the 46 RIF Core cases of the
+[W3C RIF test suite](https://www.w3.org/2005/rules/wiki/Test) from the copy in
+[fockes_reasoner](https://github.com/WhiteGobo/fockes_reasoner) (`.test-suites/rif-tests`); w3.org has it
+only as an archive. 41 pass: every entailment, syntax and import test but the 5 that are about graphs
+interpreted as OWL, which are skipped. `Modeling_Brain_Anatomy` imports an OWL ontology too, and
+passes with it read under RDFS. Three mistakes in the suite's files are corrected as they are read,
+each listed in `test/rif/support/suite.ts`: a datatype that doesn't exist, and two calls of
+`func:substring` that count from 0. Under the RDFS profile, what follows from a graph alone is
+compared with `Rdfs.closure`.
 
 **SHACL-SPARQL** (`/sparql/shacl`): the W3C SHACL test suite (`.test-suites/data-shapes`, or
 `$RDF_TEST_SUITES`): all **22 / 22** SHACL-SPARQL tests (`sparql/`: node,

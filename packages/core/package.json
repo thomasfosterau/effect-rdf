@@ -17,6 +17,7 @@
     "rdf-star",
     "rdfa",
     "rdfxml",
+    "rif",
     "shacl",
     "shex",
     "sparql",
@@ -68,6 +69,8 @@
     "./structured/*": "./src/structured/*.ts",
     "./rdfxml": "./src/rdfxml/index.ts",
     "./rdfxml/*": "./src/rdfxml/*.ts",
+    "./rif": "./src/rif/index.ts",
+    "./rif/*": "./src/rif/*.ts",
     "./shacl": "./src/shacl/index.ts",
     "./shacl/*": "./src/shacl/*.ts",
     "./shex": "./src/shex/index.ts",
@@ -78,6 +81,8 @@
     "./sparql/ai/*": "./src/sparql/ai/*.ts",
     "./sparql/owl": "./src/sparql/owl/index.ts",
     "./sparql/owl/*": "./src/sparql/owl/*.ts",
+    "./sparql/rif": "./src/sparql/rif/index.ts",
+    "./sparql/rif/*": "./src/sparql/rif/*.ts",
     "./sparql/shacl": "./src/sparql/shacl/index.ts",
     "./sparql/shacl/*": "./src/sparql/shacl/*.ts",
     "./sparql/sql": "./src/sparql/sql/index.ts",
@@ -174,6 +179,14 @@
         "types": "./dist/rdfxml/*.d.mts",
         "default": "./dist/rdfxml/*.mjs"
       },
+      "./rif": {
+        "types": "./dist/rif/index.d.mts",
+        "default": "./dist/rif/index.mjs"
+      },
+      "./rif/*": {
+        "types": "./dist/rif/*.d.mts",
+        "default": "./dist/rif/*.mjs"
+      },
       "./shacl": {
         "types": "./dist/shacl/index.d.mts",
         "default": "./dist/shacl/index.mjs"
@@ -213,6 +226,14 @@
       "./sparql/owl/*": {
         "types": "./dist/sparql/owl/*.d.mts",
         "default": "./dist/sparql/owl/*.mjs"
+      },
+      "./sparql/rif": {
+        "types": "./dist/sparql/rif/index.d.mts",
+        "default": "./dist/sparql/rif/index.mjs"
+      },
+      "./sparql/rif/*": {
+        "types": "./dist/sparql/rif/*.d.mts",
+        "default": "./dist/sparql/rif/*.mjs"
       },
       "./sparql/shacl": {
         "types": "./dist/sparql/shacl/index.d.mts",

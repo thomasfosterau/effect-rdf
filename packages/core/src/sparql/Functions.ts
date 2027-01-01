@@ -582,7 +582,7 @@ const castBoolean = ({
 const integerOf = (num: V.Num): bigint => {
   if (num.kind === 0) return num.v;
   if (num.kind === 1)
-    return BigInt(BigDecimal.format(BigDecimal.truncate(num.v)).split('.')[0] ?? '0');
+    return BigInt(Xsd.canonicalDecimal(BigDecimal.truncate(num.v)).split('.')[0] ?? '0');
   if (!Number.isFinite(num.v)) return V.fail('Cannot cast NaN/INF to integer');
   return BigInt(Math.trunc(num.v));
 };

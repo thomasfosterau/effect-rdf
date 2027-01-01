@@ -20,7 +20,7 @@ import { EvaluationError } from '../Errors.ts';
 import * as Expression from '../Expression.ts';
 import type * as Store from '../Store.ts';
 import { bindable, isUnit } from './bindJoin.ts';
-import { bindQuad, ground, type GroundPattern, groundPattern, unify } from './patterns.ts';
+import { bindQuad, ground, groundPattern, joinSnapshot, unify } from './patterns.ts';
 import * as StringMap from './stringMap.ts';
 import * as V from './values.ts';
 
@@ -138,53 +138,6 @@ const singleGraph = (env: Env): Option.Option<Term.Graph> => {
   if (def === 'default') return Option.some(Term.defaultGraph);
   if (def === 'union' || def.length !== 1) return Option.none();
   return Array.head(def);
-};
-
-/** A pattern being joined: the solution it extends and the quads left to try. */
-interface JoinLevel {
-  readonly group: GroundPattern;
-  readonly bindings: Bindings;
-  readonly quads: Iterator<Term.Quad>;
-}
-
-/**
- * The solutions of the patterns joined in order, enumerated lazily and depth
- * first. One iterator over a stack of levels, as nested `Iterable.flatMap`s
- * cost more per solution than the index lookups do.
- */
-const joinSnapshot = (
-  match: (pattern: Store.QuadPattern) => Iterable<Term.Quad>,
-  graph: Term.Graph,
-  patterns: Array.NonEmptyReadonlyArray<Ast.TriplePattern>,
-  initial: Bindings,
-): Iterable<Bindings> => {
-  const open = (pattern: Ast.TriplePattern, bindings: Bindings): JoinLevel => {
-    const group = groundPattern(pattern, bindings);
-    return { group, bindings, quads: match({ ...group.quad, graph })[Symbol.iterator]() };
-  };
-  return {
-    [Symbol.iterator]: () => {
-      const levels: Array<JoinLevel> = [open(Array.headNonEmpty(patterns), initial)];
-      return {
-        next: (): IteratorResult<Bindings> => {
-          for (;;) {
-            const level = levels[levels.length - 1];
-            if (level === undefined) return { done: true, value: undefined };
-            const quad = level.quads.next();
-            if (quad.done === true) {
-              levels.pop();
-              continue;
-            }
-            const bound = bindQuad(level.group, level.bindings, quad.value);
-            if (Result.isFailure(bound)) continue;
-            const pattern = patterns[levels.length];
-            if (pattern === undefined) return { done: false, value: bound.success };
-            levels.push(open(pattern, bound.success));
-          }
-        },
-      };
-    },
-  };
 };
 
 /** The most solutions a snapshot join computes before passing them on. */

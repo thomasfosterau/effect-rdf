@@ -171,6 +171,30 @@
     "gzip": 4700,
     "unused": 100
   },
+  "@thomasfosterau/effect-rdf/rif": {
+    "gzip": 53000,
+    "unused": 100700
+  },
+  "@thomasfosterau/effect-rdf/rif/Combination": {
+    "gzip": 900,
+    "unused": 100
+  },
+  "@thomasfosterau/effect-rdf/rif/Document": {
+    "gzip": 300,
+    "unused": 100
+  },
+  "@thomasfosterau/effect-rdf/rif/Loader": {
+    "gzip": 500,
+    "unused": 100
+  },
+  "@thomasfosterau/effect-rdf/rif/Reasoner": {
+    "gzip": 49700,
+    "unused": 100600
+  },
+  "@thomasfosterau/effect-rdf/rif/RifXml": {
+    "gzip": 14100,
+    "unused": 22400
+  },
   "@thomasfosterau/effect-rdf/shacl": {
     "gzip": 33100,
     "unused": 26700
@@ -374,6 +398,14 @@
   "@thomasfosterau/effect-rdf/sparql/owl/OwlStore": {
     "gzip": 51800,
     "unused": 24600
+  },
+  "@thomasfosterau/effect-rdf/sparql/rif": {
+    "gzip": 51700,
+    "unused": 100600
+  },
+  "@thomasfosterau/effect-rdf/sparql/rif/RifStore": {
+    "gzip": 51600,
+    "unused": 100600
   },
   "@thomasfosterau/effect-rdf/sparql/shacl": {
     "gzip": 64100,
