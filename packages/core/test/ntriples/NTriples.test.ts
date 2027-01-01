@@ -162,3 +162,16 @@ describe('blank node label encoding', () => {
     expect(encoded.every(Lexical.isBlankNodeLabel)).toBe(true);
   });
 });
+
+it.effect('refuses a predicate that is not an IRI, from unchecked input', () =>
+  Effect.gen(function* () {
+    const iri = Term.namedNode('http://example.org/a');
+    const errors = yield* Effect.forEach(
+      [Term.blankNode('b'), Term.literal('c')],
+      (predicate) =>
+        Effect.flip(NTriples.serialize([Object.assign(Term.quad(iri, iri, iri), { predicate })])),
+      { concurrency: 1 },
+    );
+    expect(errors.every((error) => error.message.includes('Cannot serialise'))).toBe(true);
+  }),
+);

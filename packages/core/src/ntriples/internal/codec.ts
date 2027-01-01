@@ -188,7 +188,7 @@ const formatValid = (term: Term.Term): string => {
 
 const formatQuad = (syntax: Syntax, quad: Term.Quad): string => {
   const subject = formatValid(quad.subject);
-  const predicate = formatValid(quad.predicate);
+  const predicate = Term.isNamedNode(quad.predicate) ? formatValid(quad.predicate) : '';
   const object = formatValid(quad.object);
   return subject !== '' && predicate !== '' && object !== '' && Term.isDefaultGraph(quad.graph)
     ? `${subject} ${predicate} ${object} .\n`

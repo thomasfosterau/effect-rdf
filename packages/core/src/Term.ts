@@ -631,6 +631,10 @@ export const isGroundTerm = (input: unknown): input is GroundTerm =>
  */
 export const isLanguageTagged = (self: Literal): boolean => self.language !== '';
 
+/** `isQuad`, also for a quad made by another copy of this library. */
+const isAnyQuad = (self: Term | Quad): self is Quad =>
+  self instanceof Quad || (!(self instanceof TermBase) && isTagged(self, 'Quad'));
+
 /**
  * Whether a triple or quad mentions a blank node anywhere, including inside
  * nested triple terms.
@@ -639,7 +643,7 @@ export const isLanguageTagged = (self: Literal): boolean => self.language !== ''
  * @category predicates
  */
 export const hasBlankNodes = (self: Term | Quad): boolean => {
-  if (isQuad(self)) {
+  if (isAnyQuad(self)) {
     return hasBlankNodes(self.subject) || hasBlankNodes(self.object) || hasBlankNodes(self.graph);
   }
   return (
@@ -655,7 +659,7 @@ export const hasBlankNodes = (self: Term | Quad): boolean => {
  * @category predicates
  */
 export const isGround = (self: Term | Quad): boolean =>
-  isQuad(self) || isTriple(self)
+  isAnyQuad(self) || isTriple(self)
     ? isGround(self.subject) &&
       isGround(self.predicate) &&
       isGround(self.object) &&

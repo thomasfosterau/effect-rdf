@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@effect/vitest';
+import { describe, expect, it, vi } from '@effect/vitest';
 import * as Array from 'effect/Array';
 import * as Equal from 'effect/Equal';
 import * as Hash from 'effect/Hash';
@@ -22,6 +22,17 @@ describe('Term', () => {
     // RDF 1.2 canonical N-Triples escapes U+FFFE and U+FFFF
     expect(Term.literal('\u0000\b\u007f￾￿').key).toBe('"\\u0000\\b\\u007F\\uFFFE\\uFFFF"');
     expect(Term.literal('hi', { language: 'ar', direction: 'rtl' }).key).toBe('"hi"@ar--rtl');
+  });
+  it('looks for blank nodes and variables in quads of another copy of the library', async () => {
+    vi.resetModules();
+    const { Term: Other } = await import('../src/index.ts');
+    const iri = Other.namedNode('http://example.org/a');
+    const blank = Other.quad(Other.blankNode('b'), iri, iri);
+    const pattern = Object.assign(Other.quad(iri, iri, iri), { object: Other.variable('v') });
+    expect(blank).not.toBeInstanceOf(Term.Quad);
+    expect(Term.hasBlankNodes(blank)).toBe(true);
+    expect(Term.isGround(blank)).toBe(true);
+    expect(Term.isGround(pattern)).toBe(false);
   });
   it('mapTerms keeps a statement whose terms all map to themselves', () => {
     const inner = Term.triple(Term.blankNode('b'), ex('p'), ex('o'));
