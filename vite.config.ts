@@ -37,6 +37,8 @@ export default defineConfig({
       '**/node_modules/**',
       '**/test/fixtures/**',
       '.test-suites/**',
+      // Plain JavaScript over packages installed only there
+      'comparison/**',
     ],
     extends: [recommended, effect.configs.recommended],
     plugins: ['eslint', 'typescript', 'unicorn', 'oxc', 'import', 'promise', 'jsdoc'],
@@ -161,6 +163,18 @@ export default defineConfig({
           'packages/core/src/sparql/sql/Translation.ts',
         ],
         rules: { 'effect/prefer-option-over-null': 'off' },
+      },
+      // The dataset's index and the parts of it not built yet: read for every
+      // pattern matched and, in the index, compared for every quad.
+      {
+        files: ['packages/core/src/Dataset.ts', 'packages/core/src/internal/quadIndex.ts'],
+        rules: { 'effect/prefer-option-over-null': 'off' },
+      },
+      // The term guards take `unknown`, and the functions beside them call the
+      // guards with terms.
+      {
+        files: ['packages/core/src/Term.ts'],
+        rules: { 'effect/no-known-value-widening': 'off' },
       },
       // Build/test configs are evaluated by Vite and Vitest in bare Node,
       // before any Effect runtime exists — there is no `Config` provider to
@@ -370,6 +384,7 @@ export default defineConfig({
           'packages/core/src/canonicalization/internal/codePoints.ts',
           'packages/core/src/canonicalization/internal/rdfc10.ts',
           'packages/core/src/internal/hash.ts',
+          'packages/core/src/internal/quadIndex.ts',
           'packages/core/src/internal/regex.ts',
           'packages/core/src/n3/Isomorphism.ts',
           'packages/core/src/n3/Mapping.ts',
@@ -411,12 +426,16 @@ export default defineConfig({
       // String- and number-keyed maps on hot paths (SPARQL solution mappings,
       // hash joins and indexes; the N3 parser, writer, reasoner and
       // isomorphism; the JSON-LD active context; the RDFa list and label maps; the
-      // OWL tableau and the names it answers with; the canonicalisation state) are native `Map`s: these keys
+      // OWL tableau and the names it answers with; the canonicalisation state; the dataset's term
+      // numbers and batches of updates; blank node labels; the Turtle writer's plan) are native `Map`s: these keys
       // need no hashing, and a `MutableHashMap` lookup costs a `dual` call and
       // an `Option` each.
       {
         files: [
+          'packages/core/src/Dataset.ts',
+          'packages/core/src/Isomorphism.ts',
           'packages/core/src/canonicalization/internal/rdfc10.ts',
+          'packages/core/src/internal/quadIndex.ts',
           'packages/core/src/jsonld/JsonLd.ts',
           'packages/core/src/jsonld/internal/compact.ts',
           'packages/core/src/jsonld/internal/context.ts',
@@ -431,6 +450,7 @@ export default defineConfig({
           'packages/core/src/rdfa/internal/writer.ts',
           'packages/core/src/rdfa/internal/xml.ts',
           'packages/core/src/structured/internal/microdata.ts',
+          'packages/core/src/turtle/internal/writer.ts',
           'packages/core/src/sparql/internal/stringMap.ts',
           'packages/core/src/sparql/owl/internal/**',
           'packages/core/test/owl/support/**',
@@ -481,6 +501,7 @@ export default defineConfig({
           'packages/core/src/Term.ts',
           'packages/core/src/n3/internal/parser.ts',
           'packages/core/src/n3/internal/writer.ts',
+          'packages/core/src/ntriples/Lexical.ts',
           'packages/core/src/sparql/internal/lexer.ts',
           'packages/core/src/sparql/sql/Translation.ts',
         ],

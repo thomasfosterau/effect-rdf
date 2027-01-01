@@ -10,6 +10,7 @@ import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
+import * as Dataset from '../../Dataset.ts';
 import * as Term from '../../Term.ts';
 import { type NodeMap, generateNodeMap } from './flatten.ts';
 import {
@@ -296,13 +297,11 @@ export const fromRdf = (quads: Iterable<Term.Quad>, options: FromRdfOptions): Ar
     MutableHashSet.MutableHashSet<string>
   > = {};
   const nilUsages: globalThis.Record<string, Array<Usage>> = {};
-  const seen = MutableHashSet.empty<string>();
   const compoundLiterals =
     Option.isSome(options.rdfDirection) && options.rdfDirection.value === 'compound-literal';
-  Iterable.forEach(quads, (quad) => {
-    // One `add` per quad: a duplicate leaves the size unchanged.
-    const before = MutableHashSet.size(seen);
-    if (MutableHashSet.size(MutableHashSet.add(seen, quad.key)) === before) return;
+  // A dataset holds no duplicates
+  const distinct = Dataset.isDataset(quads) ? quads : Dataset.fromIterable(quads);
+  Iterable.forEach(distinct, (quad) => {
     const name = termId(quad.graph);
     const nodeMap = getOrInit(graphMap, name, () => ({}));
     const compoundMap = getOrInit(compoundLiteralSubjects, name, () => MutableHashSet.empty());

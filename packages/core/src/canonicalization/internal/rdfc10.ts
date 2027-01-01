@@ -9,7 +9,7 @@ import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Lexical from '../../ntriples/Lexical.ts';
 import * as Term from '../../Term.ts';
-import { compareCodePoints } from './codePoints.ts';
+import { sortCodePoints } from './codePoints.ts';
 
 /** A term of a quad: a blank node's label, or any other term's canonical N-Quads form. */
 interface Component {
@@ -120,7 +120,7 @@ const hashFirstDegree = (
   const lines = statements.map(({ subject, predicate, object, graph }) =>
     [write(subject), predicate, write(object), ...graph.map(write), '.\n'].join(' '),
   );
-  return hash(Array.sort(lines, compareCodePoints).join(''));
+  return hash(sortCodePoints(lines).join(''));
 };
 
 /** Hash Related Blank Node. */

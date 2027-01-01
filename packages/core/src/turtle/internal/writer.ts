@@ -12,8 +12,6 @@ import { commonPrefixes, rdf, xsd } from '../../Vocab.ts';
 import * as Lexical from '../../ntriples/Lexical.ts';
 import * as Array from 'effect/Array';
 import * as Iterable from 'effect/Iterable';
-import * as MutableHashMap from 'effect/MutableHashMap';
-import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Predicate from 'effect/Predicate';
@@ -192,39 +190,35 @@ type Annotation =
 
 const isIdAnnotation = Predicate.isTagged('Id');
 
-type StringSet = MutableHashSet.MutableHashSet<string>;
+type StringSet = Set<string>;
 
 interface GraphPlan {
   readonly graph: Term.Graph;
-  readonly bySubject: MutableHashMap.MutableHashMap<string, Array<Term.Quad>>;
-  readonly subjects: MutableHashMap.MutableHashMap<string, Term.Subject>;
+  readonly bySubject: Map<string, Array<Term.Quad>>;
+  readonly subjects: Map<string, Term.Subject>;
   /** Blank nodes rendered inline as `[ ... ]` at their single reference. */
   readonly inline: StringSet;
   /** List heads rendered as `( ... )`, with their items. */
-  readonly lists: MutableHashMap.MutableHashMap<string, ReadonlyArray<Term.Object>>;
+  readonly lists: Map<string, ReadonlyArray<Term.Object>>;
   /** Blank nodes consumed as list cells (including heads). */
   readonly listCells: StringSet;
   /** Annotations keyed by the asserted quad's key. */
-  readonly annotations: MutableHashMap.MutableHashMap<string, Array<Annotation>>;
+  readonly annotations: Map<string, Array<Annotation>>;
   /** Blank reifiers rendered inside `{| ... |}` blocks. */
   readonly blockReifiers: StringSet;
   /** Reifiers referenced as `~ id`. */
   readonly idReifiers: StringSet;
   /** Blank reifiers rendered as `<< s p o >>` subjects. */
-  readonly reifiedSubjects: MutableHashMap.MutableHashMap<string, Term.Triple>;
+  readonly reifiedSubjects: Map<string, Term.Triple>;
   /** Quads represented by syntax (annotations, lists) rather than written out (by identity). */
   readonly consumed: WeakSet<Term.Quad>;
 }
 
 /** Appends `value` to the list at `key`, creating the list on first use. */
-const pushAt = <V>(
-  map: MutableHashMap.MutableHashMap<string, Array<V>>,
-  key: string,
-  value: V,
-): void => {
-  const list = MutableHashMap.get(map, key);
+const pushAt = <V>(map: Map<string, Array<V>>, key: string, value: V): void => {
+  const list = Option.fromUndefinedOr(map.get(key));
   if (Option.isSome(list)) list.value.push(value);
-  else MutableHashMap.set(map, key, [value]);
+  else map.set(key, [value]);
 };
 
 /**
@@ -236,8 +230,8 @@ const groupBy = <V>(
   values: ReadonlyArray<V>,
   keyOf: (value: V) => string,
   onFirst: (value: V, key: string) => void = () => undefined,
-): MutableHashMap.MutableHashMap<string, Array<V>> => {
-  const groups = MutableHashMap.empty<string, Array<V>>();
+): Map<string, Array<V>> => {
+  const groups = new Map<string, Array<V>>();
   let lastKey = '';
   let last: Array<V> = [];
   values.forEach((value) => {
@@ -246,13 +240,13 @@ const groupBy = <V>(
       last.push(value);
       return;
     }
-    const found = MutableHashMap.get(groups, key);
+    const found = Option.fromUndefinedOr(groups.get(key));
     if (Option.isSome(found)) {
       found.value.push(value);
       last = found.value;
     } else {
       last = [value];
-      MutableHashMap.set(groups, key, last);
+      groups.set(key, last);
       onFirst(value, key);
     }
     lastKey = key;
@@ -261,10 +255,7 @@ const groupBy = <V>(
 };
 
 /** The list at `key`, or an empty one. */
-const listAt = <V>(
-  map: MutableHashMap.MutableHashMap<string, Array<V>>,
-  key: string,
-): ReadonlyArray<V> => Option.getOrElse(MutableHashMap.get(map, key), () => []);
+const listAt = <V>(map: Map<string, Array<V>>, key: string): ReadonlyArray<V> => map.get(key) ?? [];
 
 /** A declared prefix, with its index among the declarations. */
 interface PrefixCandidate {
@@ -292,12 +283,12 @@ export class Writer {
   private readonly usedPrefixes: Array<boolean> = [];
   /** The prefixes, longest namespace first (in declaration order for equal lengths). */
   private readonly byLength: ReadonlyArray<PrefixCandidate>;
-  private readonly blanks = MutableHashMap.empty<string, BlankInfo>();
+  private readonly blanks = new Map<string, BlankInfo>();
   /** The keys of the quads written, built when the first reifier is planned. */
   private assertedKeys: Option.Option<StringSet> = Option.none();
   private plan!: GraphPlan;
-  private readonly labels = MutableHashMap.empty<string, string>();
-  private rendered: StringSet = MutableHashSet.empty();
+  private readonly labels = new Map<string, string>();
+  private rendered: StringSet = new Set();
 
   readonly options: WriterOptions;
   private readonly quads: ReadonlyArray<Term.Quad>;
@@ -306,10 +297,10 @@ export class Writer {
     this.options = options;
     this.quads = quads;
     this.relabel = relabel;
-    const declared = MutableHashMap.empty<string, string>();
+    const declared = new Map<string, string>();
     if (options.autoPrefixes) {
       Array.forEach(detectPrefixes(quads, options.baseIri), ([path, ns]) => {
-        MutableHashMap.set(declared, path, ns);
+        declared.set(path, ns);
       });
     }
     if (Option.isSome(options.prefixes)) {
@@ -321,10 +312,10 @@ export class Writer {
             ([query, other]) => other === ns && query !== path,
           ),
           ([query]) => {
-            MutableHashMap.remove(declared, query);
+            declared.delete(query);
           },
         );
-        MutableHashMap.set(declared, path, ns);
+        declared.set(path, ns);
       });
     }
     this.prefixes = Array.filter(
@@ -345,11 +336,11 @@ export class Writer {
       checkQuad(quad, this.options.trig);
       this.index(quad);
     });
-    const names = MutableHashMap.empty<string, Term.Graph>();
+    const names = new Map<string, Term.Graph>();
     const byGraph = groupBy(
       this.quads,
       (quad) => quad.graph.key,
-      (quad, key) => MutableHashMap.set(names, key, quad.graph),
+      (quad, key) => names.set(key, quad.graph),
     );
     const graphs = Array.sort(
       Array.fromIterable(names),
@@ -366,8 +357,8 @@ export class Writer {
 
   private asserted(): StringSet {
     if (Option.isSome(this.assertedKeys)) return this.assertedKeys.value;
-    const keys: StringSet = MutableHashSet.empty();
-    this.quads.forEach((quad) => MutableHashSet.add(keys, quad.key));
+    const keys: StringSet = new Set();
+    this.quads.forEach((quad) => keys.add(quad.key));
     this.assertedKeys = Option.some(keys);
     return keys;
   }
@@ -396,7 +387,7 @@ export class Writer {
   }
 
   private info(blankNode: Term.BlankNode): BlankInfo {
-    const found = MutableHashMap.get(this.blanks, blankNode.value);
+    const found = Option.fromUndefinedOr(this.blanks.get(blankNode.value));
     if (Option.isSome(found)) return found.value;
     const info: BlankInfo = {
       objectRefs: [],
@@ -405,7 +396,7 @@ export class Writer {
       subjectGraph: Option.none(),
       manyGraphs: false,
     };
-    MutableHashMap.set(this.blanks, blankNode.value, info);
+    this.blanks.set(blankNode.value, info);
     return info;
   }
 
@@ -440,34 +431,29 @@ export class Writer {
     quads: ReadonlyArray<Term.Quad>,
     demoted: StringSet,
   ): GraphPlan {
-    const subjects = MutableHashMap.empty<string, Term.Subject>();
+    const subjects = new Map<string, Term.Subject>();
     const bySubject = groupBy(
       quads,
       (quad) => quad.subject.key,
-      (quad, key) => MutableHashMap.set(subjects, key, quad.subject),
+      (quad, key) => subjects.set(key, quad.subject),
     );
     const consumed = new WeakSet<Term.Quad>();
 
     // Blank nodes referenced exactly once (as an object, in this graph), rendered inline.
-    const inline: StringSet = MutableHashSet.empty();
+    const inline: StringSet = new Set();
     quads.forEach((quad) => {
       const options = quad.object;
-      if (
-        !Term.isBlankNode(options) ||
-        MutableHashSet.has(demoted, options.value) ||
-        !this.isLocal(options, graph)
-      )
+      if (!Term.isBlankNode(options) || demoted.has(options.value) || !this.isLocal(options, graph))
         return;
       const refs = this.info(options).objectRefs;
-      if (refs.length === 1 && refs[0]?.graph.key === graph.key)
-        MutableHashSet.add(inline, options.value);
+      if (refs.length === 1 && refs[0]?.graph.key === graph.key) inline.add(options.value);
     });
 
     // Well-formed collections.
-    const lists = MutableHashMap.empty<string, ReadonlyArray<Term.Object>>();
-    const listCells: StringSet = MutableHashSet.empty();
+    const lists = new Map<string, ReadonlyArray<Term.Object>>();
+    const listCells: StringSet = new Set();
     const listShape = (label: string): Option.Option<readonly [Term.Object, Term.Object]> => {
-      if (!MutableHashSet.has(inline, label)) return Option.none();
+      if (!inline.has(label)) return Option.none();
       const own = listAt(bySubject, `_:${label}`);
       if (own.length !== 2) return Option.none();
       const first = Array.findFirst(own, (quad) => quad.predicate.value === RDF_FIRST);
@@ -490,15 +476,15 @@ export class Writer {
       }
       const items: Array<Term.Object> = [];
       const cells: Array<string> = [];
-      const visited: StringSet = MutableHashSet.empty();
+      const visited: StringSet = new Set();
       let current: string = label;
       let ok = false;
       for (;;) {
         const shape = listShape(current);
-        if (Option.isNone(shape) || MutableHashSet.has(visited, current)) break;
+        if (Option.isNone(shape) || visited.has(current)) break;
         const [item, next] = shape.value;
         cells.push(current);
-        MutableHashSet.add(visited, current);
+        visited.add(current);
         items.push(item);
         if (Term.isNamedNode(next) && next.value === RDF_NIL) {
           ok = true;
@@ -508,9 +494,9 @@ export class Writer {
         current = next.value;
       }
       if (!ok) return;
-      MutableHashMap.set(lists, label, items);
+      lists.set(label, items);
       Array.forEach(cells, (cell) => {
-        MutableHashSet.add(listCells, cell);
+        listCells.add(cell);
         Array.forEach(listAt(bySubject, `_:${cell}`), (quad) => {
           consumed.add(quad);
         });
@@ -518,13 +504,13 @@ export class Writer {
     });
 
     // Annotations and reified-triple subjects.
-    const annotations = MutableHashMap.empty<string, Array<Annotation>>();
-    const blockReifiers: StringSet = MutableHashSet.empty();
-    const reifiedSubjects = MutableHashMap.empty<string, Term.Triple>();
-    const idReifiers: StringSet = MutableHashSet.empty();
+    const annotations = new Map<string, Array<Annotation>>();
+    const blockReifiers: StringSet = new Set();
+    const reifiedSubjects = new Map<string, Term.Triple>();
+    const idReifiers: StringSet = new Set();
     /** A blank reifier of nothing else, described only here: written as a block or a subject. */
     const isStandalone = (blankNode: Term.BlankNode): boolean =>
-      !MutableHashSet.has(demoted, blankNode.value) &&
+      !demoted.has(blankNode.value) &&
       this.isLocal(blankNode, graph) &&
       Array.isReadonlyArrayEmpty(this.info(blankNode).objectRefs) &&
       listAt(bySubject, blankNode.key).filter(
@@ -537,23 +523,21 @@ export class Writer {
       const subject = quad.subject;
       if (Term.isTriple(subject)) return;
       const assertedKey = new Term.Quad(triple.subject, triple.predicate, triple.object, graph).key;
-      const isAsserted = MutableHashSet.has(this.asserted(), assertedKey);
+      const isAsserted = this.asserted().has(assertedKey);
       if (Term.isBlankNode(subject) && isStandalone(subject)) {
         consumed.add(quad);
         if (isAsserted) {
-          MutableHashSet.add(blockReifiers, subject.value);
+          blockReifiers.add(subject.value);
           pushAt(annotations, assertedKey, { _tag: 'Block', reifier: subject });
         } else {
-          MutableHashMap.set(reifiedSubjects, subject.value, triple);
+          reifiedSubjects.set(subject.value, triple);
         }
       } else if (
         isAsserted &&
-        (Term.isNamedNode(subject) ||
-          (!MutableHashSet.has(inline, subject.value) &&
-            !MutableHashSet.has(listCells, subject.value)))
+        (Term.isNamedNode(subject) || (!inline.has(subject.value) && !listCells.has(subject.value)))
       ) {
         consumed.add(quad);
-        if (Term.isBlankNode(subject)) MutableHashSet.add(idReifiers, subject.value);
+        if (Term.isBlankNode(subject)) idReifiers.add(subject.value);
         pushAt(annotations, assertedKey, { _tag: 'Id', reifier: subject });
       }
     });
@@ -575,25 +559,22 @@ export class Writer {
 
   private writeGraph(graph: Term.Graph, quads: ReadonlyArray<Term.Quad>, level: number): string {
     // Inline blank nodes and lists that rendering did not reach are written out, and re-planned
-    const demoted: StringSet = MutableHashSet.empty();
+    const demoted: StringSet = new Set();
     let out = '';
     for (;;) {
       this.plan = this.planGraph(graph, quads, demoted);
-      this.rendered = MutableHashSet.empty();
+      this.rendered = new Set();
       out = this.renderGraph(level);
-      const before = MutableHashSet.size(demoted);
+      const before = demoted.size;
       Iterable.forEach(this.plan.inline, (label) => {
-        if (
-          !MutableHashSet.has(this.rendered, label) &&
-          !MutableHashSet.has(this.plan.listCells, label)
-        ) {
-          MutableHashSet.add(demoted, label);
+        if (!this.rendered.has(label) && !this.plan.listCells.has(label)) {
+          demoted.add(label);
         }
       });
-      Iterable.forEach(MutableHashMap.keys(this.plan.lists), (label) => {
-        if (!MutableHashSet.has(this.rendered, label)) MutableHashSet.add(demoted, label);
+      Iterable.forEach(this.plan.lists.keys(), (label) => {
+        if (!this.rendered.has(label)) demoted.add(label);
       });
-      if (MutableHashSet.size(demoted) === before) break;
+      if (demoted.size === before) break;
     }
     return out;
   }
@@ -601,20 +582,20 @@ export class Writer {
   private renderGraph(level: number): string {
     const plan = this.plan;
     const unsorted = Array.filter(
-      Array.fromIterable(MutableHashMap.values(plan.subjects)),
+      Array.fromIterable(plan.subjects.values()),
       (value) =>
         !(
           Term.isBlankNode(value) &&
-          (MutableHashSet.has(plan.inline, value.value) ||
-            MutableHashSet.has(plan.listCells, value.value) ||
-            MutableHashSet.has(plan.blockReifiers, value.value))
+          (plan.inline.has(value.value) ||
+            plan.listCells.has(value.value) ||
+            plan.blockReifiers.has(value.value))
         ),
     );
     const roots = Array.sort(unsorted, compareTerms);
     const blocks = Array.flatMap(roots, (root): ReadonlyArray<string> => {
       const quads = listAt(plan.bySubject, root.key).filter((quad) => !plan.consumed.has(quad));
       const reified = Term.isBlankNode(root)
-        ? MutableHashMap.get(plan.reifiedSubjects, root.value)
+        ? Option.fromUndefinedOr(plan.reifiedSubjects.get(root.value))
         : Option.none<Term.Triple>();
       const head = Option.isSome(reified) ? this.reifiedTriple(reified.value) : this.term(root);
       if (Array.isReadonlyArrayEmpty(quads)) {
@@ -623,7 +604,7 @@ export class Writer {
       if (
         Term.isBlankNode(root) &&
         Option.isNone(reified) &&
-        !MutableHashSet.has(plan.idReifiers, root.value) &&
+        !plan.idReifiers.has(root.value) &&
         Array.isReadonlyArrayEmpty(this.info(root).objectRefs) &&
         this.isLocal(root, plan.graph)
       ) {
@@ -642,24 +623,25 @@ export class Writer {
   /** Renders `p o, o ; p o` with continuation lines at `level`. */
   private predicateObjectList(quads: ReadonlyArray<Term.Quad>, level: number): string {
     const byPredicate = groupBy(quads, (quad) => quad.predicate.value);
-    const predicates = Array.sort(
-      byPredicate,
-      Order.mapInput(byVerb, ([path]: readonly [string, Array<Term.Quad>]) => path),
-    );
-    const parts = predicates.map(([path, list]) => {
-      const objects = Array.sort(
-        list,
-        Order.mapInput(compareTerms, (quad: Term.Quad) => quad.object),
-      ).map((quad) => this.objectWithAnnotations(quad, level));
-      const verb = path === RDF_TYPE ? 'a' : this.iri(path);
-      return `${verb} ${objects.join(', ')}`;
-    });
-    return parts.join(` ;\n${this.pad(level)}`);
+    const separator = ` ;\n${this.pad(level)}`;
+    let out = '';
+    for (const [path, list] of Array.sort(byPredicate, byPredicateIri)) {
+      if (out !== '') out += separator;
+      out += path === RDF_TYPE ? 'a' : this.iri(path);
+      let before = ' ';
+      for (const quad of list.length < 2 ? list : Array.sort(list, byObject)) {
+        out += before + this.objectWithAnnotations(quad, level);
+        before = ', ';
+      }
+    }
+    return out;
   }
 
   private objectWithAnnotations(quad: Term.Quad, level: number): string {
     let out = this.object(quad.object, level);
-    const annotations = MutableHashMap.get(this.plan.annotations, quad.key);
+    // A quad's key is built only when there are annotations to look up
+    if (this.plan.annotations.size === 0) return out;
+    const annotations = Option.fromUndefinedOr(this.plan.annotations.get(quad.key));
     if (Option.isNone(annotations)) return out;
     // An annotation block directly after a reifier would describe that
     // reifier, so blocks come first, then bare `~`, then `~ id`.
@@ -699,20 +681,17 @@ export class Writer {
 
   private object(options: Term.Object, level: number): string {
     if (Term.isBlankNode(options)) {
-      const items = MutableHashMap.get(this.plan.lists, options.value);
-      if (Option.isSome(items) && !MutableHashSet.has(this.rendered, options.value)) {
-        MutableHashSet.add(this.rendered, options.value);
+      const items = Option.fromUndefinedOr(this.plan.lists.get(options.value));
+      if (Option.isSome(items) && !this.rendered.has(options.value)) {
+        this.rendered.add(options.value);
         const rendered = items.value.map((item) => this.object(item, level));
         const oneLine = `( ${rendered.join(' ')} )`;
         return oneLine.length <= 80 && !oneLine.includes('\n')
           ? oneLine
           : `(\n${rendered.map((raw) => this.pad(level + 1) + raw).join('\n')}\n${this.pad(level)})`;
       }
-      if (
-        MutableHashSet.has(this.plan.inline, options.value) &&
-        !MutableHashSet.has(this.rendered, options.value)
-      ) {
-        MutableHashSet.add(this.rendered, options.value);
+      if (this.plan.inline.has(options.value) && !this.rendered.has(options.value)) {
+        this.rendered.add(options.value);
         const own = listAt(this.plan.bySubject, options.key).filter(
           (quad) => !this.plan.consumed.has(quad),
         );
@@ -757,10 +736,10 @@ export class Writer {
   /** Output labels are assigned in order of first appearance. */
   private label(value: string): string {
     if (!this.relabel) return Lexical.blankNodeLabel(value);
-    const found = MutableHashMap.get(this.labels, value);
+    const found = Option.fromUndefinedOr(this.labels.get(value));
     if (Option.isSome(found)) return found.value;
-    const label = `b${MutableHashMap.size(this.labels)}`;
-    MutableHashMap.set(this.labels, value, label);
+    const label = `b${this.labels.size}`;
+    this.labels.set(value, label);
     return label;
   }
 
@@ -839,6 +818,11 @@ const compareTerms: Order.Order<Term.Term> = (left, right) => {
   return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
 };
 
+const byObject: Order.Order<Term.Quad> = (left, right) => compareTerms(left.object, right.object);
+
+const byPredicateIri: Order.Order<readonly [string, unknown]> = (left, right) =>
+  byVerb(left[0], right[0]);
+
 /** Prefix declarations by prefix name. */
 export const byPrefixName: Order.Order<readonly [string, string]> = Order.mapInput(
   Order.String,
@@ -846,10 +830,7 @@ export const byPrefixName: Order.Order<readonly [string, string]> = Order.mapInp
 );
 
 /** Counts the namespaces of the IRIs in `term` (and in its datatype and triple terms). */
-const countNamespaces = (
-  term: Term.Term,
-  counts: MutableHashMap.MutableHashMap<string, { count: number }>,
-): void => {
+const countNamespaces = (term: Term.Term, counts: Map<string, { count: number }>): void => {
   // Plain guards rather than a `Match`: this runs for every term of every quad
   if (Term.isNamedNode(term)) {
     const largest = Math.max(term.value.lastIndexOf('#'), term.value.lastIndexOf('/'));
@@ -861,9 +842,9 @@ const countNamespaces = (
     ) {
       return;
     }
-    const found = MutableHashMap.get(counts, ns);
+    const found = Option.fromUndefinedOr(counts.get(ns));
     if (Option.isSome(found)) found.value.count += 1;
-    else MutableHashMap.set(counts, ns, { count: 1 });
+    else counts.set(ns, { count: 1 });
   } else if (Term.isLiteral(term)) {
     if (term.language === '' && term.datatype.value !== Term.XSD_STRING) {
       countNamespaces(term.datatype, counts);
@@ -876,7 +857,7 @@ const countNamespaces = (
 };
 
 /** Well-known namespaces by IRI, with their usual prefixes. */
-const knownPrefixes = MutableHashMap.fromIterable(
+const knownPrefixes = new Map(
   Record.toEntries(commonPrefixes).map(([path, ns]): readonly [string, string] => [ns, path]),
 );
 
@@ -890,7 +871,7 @@ const detectPrefixes = (
 ): Array<readonly [string, string]> => {
   // Namespaces under the base IRI are better written as relative IRIs.
   const baseDir = Option.map(baseIri, (iri) => iri.slice(0, iri.lastIndexOf('/') + 1));
-  const counts = MutableHashMap.empty<string, { count: number }>();
+  const counts = new Map<string, { count: number }>();
   quads.forEach((quad) => {
     countNamespaces(quad.subject, counts);
     countNamespaces(quad.predicate, counts);
@@ -904,7 +885,7 @@ const detectPrefixes = (
       Order.mapInput(Order.String, ([ns]: readonly [string, { count: number }]) => ns),
     ),
     ([ns, { count }]): ReadonlyArray<readonly [string, string]> => {
-      const name = MutableHashMap.get(knownPrefixes, ns);
+      const name = Option.fromUndefinedOr(knownPrefixes.get(ns));
       if (Option.isSome(name)) return [[name.value, ns]];
       if (Option.isSome(baseDir) && baseDir.value.includes('//') && ns.startsWith(baseDir.value)) {
         return [];

@@ -10,8 +10,6 @@ import * as Array from 'effect/Array';
 import { dual } from 'effect/Function';
 import * as Iterable from 'effect/Iterable';
 import * as HashMap from 'effect/HashMap';
-import * as MutableHashMap from 'effect/MutableHashMap';
-import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Predicate from 'effect/Predicate';
@@ -19,7 +17,7 @@ import * as Dataset from './Dataset.ts';
 import * as Term from './Term.ts';
 
 /** Blank node labels, by blank node label. */
-type Labels = MutableHashMap.MutableHashMap<string, string>;
+type Labels = Map<string, string>;
 
 const fnv = (text: string): string => {
   let h1 = 0x811c9dc5;
@@ -51,8 +49,7 @@ const quadBlankNodes = (quad: Term.Quad): ReadonlyArray<string> => {
   return out;
 };
 
-const labelOf = (labels: Labels, node: string): string =>
-  Option.getOrElse(MutableHashMap.get(labels, node), () => '');
+const labelOf = (labels: Labels, node: string): string => labels.get(node) ?? '';
 
 /**
  * A quad's signature for one of its blank nodes, compiled once: text, and in
@@ -65,12 +62,12 @@ type Template = ReadonlyArray<string | number>;
 const compile = (
   term: Term.Term,
   self: string,
-  index: MutableHashMap.MutableHashMap<string, number>,
+  index: Map<string, number>,
   out: Array<string | number>,
 ): void => {
   if (Term.isBlankNode(term)) {
     if (term.value === self) out.push('@self');
-    else out.push(Option.getOrElse(MutableHashMap.get(index, term.value), () => '@'));
+    else out.push(index.get(term.value) ?? '@');
   } else if (Term.isTriple(term)) {
     out.push('<<');
     compile(term.subject, self, index, out);
@@ -80,11 +77,7 @@ const compile = (
   } else out.push(term.key);
 };
 
-const template = (
-  quad: Term.Quad,
-  self: string,
-  index: MutableHashMap.MutableHashMap<string, number>,
-): Template => {
+const template = (quad: Term.Quad, self: string, index: Map<string, number>): Template => {
   const out: Array<string | number> = [];
   compile(quad.subject, self, index, out);
   out.push(` ${quad.predicate.key} `);
@@ -95,36 +88,39 @@ const template = (
 };
 
 /** A template with the blank nodes' labels filled in. */
-const render = (target: Template, labels: ReadonlyArray<string>): string =>
-  target.map((part) => (Predicate.isString(part) ? part : `@${labels[part] ?? ''}`)).join('');
+const render = (target: Template, labels: ReadonlyArray<string>): string => {
+  let out = '';
+  for (const part of target) out += Predicate.isString(part) ? part : `@${labels[part] ?? ''}`;
+  return out;
+};
+
+/** `Array.sort` by `Order.String`, without a call per comparison. */
+const sortStrings = (values: Array<string>): Array<string> =>
+  values.length < 2 ? values : values.toSorted();
 
 interface Partition {
   readonly nodes: ReadonlyArray<string>;
   readonly labels: Labels;
-  readonly byNode: MutableHashMap.MutableHashMap<string, Array<Term.Quad>>;
+  readonly byNode: Map<string, Array<Term.Quad>>;
 }
 
 /** The quads a blank node occurs in. */
 const quadsOf = (partition: Partition, node: string): ReadonlyArray<Term.Quad> =>
-  Option.getOrElse(MutableHashMap.get(partition.byNode, node), () => []);
+  partition.byNode.get(node) ?? [];
 
 const refine = (quads: ReadonlyArray<Term.Quad>): Partition => {
-  const byNode = MutableHashMap.empty<string, Array<Term.Quad>>();
+  const byNode = new Map<string, Array<Term.Quad>>();
   quads.forEach((quad) => {
     quadBlankNodes(quad).forEach((quadBlankNode) => {
-      const list = MutableHashMap.get(byNode, quadBlankNode);
+      const list = Option.fromUndefinedOr(byNode.get(quadBlankNode));
       if (Option.isSome(list)) list.value.push(quad);
-      else MutableHashMap.set(byNode, quadBlankNode, [quad]);
+      else byNode.set(quadBlankNode, [quad]);
     });
   });
-  const nodes = Array.fromIterable(MutableHashMap.keys(byNode));
-  const index = MutableHashMap.fromIterable(
-    nodes.map((node, position) => [node, position] as const),
-  );
+  const nodes = Array.fromIterable(byNode.keys());
+  const index = new Map(nodes.map((node, position) => [node, position] as const));
   const templates = nodes.map((node) =>
-    Option.getOrElse(MutableHashMap.get(byNode, node), () => []).map((quad) =>
-      template(quad, node, index),
-    ),
+    (byNode.get(node) ?? []).map((quad) => template(quad, node, index)),
   );
   let labels: ReadonlyArray<string> = nodes.map(() => '');
   let classes = 1;
@@ -133,13 +129,10 @@ const refine = (quads: ReadonlyArray<Term.Quad>): Partition => {
     const current = labels;
     const next = templates.map((ts, position) =>
       fnv(
-        `${current[position] ?? ''}|${Array.sort(
-          ts.map((target) => render(target, current)),
-          Order.String,
-        ).join('\n')}`,
+        `${current[position] ?? ''}|${sortStrings(ts.map((target) => render(target, current))).join('\n')}`,
       ),
     );
-    const nextClasses = MutableHashSet.size(MutableHashSet.fromIterable(next));
+    const nextClasses = new Set(next).size;
     labels = next;
     if (nextClasses === classes) break;
     classes = nextClasses;
@@ -147,9 +140,7 @@ const refine = (quads: ReadonlyArray<Term.Quad>): Partition => {
   const final = labels;
   return {
     nodes,
-    labels: MutableHashMap.fromIterable(
-      nodes.map((node, position) => [node, final[position] ?? ''] as const),
-    ),
+    labels: new Map(nodes.map((node, position) => [node, final[position] ?? ''] as const)),
     byNode,
   };
 };
@@ -158,33 +149,30 @@ const refine = (quads: ReadonlyArray<Term.Quad>): Partition => {
 const renameBlankNodes = (quad: Term.Quad, mapping: Labels): Term.Quad =>
   Term.mapTerms(quad, (target) =>
     Term.isBlankNode(target)
-      ? new Term.BlankNode(
-          Option.getOrElse(MutableHashMap.get(mapping, target.value), () => target.value),
-        )
+      ? new Term.BlankNode(mapping.get(target.value) ?? target.value)
       : target,
   );
 
 const rename = (quad: Term.Quad, mapping: Labels): string => renameBlankNodes(quad, mapping).key;
 
 /** The blank nodes of a partition grouped by label, in order. */
-const groupsOf = (partition: Partition): MutableHashMap.MutableHashMap<string, Array<string>> => {
-  const groups = MutableHashMap.empty<string, Array<string>>();
+const groupsOf = (partition: Partition): Map<string, Array<string>> => {
+  const groups = new Map<string, Array<string>>();
   partition.nodes.forEach((node) => {
     const labelOfText = labelOf(partition.labels, node);
-    const group = MutableHashMap.get(groups, labelOfText);
+    const group = Option.fromUndefinedOr(groups.get(labelOfText));
     if (Option.isSome(group)) group.value.push(node);
-    else MutableHashMap.set(groups, labelOfText, [node]);
+    else groups.set(labelOfText, [node]);
   });
   return groups;
 };
 
 /** The class of `node`: the nodes of `groups` with its label in `labels`. */
 const classOf = (
-  groups: MutableHashMap.MutableHashMap<string, ReadonlyArray<string>>,
+  groups: Map<string, ReadonlyArray<string>>,
   labels: Labels,
   node: string,
-): ReadonlyArray<string> =>
-  Option.getOrElse(MutableHashMap.get(groups, labelOf(labels, node)), () => []);
+): ReadonlyArray<string> => groups.get(labelOf(labels, node)) ?? [];
 
 /**
  * The public result of `bijection`: an immutable `HashMap`, copied once
@@ -214,7 +202,7 @@ export const bijection = (
   if (groundMissing) return Option.none();
   const bBlank = Array.filter(Array.fromIterable(that), (quad) => Term.hasBlankNodes(quad));
   if (aBlank.length !== bBlank.length) return Option.none();
-  if (Array.isReadonlyArrayEmpty(aBlank)) return Option.some(toHashMap(MutableHashMap.empty()));
+  if (Array.isReadonlyArrayEmpty(aBlank)) return Option.some(toHashMap(new Map()));
 
   const firstPartition = refine(aBlank);
   const secondPartition = refine(bBlank);
@@ -225,13 +213,16 @@ export const bijection = (
   const sameClasses = !Iterable.some(
     groupsA,
     ([line, gradients]) =>
-      !Option.exists(MutableHashMap.get(groupsB, line), (gb) => gb.length === gradients.length),
+      !Option.exists(
+        Option.fromUndefinedOr(groupsB.get(line)),
+        (gb) => gb.length === gradients.length,
+      ),
   );
   if (!sameClasses) return Option.none();
 
-  const target = MutableHashSet.fromIterable(bBlank.map((quad) => quad.key));
-  const mapping: Labels = MutableHashMap.empty();
-  const used = MutableHashSet.empty<string>();
+  const target = new Set(bBlank.map((quad) => quad.key));
+  const mapping: Labels = new Map();
+  const used = new Set<string>();
   // Assign unambiguous nodes first, then search the rest smallest class first.
   const order = Array.sort(
     firstPartition.nodes,
@@ -243,10 +234,8 @@ export const bijection = (
 
   const consistent = (node: string): boolean =>
     !quadsOf(firstPartition, node).some((quad) => {
-      const complete = quadBlankNodes(quad).every((quadBlankNode) =>
-        MutableHashMap.has(mapping, quadBlankNode),
-      );
-      return complete && !MutableHashSet.has(target, rename(quad, mapping));
+      const complete = quadBlankNodes(quad).every((quadBlankNode) => mapping.has(quadBlankNode));
+      return complete && !target.has(rename(quad, mapping));
     });
 
   // Iterative depth-first search (graphs can have many thousands of blank nodes).
@@ -261,10 +250,10 @@ export const bijection = (
       break;
     }
     const candidates = classOf(groupsB, firstPartition.labels, node);
-    const previous = MutableHashMap.get(mapping, node);
+    const previous = Option.fromUndefinedOr(mapping.get(node));
     if (Option.isSome(previous)) {
-      MutableHashMap.remove(mapping, node);
-      MutableHashSet.remove(used, previous.value);
+      mapping.delete(node);
+      used.delete(previous.value);
     }
     let next = cursors[difference] ?? 0;
     let advanced = false;
@@ -272,15 +261,15 @@ export const bijection = (
       const candidate = candidates[next];
       if (candidate === undefined) break;
       next++;
-      if (MutableHashSet.has(used, candidate)) continue;
-      MutableHashMap.set(mapping, node, candidate);
-      MutableHashSet.add(used, candidate);
+      if (used.has(candidate)) continue;
+      mapping.set(node, candidate);
+      used.add(candidate);
       if (consistent(node)) {
         advanced = true;
         break;
       }
-      MutableHashMap.remove(mapping, node);
-      MutableHashSet.remove(used, candidate);
+      mapping.delete(node);
+      used.delete(candidate);
     }
     cursors[difference] = next;
     if (advanced) cursors.push(0);
@@ -322,8 +311,8 @@ export const relabel = (self: Dataset.Dataset, prefix = 'c'): Dataset.Dataset =>
     nodes,
     Order.mapInput(Order.String, (text: string) => labelOf(labels, text)),
   );
-  const mapping: Labels = MutableHashMap.fromIterable(
+  const mapping: Labels = new Map(
     sorted.map((name, index) => [name, `${prefix}${index}`] as const),
   );
-  return Dataset.map(self, (quad) => renameBlankNodes(quad, mapping));
+  return Dataset.mapInjective(self, (quad) => renameBlankNodes(quad, mapping));
 };

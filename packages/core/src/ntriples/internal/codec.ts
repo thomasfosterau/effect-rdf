@@ -5,7 +5,6 @@ import * as Term from '../../Term.ts';
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
-import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
@@ -139,61 +138,70 @@ export interface SerializeOptions extends Serialization.SerializeOptions {
 
 class SerializeFailure extends Error {}
 
-// Shared IRIs (predicates, datatypes) recur in every quad: validate each object once.
-const writableIris = new WeakSet<Term.NamedNode>();
-
 const checkIri = (term: Term.NamedNode): void => {
-  if (writableIris.has(term)) return;
   if (!Lexical.isWritableIri(term.value)) {
     throw new SerializeFailure(`Invalid or relative IRI ${term.key}`);
   }
-  writableIris.add(term);
 };
 
-// Built once: `checkIris` runs for every term of every quad serialised.
-const checkIris: (term: Term.Term) => void = Match.type<Term.Term>().pipe(
-  Match.withReturnType<void>(),
-  Match.tag('NamedNode', checkIri),
-  Match.tag('Literal', (term) => {
+// Plain guards rather than a `Match` here and in `formatGraph`: they run for every quad written.
+const checkIris = (term: Term.Term): void => {
+  if (Term.isNamedNode(term)) checkIri(term);
+  else if (Term.isLiteral(term)) {
     if (!Lexical.isWritableLanguage(term)) {
       throw new SerializeFailure(`Invalid language tag or direction in ${term.key}`);
     }
-    checkIris(term.datatype);
-  }),
-  Match.tag('Triple', (term) => {
+    checkIri(term.datatype);
+  } else if (Term.isTriple(term)) {
     checkIris(term.subject);
     checkIris(term.predicate);
     checkIris(term.object);
-  }),
-  Match.orElse(() => undefined),
-);
+  }
+};
 
-// Built once: `formatQuad` runs it for every quad serialised.
-const formatGraph = Match.fn(
-  (quad: Term.Quad, _syntax: Syntax, _triple: string) => quad.graph,
-).pipe(
-  Match.withReturnType<string>(),
-  Match.tag('DefaultGraph', (_graph, _quad, _syntax, triple) => `${triple} .\n`),
-  Match.tag('NamedNode', 'BlankNode', (graph, quad, syntax, triple) => {
-    if (!syntax.quads) {
-      throw new SerializeFailure(
-        `${syntax.name} cannot represent quads in named graphs: ${quad.key}`,
-      );
-    }
-    // An IRI or blank node always has an N-Triples form
-    return `${triple} ${Option.getOrElse(Lexical.formatTerm(graph), () => '')} .\n`;
-  }),
-  Match.orElse((_graph, quad) => {
-    throw new SerializeFailure(`Invalid graph term in ${quad.key}`);
-  }),
-);
+const formatGraph = (quad: Term.Quad, syntax: Syntax, triple: string): string => {
+  const { graph } = quad;
+  if (Term.isDefaultGraph(graph)) return `${triple} .\n`;
+  if (!Term.isResource(graph)) throw new SerializeFailure(`Invalid graph term in ${quad.key}`);
+  if (!syntax.quads) {
+    throw new SerializeFailure(
+      `${syntax.name} cannot represent quads in named graphs: ${quad.key}`,
+    );
+  }
+  // An IRI or blank node always has an N-Triples form
+  return `${triple} ${Option.getOrElse(Lexical.formatTerm(graph), () => '')} .\n`;
+};
+
+/**
+ * A valid IRI, blank node or literal as written, or `''` for any other term.
+ * It checks and formats in one step, and builds no term key to keep.
+ */
+const formatValid = (term: Term.Term): string => {
+  if (Term.isNamedNode(term)) return Lexical.isWritableIri(term.value) ? `<${term.value}>` : '';
+  if (Term.isBlankNode(term)) return `_:${Lexical.blankNodeLabel(term.value)}`;
+  return Term.isLiteral(term) &&
+    Lexical.isWritableLanguage(term) &&
+    (term.datatype.value === Term.XSD_STRING || Lexical.isWritableIri(term.datatype.value))
+    ? Lexical.formatLiteral(term)
+    : '';
+};
 
 const formatQuad = (syntax: Syntax, quad: Term.Quad): string => {
+  const subject = formatValid(quad.subject);
+  const predicate = formatValid(quad.predicate);
+  const object = formatValid(quad.object);
+  return subject !== '' && predicate !== '' && object !== '' && Term.isDefaultGraph(quad.graph)
+    ? `${subject} ${predicate} ${object} .\n`
+    : formatChecked(syntax, quad);
+};
+
+/** Formats a quad with a named graph or a triple term, or fails saying what can't be written. */
+const formatChecked = (syntax: Syntax, quad: Term.Quad): string => {
   checkIris(quad.subject);
   checkIris(quad.predicate);
   checkIris(quad.object);
   checkIris(quad.graph);
-  if (Predicate.isTagged(quad.subject, 'Triple')) {
+  if (Term.isTriple(quad.subject)) {
     throw new SerializeFailure(
       `Triple terms are not allowed in the subject position in ${syntax.name}: ${quad.key}`,
     );
@@ -203,7 +211,7 @@ const formatQuad = (syntax: Syntax, quad: Term.Quad): string => {
   if (
     Option.isNone(firstOption) ||
     Option.isNone(secondOption) ||
-    !Predicate.isTagged(quad.predicate, 'NamedNode')
+    !Term.isNamedNode(quad.predicate)
   ) {
     throw new SerializeFailure(`Cannot serialise non-ground quad ${quad.key}`);
   }

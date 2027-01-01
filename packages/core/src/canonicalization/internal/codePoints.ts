@@ -1,3 +1,4 @@
+import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 
 /** Moves the surrogates above U+E000 to U+FFFF, where the code points they encode sort. */
@@ -19,3 +20,17 @@ export const compareCodePoints: Order.Order<string> = Order.make((left, right) =
   }
   return Order.Number(left.length, right.length);
 });
+
+const SURROGATE = /[\ud800-\udfff]/;
+
+/**
+ * Strings sorted in code point order. Code unit order is the same order
+ * unless a string holds a surrogate, and is what an argument-less `sort`
+ * uses, several times faster than one with a comparator.
+ *
+ * @internal
+ */
+export const sortCodePoints = (values: ReadonlyArray<string>): ReadonlyArray<string> =>
+  values.some((value) => SURROGATE.test(value))
+    ? Array.sort(values, compareCodePoints)
+    : values.toSorted();

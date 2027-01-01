@@ -19,7 +19,6 @@
  *
  * @since 0.9.0
  */
-import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
@@ -29,7 +28,7 @@ import * as NQuads from '../ntriples/NQuads.ts';
 import type * as Serialization from '../Serialization.ts';
 import * as Term from '../Term.ts';
 import * as Hash from '../internal/hash.ts';
-import { compareCodePoints } from './internal/codePoints.ts';
+import { sortCodePoints } from './internal/codePoints.ts';
 import * as rdfc10 from './internal/rdfc10.ts';
 
 /**
@@ -120,9 +119,7 @@ const relabel = (quad: Term.Quad, labels: HashMap.HashMap<string, string>): Term
 
 /** The lines of an N-Quads document in code point order. */
 const sortLines = (document: string): string =>
-  Array.sort(document.split('\n').slice(0, -1), compareCodePoints)
-    .map((line) => `${line}\n`)
-    .join('');
+  document === '' ? '' : `${sortCodePoints(document.split('\n').slice(0, -1)).join('\n')}\n`;
 
 /**
  * Canonicalises a dataset with RDFC-1.0. Two datasets have the same `nquads`
@@ -160,7 +157,7 @@ export const canonicalize = (
             }),
         ),
       );
-    const canonical = Dataset.map(dataset, (quad) => relabel(quad, labels));
+    const canonical = Dataset.mapInjective(dataset, (quad) => relabel(quad, labels));
     const document = yield* NQuads.serialize(canonical);
 
     return { dataset: canonical, nquads: sortLines(document), labels };

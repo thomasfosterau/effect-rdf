@@ -532,46 +532,55 @@ export function toQuad(self: Triple, graph: Graph = defaultGraph): Quad {
 export const isTerm = (input: unknown): input is Term => hasProperty(input, TypeId);
 
 /**
+ * Whether a term made by another copy of this library has a tag. The guards
+ * check the class first: they run for every term of every statement, and a
+ * class check is several times faster than looking up properties of a value
+ * of any shape.
+ */
+const isForeign = (input: unknown, tag: Term['_tag']): boolean =>
+  !(input instanceof TermBase) && isTerm(input) && isTagged(input, tag);
+
+/**
  * @since 0.1.0
  * @category guards
  */
 export const isNamedNode = (input: unknown): input is NamedNode =>
-  isTerm(input) && isTagged(input, 'NamedNode');
+  input instanceof NamedNode || isForeign(input, 'NamedNode');
 
 /**
  * @since 0.1.0
  * @category guards
  */
 export const isBlankNode = (input: unknown): input is BlankNode =>
-  isTerm(input) && isTagged(input, 'BlankNode');
+  input instanceof BlankNode || isForeign(input, 'BlankNode');
 
 /**
  * @since 0.1.0
  * @category guards
  */
 export const isLiteral = (input: unknown): input is Literal =>
-  isTerm(input) && isTagged(input, 'Literal');
+  input instanceof Literal || isForeign(input, 'Literal');
 
 /**
  * @since 0.1.0
  * @category guards
  */
 export const isVariable = (input: unknown): input is Variable =>
-  isTerm(input) && isTagged(input, 'Variable');
+  input instanceof Variable || isForeign(input, 'Variable');
 
 /**
  * @since 0.1.0
  * @category guards
  */
 export const isDefaultGraph = (input: unknown): input is DefaultGraph =>
-  isTerm(input) && isTagged(input, 'DefaultGraph');
+  input instanceof DefaultGraph || isForeign(input, 'DefaultGraph');
 
 /**
  * @since 0.1.0
  * @category guards
  */
 export const isTriple = (input: unknown): input is Triple =>
-  isTerm(input) && isTagged(input, 'Triple');
+  input instanceof Triple || isForeign(input, 'Triple');
 
 /**
  * @since 0.1.0
@@ -622,18 +631,6 @@ export const isGroundTerm = (input: unknown): input is GroundTerm =>
  */
 export const isLanguageTagged = (self: Literal): boolean => self.language !== '';
 
-// Built once: `hasBlankNodes` runs for every term of every quad a dataset or comparison visits.
-const blankNodesIn: (self: Term | Quad) => boolean = Match.type<Term | Quad>().pipe(
-  Match.tag('BlankNode', () => true),
-  Match.tag('Triple', (self) => hasBlankNodes(self.subject) || hasBlankNodes(self.object)),
-  Match.tag(
-    'Quad',
-    (self) =>
-      hasBlankNodes(self.subject) || hasBlankNodes(self.object) || hasBlankNodes(self.graph),
-  ),
-  Match.orElse(() => false),
-);
-
 /**
  * Whether a triple or quad mentions a blank node anywhere, including inside
  * nested triple terms.
@@ -641,25 +638,15 @@ const blankNodesIn: (self: Term | Quad) => boolean = Match.type<Term | Quad>().p
  * @since 0.1.0
  * @category predicates
  */
-export const hasBlankNodes = (self: Term | Quad): boolean => blankNodesIn(self);
-
-// Built once: `isGround` runs for every term of every pattern or quad it checks.
-const groundCheck: (self: Term | Quad) => boolean = Match.type<Term | Quad>().pipe(
-  Match.tag('Variable', () => false),
-  Match.tag(
-    'Triple',
-    (self) => isGround(self.subject) && isGround(self.predicate) && isGround(self.object),
-  ),
-  Match.tag(
-    'Quad',
-    (self) =>
-      isGround(self.subject) &&
-      isGround(self.predicate) &&
-      isGround(self.object) &&
-      isGround(self.graph),
-  ),
-  Match.orElse(() => true),
-);
+export const hasBlankNodes = (self: Term | Quad): boolean => {
+  if (isQuad(self)) {
+    return hasBlankNodes(self.subject) || hasBlankNodes(self.object) || hasBlankNodes(self.graph);
+  }
+  return (
+    isBlankNode(self) ||
+    (isTriple(self) && (hasBlankNodes(self.subject) || hasBlankNodes(self.object)))
+  );
+};
 
 /**
  * Whether a term or quad is free of variables.
@@ -667,7 +654,13 @@ const groundCheck: (self: Term | Quad) => boolean = Match.type<Term | Quad>().pi
  * @since 0.1.0
  * @category predicates
  */
-export const isGround = (self: Term | Quad): boolean => groundCheck(self);
+export const isGround = (self: Term | Quad): boolean =>
+  isQuad(self) || isTriple(self)
+    ? isGround(self.subject) &&
+      isGround(self.predicate) &&
+      isGround(self.object) &&
+      isGround(self.graph)
+    : !isVariable(self);
 
 // -----------------------------------------------------------------------------
 // Utilities
@@ -694,7 +687,7 @@ export function mapTerms(
   // position leaves the term there as it was. A statement whose terms all map to themselves is
   // returned as it is (with its key, if computed).
   const go = (term: Subject | Predicate | Object | Graph): Term =>
-    isTripleTerm(term) ? goTriple(term) : transform(term);
+    isTriple(term) ? goTriple(term) : transform(term);
   const goTriple = (term: Triple): Triple => {
     const subjectOrResult = subjectOr(go(term.subject), term.subject);
     const predicateOrResult = predicateOr(go(term.predicate), term.predicate);
@@ -705,7 +698,7 @@ export function mapTerms(
       ? term
       : new Triple(subjectOrResult, predicateOrResult, options);
   };
-  if (isTripleTerm(self)) return goTriple(self);
+  if (isTriple(self)) return goTriple(self);
   const subject = subjectOr(go(self.subject), self.subject);
   const predicate = predicateOr(go(self.predicate), self.predicate);
   const objectOrResult = objectOr(go(self.object), self.object);
@@ -718,17 +711,11 @@ export function mapTerms(
     : new Quad(subject, predicate, objectOrResult, graph);
 }
 
-const isTripleTerm = (target: Term | Quad): target is Triple => isTagged(target, 'Triple');
-const isResourceTerm = (term: Term): term is Resource =>
-  isTagged(term, 'NamedNode') || isTagged(term, 'BlankNode');
-const subjectOr = (term: Term, fallback: Subject): Subject =>
-  isResourceTerm(term) || isTripleTerm(term) ? term : fallback;
+const subjectOr = (term: Term, fallback: Subject): Subject => (isSubject(term) ? term : fallback);
 const predicateOr = (term: Term, fallback: Predicate): Predicate =>
-  isTagged(term, 'NamedNode') ? term : fallback;
-const objectOr = (term: Term, fallback: Object): Object =>
-  isResourceTerm(term) || isTripleTerm(term) || isTagged(term, 'Literal') ? term : fallback;
-const graphOr = (term: Term, fallback: Graph): Graph =>
-  isResourceTerm(term) || isTagged(term, 'DefaultGraph') ? term : fallback;
+  isNamedNode(term) ? term : fallback;
+const objectOr = (term: Term, fallback: Object): Object => (isObject(term) ? term : fallback);
+const graphOr = (term: Term, fallback: Graph): Graph => (isGraph(term) ? term : fallback);
 
 /**
  * A total ordering of terms suitable for deterministic serialisation:

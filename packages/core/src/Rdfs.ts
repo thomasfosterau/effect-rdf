@@ -7,6 +7,7 @@ import * as Dataset from './Dataset.ts';
 import * as Term from './Term.ts';
 import { rdf, rdfs } from './Vocab.ts';
 import * as Array from 'effect/Array';
+import * as HashSet from 'effect/HashSet';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
 import * as Xsd from './Xsd.ts';
@@ -305,16 +306,43 @@ const termTypes = (quad: Term.Quad): ReadonlyArray<readonly [Term.Subject, Term.
   ),
 ];
 
+const schemaPredicates = HashSet.make(
+  rdfs.domain.value,
+  rdfs.range.value,
+  rdfs.subPropertyOf.value,
+  rdfs.subClassOf.value,
+);
+
+/** Whether a quad can be the second premise of a rule, which the rules look up. */
+const isSchema = (quad: Term.Quad): boolean => HashSet.has(schemaPredicates, quad.predicate.value);
+
 const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): Dataset.Dataset => {
   let ds = full ? Dataset.union(input, Dataset.fromIterable(axiomQuads(input, graph))) : input;
   const callback = (subject: Term.Subject, predicate: Term.Predicate, options: Term.Object) =>
     new Term.Quad(subject, predicate, options, graph);
-  // Apply the rules until a round adds nothing
+  // Apply the rules until a round adds nothing. Every rule joins a quad with at most one schema
+  // quad, so once the schema is settled (which is done first), only the new quads need a round.
+  let schemaOnly = true;
+  let quads: ReadonlyArray<Term.Quad> = globalThis.Array.from(ds).filter(isSchema);
   for (;;) {
-    const before = ds.size;
+    const round = quads;
+    const added: Array<Term.Quad> = [];
+    // What the rules look up is the same for every quad with the same predicate or class
+    const found = MutableHashMap.empty<string, ReadonlyArray<Term.Object>>();
+    const current = ds;
+    const schemaOf = (term: Term.Subject, property: Term.NamedNode): ReadonlyArray<Term.Object> => {
+      const key = `${property.value} ${term.key}`;
+      const known = MutableHashMap.get(found, key);
+      if (Option.isSome(known)) return known.value;
+      const objects = Dataset.objectsOf(current, term, property, graph);
+      MutableHashMap.set(found, key, objects);
+      return objects;
+    };
     ds = Dataset.mutate(ds, (builder) => {
       const add = (subject: Term.Subject, predicate: Term.Predicate, options: Term.Object) => {
-        builder.add(callback(subject, predicate, options));
+        const quad = callback(subject, predicate, options);
+        const before = builder.size();
+        if (builder.add(quad).size() > before) added.push(quad);
       };
       const addFrom = (
         option: Option.Option<Term.Subject>,
@@ -323,40 +351,33 @@ const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): D
       ) => {
         if (Option.isSome(option)) add(option.value, predicate, options);
       };
-      const all = globalThis.Array.from(ds);
-      all.forEach((quad) => {
+      round.forEach((quad) => {
         const { subject, predicate, object: options } = quad;
         const os = asSubject(options);
         if (full) termTypes(quad).forEach(([term, cls]) => add(term, rdf.type, cls));
         // rdfs2 / rdfs3
-        Dataset.objectsOf(ds, predicate, rdfs.domain, graph).forEach((data) =>
-          add(subject, rdf.type, data),
-        );
-        Dataset.objectsOf(ds, predicate, rdfs.range, graph).forEach((result) =>
-          addFrom(os, rdf.type, result),
-        );
+        schemaOf(predicate, rdfs.domain).forEach((data) => add(subject, rdf.type, data));
+        schemaOf(predicate, rdfs.range).forEach((result) => addFrom(os, rdf.type, result));
         // rdfs7
-        Dataset.objectsOf(ds, predicate, rdfs.subPropertyOf, graph).forEach((sp) => {
+        schemaOf(predicate, rdfs.subPropertyOf).forEach((sp) => {
           if (Term.isNamedNode(sp)) add(subject, sp, options);
         });
         if (predicate.value === rdfs.subPropertyOf.value) {
           // rdfs5
           if (Option.isSome(os))
-            Dataset.objectsOf(ds, os.value, rdfs.subPropertyOf, graph).forEach((item) =>
+            schemaOf(os.value, rdfs.subPropertyOf).forEach((item) =>
               add(subject, rdfs.subPropertyOf, item),
             );
         } else if (predicate.value === rdfs.subClassOf.value) {
           // rdfs11
           if (Option.isSome(os))
-            Dataset.objectsOf(ds, os.value, rdfs.subClassOf, graph).forEach((item) =>
+            schemaOf(os.value, rdfs.subClassOf).forEach((item) =>
               add(subject, rdfs.subClassOf, item),
             );
         } else if (predicate.value === rdf.type.value) {
           // rdfs9
           if (Option.isSome(os))
-            Dataset.objectsOf(ds, os.value, rdfs.subClassOf, graph).forEach((item) =>
-              add(subject, rdf.type, item),
-            );
+            schemaOf(os.value, rdfs.subClassOf).forEach((item) => add(subject, rdf.type, item));
           if (full) {
             if (options.key === rdf.Property.key) {
               // SAFETY: a subject is also a valid object.
@@ -374,7 +395,14 @@ const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): D
         }
       });
     });
-    if (ds.size === before) break;
+    if (Array.isReadonlyArrayNonEmpty(added)) {
+      const again = added.some(isSchema);
+      quads = again ? globalThis.Array.from(ds) : added;
+      if (again && schemaOnly) quads = quads.filter(isSchema);
+    } else if (schemaOnly) {
+      schemaOnly = false;
+      quads = globalThis.Array.from(ds);
+    } else break;
   }
   return ds;
 };
