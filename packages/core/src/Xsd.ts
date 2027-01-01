@@ -436,8 +436,12 @@ export const canonicalFloat = (count: number): string => {
  * @since 0.1.0
  */
 export const canonicalDecimal = (bigDecimal: BigDecimal.BigDecimal): string => {
-  const formatText = BigDecimal.format(BigDecimal.normalize(bigDecimal));
-  return formatText.includes('.') ? formatText : `${formatText}.0`;
+  // Not `BigDecimal.format`, which writes an exponent from 16 digits on; `xsd:decimal` has none.
+  const { value, scale } = BigDecimal.normalize(bigDecimal);
+  const size = String(value < 0n ? -value : value);
+  const digits = scale > 0 ? size.padStart(scale + 1, '0') : size.padEnd(size.length - scale, '0');
+  const point = digits.length - Math.max(scale, 0);
+  return `${value < 0n ? '-' : ''}${digits.slice(0, point)}.${digits.slice(point) || '0'}`;
 };
 
 // Built once: `canonicalize` runs for every literal a serializer or the dataset canonicalises.

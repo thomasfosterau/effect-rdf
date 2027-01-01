@@ -10,6 +10,7 @@ import { N3 } from '@thomasfosterau/effect-rdf/n3';
 import { NQuads } from '@thomasfosterau/effect-rdf/ntriples';
 import { Rdfa } from '@thomasfosterau/effect-rdf/rdfa';
 import { RdfXml } from '@thomasfosterau/effect-rdf/rdfxml';
+import { Combination, Reasoner, RifXml } from '@thomasfosterau/effect-rdf/rif';
 import { ShapeMap, ShExC } from '@thomasfosterau/effect-rdf/shex';
 import { Generator, Parser } from '@thomasfosterau/effect-rdf/sparql';
 import { Microdata } from '@thomasfosterau/effect-rdf/structured';
@@ -81,6 +82,9 @@ const QUERIES: Samples = [
 const SHEXC: Samples = [
   'PREFIX : <http://e/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> start=@:S\n:S CLOSED EXTRA :p { :p xsd:string {2,5} ; ( :q [ "a"@en~ 1 <x>~ ] | ^:r @:T * ) + ; :n /^a\\/b$/i MINLENGTH 3 %:act{ code %} } AND NOT BNODE\n:T { :a . ? }',
 ];
+const RIF: Samples = [
+  `<!DOCTYPE Document [<!ENTITY r "http://www.w3.org/2007/rif#"><!ENTITY x "http://www.w3.org/2001/XMLSchema#">]><Document xmlns="&r;"><payload><Group><sentence><Atom><op><Const type="&r;iri">urn:p</Const></op><args ordered="yes"><Const type="&x;integer">1</Const></args></Atom></sentence><sentence><Forall><declare><Var>x</Var></declare><formula><Implies><if><And><formula><Atom><op><Const type="&r;iri">urn:p</Const></op><args ordered="yes"><Var>x</Var></args></Atom></formula><formula><External><content><Atom><op><Const type="&r;iri">http://www.w3.org/2007/rif-builtin-predicate#numeric-less-than</Const></op><args ordered="yes"><Var>x</Var><Const type="&x;integer">9</Const></args></Atom></content></External></formula></And></if><then><Frame><object><Const type="&r;local">a</Const></object><slot ordered="yes"><Const type="&r;iri">urn:q</Const><External><content><Expr><op><Const type="&r;iri">http://www.w3.org/2007/rif-builtin-function#numeric-add</Const></op><args ordered="yes"><Var>x</Var><Const type="&x;integer">1</Const></args></Expr></content></External></slot></Frame></then></Implies></formula></Forall></sentence></Group></payload></Document>`,
+];
 const SHAPE_MAPS: Samples = ['<http://a>@<S>,{FOCUS <http://t> _}@START,_:b@!<T>,"x"@en@<U>'];
 
 describe('mutated documents', () => {
@@ -94,6 +98,16 @@ describe('mutated documents', () => {
     fuzz(HTML, (text) => Effect.as(Microdata.parse(text, options), true)),
   );
   it.effect('ShExC', () => fuzz(SHEXC, (text) => Effect.as(ShExC.parse(text, options), true)));
+  it.effect('RIF, whose rules run or are rejected', () =>
+    fuzz(RIF, (text) =>
+      Effect.gen(function* () {
+        const combination = yield* Combination.make([yield* RifXml.parse(text, options)]);
+        yield* Reasoner.make(combination, { maxSteps: 10_000 });
+
+        return true;
+      }),
+    ),
+  );
   it.effect('shape maps', () => fuzz(SHAPE_MAPS, (text) => Effect.as(ShapeMap.parse(text), true)));
   it.effect('SPARQL queries print and parse to the same text', () =>
     fuzz(QUERIES, (text) =>

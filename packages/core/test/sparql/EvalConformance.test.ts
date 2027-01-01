@@ -5,6 +5,7 @@ import { assert, describe, expect, it } from '@effect/vitest';
 import * as Array from 'effect/Array';
 import * as String from 'effect/String';
 import * as Effect from 'effect/Effect';
+import * as HashMap from 'effect/HashMap';
 import * as Match from 'effect/Match';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Option from 'effect/Option';
@@ -13,13 +14,16 @@ import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
 import * as Stream from 'effect/Stream';
 import { Dataset, Isomorphism, Rdfs, Term } from '@thomasfosterau/effect-rdf';
+import { Loader } from '@thomasfosterau/effect-rdf/rif';
 import * as Ast from '../../src/sparql/Ast.ts';
 import type { Bindings } from '../../src/sparql/Bindings.ts';
 import * as Engine from '../../src/sparql/Engine.ts';
 import * as OwlStore from '../../src/sparql/owl/OwlStore.ts';
 import * as Parser from '../../src/sparql/Parser.ts';
 import * as Results from '../../src/sparql/Results.ts';
+import * as RifStore from '../../src/sparql/rif/RifStore.ts';
 import * as Store from '../../src/sparql/Store.ts';
+import { loader } from '../rif/support/suite.ts';
 import { fromRdf, normalize, sameResults } from './support/compare.ts';
 import {
   expectedResultFile,
@@ -45,7 +49,7 @@ const SKIPPED_DIRECTORIES = {
 } satisfies Readonly<Record<string, string>>;
 
 /** How the engine can be made to answer under an entailment regime. */
-type Regime = 'Simple' | 'RDFS' | 'OWL';
+type Regime = 'Simple' | 'RDFS' | 'OWL' | 'RIF';
 
 /** The regimes that can be tried of those the test holds under. */
 const regimesOf = ({ entailmentRegimes }: TestCase): ReadonlyArray<Regime> => {
@@ -55,6 +59,7 @@ const regimesOf = ({ entailmentRegimes }: TestCase): ReadonlyArray<Regime> => {
       ? (['RDFS'] as const)
       : []),
     ...(entailmentRegimes.includes('OWL-Direct') ? (['OWL'] as const) : []),
+    ...(entailmentRegimes.includes('RIF') ? (['RIF'] as const) : []),
   ];
 };
 
@@ -179,6 +184,29 @@ const expectSameSolutions = (
   );
 };
 
+/** The one rule document the tests name that their suite doesn't have; Sesame kept a copy. */
+const rules = loader(
+  HashMap.fromIterable([
+    [
+      'rif01.rif',
+      path.join(
+        suitesDir,
+        'sesame/testsuites/sparql/src/main/resources/testcases-sparql-1.1-w3c/entailment/rif01.rif',
+      ),
+    ],
+  ]),
+);
+
+const storeFor = (regime: Regime, memory: Store.QuadStoreShape) => {
+  if (regime === 'OWL') return OwlStore.make(memory);
+  return regime === 'RIF'
+    ? // One test imports an OWL ontology that says nothing RDFS doesn't.
+      RifStore.make(memory, { owlProfiles: 'rdfs' }).pipe(
+        Effect.provideService(Loader.Loader, rules),
+      )
+    : Effect.succeed(memory);
+};
+
 const runQueryTest = (testCase: TestCase, regime: Regime, optimize: boolean) =>
   Effect.gen(function* () {
     const text = fs.readFileSync(queryFile(testCase), 'utf8');
@@ -189,7 +217,7 @@ const runQueryTest = (testCase: TestCase, regime: Regime, optimize: boolean) =>
     const loaded = regime === 'RDFS' ? Rdfs.closure(asserted, { full: true }) : asserted;
     const initial = Dataset.addAll(loaded, datasetClauseQuads(query, loaded));
     const memory = yield* Store.makeMemory(initial);
-    const store = regime === 'OWL' ? yield* OwlStore.make(memory) : memory;
+    const store = yield* storeFor(regime, memory);
     const engine = Engine.make(store, { baseIri, optimize });
     const result = yield* engine.query(query);
     const expected = readExpected(expectedResultFile(testCase));

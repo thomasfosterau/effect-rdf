@@ -354,7 +354,7 @@ export default defineConfig({
       // Measured hot paths that step a cursor or a fixpoint until a
       // condition holds: the lexers and parsers, the writers' scans, the
       // regex compiler and matcher, the isomorphism and entailment searches, the
-      // OWL tableau, the dataset index, IRI resolution, the inference rounds, the hash functions
+      // OWL tableau, the RIF rule engine, the dataset index, IRI resolution, the inference rounds, the hash functions
       // and the canonicalisation that runs them in its inner loop. A plain
       // `for` / `while` is the fastest form and keeps the stop condition in
       // the loop header (see `bench`, `bench:turtle`, `bench:sparql`,
@@ -385,8 +385,10 @@ export default defineConfig({
           'packages/core/src/rdfa/internal/xml.ts',
           'packages/core/src/structured/internal/microdata.ts',
           'packages/core/src/rdfxml/internal/builder.ts',
+          'packages/core/src/rif/internal/**',
           'packages/core/src/sparql/Optimizer.ts',
           'packages/core/src/sparql/internal/evaluator.ts',
+          'packages/core/src/sparql/internal/patterns.ts',
           'packages/core/src/sparql/internal/lexer.ts',
           'packages/core/src/sparql/internal/parser.ts',
           'packages/core/src/sparql/internal/values.ts',
@@ -411,7 +413,7 @@ export default defineConfig({
       // String- and number-keyed maps on hot paths (SPARQL solution mappings,
       // hash joins and indexes; the N3 parser, writer, reasoner and
       // isomorphism; the JSON-LD active context; the RDFa list and label maps; the
-      // OWL tableau and the names it answers with; the canonicalisation state) are native `Map`s: these keys
+      // OWL tableau and the names it answers with; the RIF facts and their indexes; the canonicalisation state) are native `Map`s: these keys
       // need no hashing, and a `MutableHashMap` lookup costs a `dual` call and
       // an `Option` each.
       {
@@ -431,6 +433,7 @@ export default defineConfig({
           'packages/core/src/rdfa/internal/writer.ts',
           'packages/core/src/rdfa/internal/xml.ts',
           'packages/core/src/structured/internal/microdata.ts',
+          'packages/core/src/rif/**',
           'packages/core/src/sparql/internal/stringMap.ts',
           'packages/core/src/sparql/owl/internal/**',
           'packages/core/test/owl/support/**',
@@ -471,6 +474,12 @@ export default defineConfig({
           'typescript/no-unsafe-type-assertion': 'off',
           'effect/casting-awareness': 'off',
         },
+      },
+      // The rule engine's generators are plain ones that pause long work; no
+      // `Effect` is run in their loops.
+      {
+        files: ['packages/core/src/rif/internal/engine.ts'],
+        rules: { 'effect/yield-in-for-loop': 'off' },
       },
       // These patterns name the C0 controls because the grammars they
       // implement do: N-Triples / Turtle string escaping, the IRIREF

@@ -5,11 +5,11 @@
  * and the subpaths that parse nothing (`/canonicalization`, `/csvw`,
  * `/rdfjson`, `/shacl`, `/sparql/sql` and every flat module) must never import it, not even for a
  * type. `@thomasfosterau/effect-xml`, the other optional peer, is reached
- * only from the subpaths that read XML or HTML: `/rdfa`, `/structured`, `/rdfxml`, `/xmp` (through
- * `/rdfxml`) and `/sparql` (SPARQL XML results and the RDF/XML codec) with
+ * only from the subpaths that read XML or HTML: `/rdfa`, `/structured`, `/rdfxml`, `/xmp` and `/rif`
+ * (through `/rdfxml`), `/sparql/rif` and `/sparql` (SPARQL XML results and the RDF/XML codec) with
  * the subpaths built on it. effect-xml itself requires effect-parse, so
- * `/rdfxml` and `/xmp` need both installed though neither imports
- * effect-parse. `@thomasfosterau/effect-ext`, the third optional peer, is
+ * `/rdfxml`, `/xmp`, `/rif` and `/sparql/rif` need both installed though none
+ * imports effect-parse. `@thomasfosterau/effect-ext`, the third optional peer, is
  * reached only from `/csvw` (URI templates and metadata discovery), which
  * still reaches neither effect-parse nor effect-xml. The root barrel also
  * re-exports no nested subpath.
@@ -85,7 +85,17 @@ const parsing = [
   'structured',
   'turtle',
 ];
-const readingXml = ['rdfa', 'rdfxml', 'sparql', 'sparql/ai', 'sparql/shacl', 'structured', 'xmp'];
+const readingXml = [
+  'rdfa',
+  'rdfxml',
+  'rif',
+  'sparql',
+  'sparql/ai',
+  'sparql/rif',
+  'sparql/shacl',
+  'structured',
+  'xmp',
+];
 const subpaths = Array.dedupe([...parsing, ...readingXml]);
 const xmlFree = [
   ...flatModules,
@@ -117,9 +127,9 @@ describe('module graph', () => {
     expect(reachesParse(`${subpath}/index.ts`)).toBe(true);
   });
 
-  // `/rdfxml` and `/xmp` read XML through effect-xml only; effect-parse
+  // These read XML through effect-xml only; effect-parse
   // reaches them as effect-xml's own (required) peer.
-  it.each(['rdfa', 'rdfxml', 'xmp'])(
+  it.each(['rdfa', 'rdfxml', 'rif', 'sparql/rif', 'xmp'])(
     '/%s imports effect-parse only through effect-xml',
     (subpath) => {
       expect(reachesParse(`${subpath}/index.ts`)).toBe(false);

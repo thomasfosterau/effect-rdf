@@ -63,4 +63,10 @@ fetch qt4tests '/fn/matches.xml' '/fn/matches.re.xml' '/fn/matches/' '/fn/replac
 # The RDF Dataset Canonicalization suite (effect-rdf/canonicalization): only its
 # tests/ directory (the repository also holds the specification's source).
 fetch rdf-canon '/tests/'
+# The W3C RIF test cases (effect-rdf/rif), from a RIF engine that holds a copy: they are on
+# w3.org only, as an archive that no commit pins. Only the RIF Core ones.
+fetch rif-tests '/tests/data/test_suite/Core/'
+# The rules of SPARQL 1.1's rif01 test (effect-rdf/sparql/rif), which rdf-tests names but
+# leaves out, from Sesame's copy of the SPARQL suite.
+fetch sesame '/testsuites/sparql/src/main/resources/testcases-sparql-1.1-w3c/entailment/rif01.rif'
 echo "Test suites available in $DIR"

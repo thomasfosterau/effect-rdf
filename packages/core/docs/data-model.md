@@ -109,7 +109,7 @@ Entailment.inconsistencies(Dataset.union(data, schema));
 // [{ _tag: 'DatatypeClash', term: "042"^^xsd:integer, datatypes: [xsd:integer, xsd:string] }]
 ```
 
-The `regime` is `Simple`, `RDF` or `RDFS` (the default), and `datatypes` lists the ones to recognise: by default all of `Entailment.datatypes`, which has the XSD datatypes and `rdf:JSON` but not `rdf:XMLLiteral` or `rdf:HTML`. Both functions read the default graph; use `Dataset.withGraph` for another. An inconsistent graph entails everything, so check `inconsistencies` first when the data may be wrong. Matching blank nodes takes exponential time in the worst case, so don't pass a conclusion from an untrusted source. OWL entailment is in [`/owl`](owl.md); RIF is not supported.
+The `regime` is `Simple`, `RDF` or `RDFS` (the default), and `datatypes` lists the ones to recognise: by default all of `Entailment.datatypes`, which has the XSD datatypes and `rdf:JSON` but not `rdf:XMLLiteral` or `rdf:HTML`. Both functions read the default graph; use `Dataset.withGraph` for another. An inconsistent graph entails everything, so check `inconsistencies` first when the data may be wrong. Matching blank nodes takes exponential time in the worst case, so don't pass a conclusion from an untrusted source. OWL entailment is in [`/owl`](owl.md), and RIF's in [`/rif`](rif.md).
 
 ### Graph algorithms
 
