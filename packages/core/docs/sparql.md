@@ -200,7 +200,8 @@ back to the engine. The algebra types live in `Algebra` (with `format`,
 
 A store may have `basicGraphPattern`, which answers a whole basic graph pattern
 in place of matching its triples one by one. `/sparql/owl` uses it to answer
-queries [under OWL entailment](owl.md#queries-thomasfosteraueffect-rdfsparqlowl).
+queries [under OWL entailment](owl.md#queries-thomasfosteraueffect-rdfsparqlowl), and
+`/sparql/rif` [under RIF entailment](rif.md#queries-thomasfosteraueffect-rdfsparqlrif).
 
 ### Federation (`SERVICE`) and `LOAD`
 

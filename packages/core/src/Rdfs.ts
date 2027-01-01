@@ -262,6 +262,14 @@ export const rdfAxioms = (): ReadonlyArray<Term.Quad> =>
       ([text, path, output]) => new Term.Quad(iri(text), iri(path), iri(output), Term.defaultGraph),
     );
 
+/**
+ * The axiomatic triples of RDF and RDFS, less the `rdf:_n` ones.
+ *
+ * @internal
+ */
+export const rdfsAxioms = (graph: Term.Graph = Term.defaultGraph): ReadonlyArray<Term.Quad> =>
+  axioms.map(([text, path, output]) => new Term.Quad(iri(text), iri(path), iri(output), graph));
+
 /** The axioms, the `rdf:_n` axioms for the `rdf:_n` the graph uses, and rdfs1. */
 const axiomQuads = (input: Dataset.Dataset, graph: Term.Graph): ReadonlyArray<Term.Quad> => {
   const used = MutableHashMap.empty<string, Term.NamedNode>();
@@ -283,13 +291,7 @@ const axiomQuads = (input: Dataset.Dataset, graph: Term.Graph): ReadonlyArray<Te
     Array.fromIterable(MutableHashMap.values(datatypes)),
     (value) => new Term.Quad(value, rdf.type, rdfs.Datatype, graph),
   );
-  return [
-    ...axioms.map(
-      ([text, path, output]) => new Term.Quad(iri(text), iri(path), iri(output), graph),
-    ),
-    ...cmp,
-    ...rdfs1,
-  ];
+  return [...rdfsAxioms(graph), ...cmp, ...rdfs1];
 };
 
 /** What the terms of a quad are, whatever they are used for: rdf1, rdfs4a, rdfs4b and rdfs14. */

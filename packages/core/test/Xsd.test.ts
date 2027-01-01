@@ -42,6 +42,12 @@ describe('Xsd', () => {
     expect(Xsd.canonicalize(Term.literal('+007', xsd.integer)).value).toBe('7');
     expect(Xsd.canonicalize(Term.literal('1', xsd.boolean)).value).toBe('true');
     expect(Xsd.canonicalize(Term.literal('1.50', xsd.decimal)).value).toBe('1.5');
+    expect(Xsd.canonicalize(Term.literal(`1${'0'.repeat(20)}`, xsd.decimal)).value).toBe(
+      `1${'0'.repeat(20)}.0`,
+    );
+    expect(Xsd.canonicalize(Term.literal(`0.${'3'.repeat(18)}`, xsd.decimal)).value).toBe(
+      `0.${'3'.repeat(18)}`,
+    );
     expect(Xsd.canonicalize(Term.literal('100', xsd.double)).value).toBe('1.0E2');
     expect(Xsd.double(0.5).value).toBe('5.0E-1');
   });

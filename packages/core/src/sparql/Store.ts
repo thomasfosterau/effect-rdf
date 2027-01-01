@@ -28,6 +28,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as Dataset from '../Dataset.ts';
 import * as Term from '../Term.ts';
+import { matcherOf, toDatasetPattern } from './internal/patterns.ts';
 import type * as Algebra from './Algebra.ts';
 import type * as Ast from './Ast.ts';
 import * as StringMap from './internal/stringMap.ts';
@@ -238,20 +239,6 @@ const InTransaction = Context.Reference<boolean>(
   },
 );
 
-/** The dataset pattern of a quad pattern; `None` if no quad can match it (a literal subject, …). */
-const toDatasetPattern = (pattern: QuadPattern): Option.Option<Dataset.Pattern> => {
-  const { subject, predicate, object, graph } = pattern;
-  if (predicate !== undefined && !Term.isNamedNode(predicate)) return Option.none();
-  if (subject !== undefined && Term.isLiteral(subject)) return Option.none();
-  if (graph !== undefined && !Term.isGraph(graph)) return Option.none();
-  const out: { -readonly [K in keyof Dataset.Pattern]: Dataset.Pattern[K] } = {};
-  if (subject !== undefined) out.subject = subject;
-  if (predicate !== undefined) out.predicate = predicate;
-  if (object !== undefined) out.object = object;
-  if (graph !== undefined) out.graph = graph;
-  return Option.some(out);
-};
-
 /**
  * Builds an in-memory `QuadStore` backed by an immutable core `Dataset`.
  *
@@ -306,16 +293,7 @@ export const makeMemory = (
             ),
           );
         }),
-      snapshotMatcher: Effect.map(
-        Ref.get(state),
-        (memoryState) =>
-          (pattern: QuadPattern): Iterable<Term.Quad> => {
-            const datasetPattern = toDatasetPattern(pattern);
-            return Option.isNone(datasetPattern)
-              ? []
-              : Dataset.matchLazy(memoryState.dataset, datasetPattern.value);
-          },
-      ),
+      snapshotMatcher: Effect.map(Ref.get(state), (memoryState) => matcherOf(memoryState.dataset)),
       // From the index sizes alone: `count` scans when two positions are selective.
       estimate: sizeBy(Dataset.estimate),
       count: sizeBy(Dataset.count),
