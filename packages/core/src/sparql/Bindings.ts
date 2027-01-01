@@ -18,6 +18,7 @@ import { pipeArguments, type Pipeable } from 'effect/Pipeable';
 import * as Predicate from 'effect/Predicate';
 import * as Record from 'effect/Record';
 import type * as Term from '../Term.ts';
+import { Row } from './internal/row.ts';
 import * as StringMap from './internal/stringMap.ts';
 
 /** Orders `[name, term]` entries by name. */
@@ -68,6 +69,11 @@ export class Bindings
   /** A canonical string identifying this solution (used for hashing and DISTINCT). */
   get key(): string {
     if (Option.isSome(this.#key)) return this.#key.value;
+    if (this.map.size === 1) {
+      // Nothing to sort, and not remembered: as quick to make again
+      const [only] = this.map;
+      if (only !== undefined) return `${only[0]}=${only[1].key}`;
+    }
     const key = Array.sort(this.map, byName)
       .map(([name, groundTerm]) => `${name}=${groundTerm.key}`)
       .join('\u0000');
@@ -122,7 +128,7 @@ const isEqualBindings = (that: Equal.Equal): that is Bindings =>
  * @since 0.1.0
  * @category constructors
  */
-export const empty: Bindings = new Bindings(StringMap.empty());
+export const empty: Bindings = new Bindings(new Row([], []));
 
 /**
  * @since 0.1.0

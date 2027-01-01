@@ -186,16 +186,37 @@ const formatValid = (term: Term.Term): string => {
     : '';
 };
 
-const formatQuad = (syntax: Syntax, quad: Term.Quad): string => {
-  const subject = formatValid(quad.subject);
-  const predicate = Term.isNamedNode(quad.predicate) ? formatValid(quad.predicate) : '';
-  const object = formatValid(quad.object);
-  return subject !== '' && predicate !== '' && object !== '' && Term.isDefaultGraph(quad.graph)
-    ? `${subject} ${predicate} ${object} .\n`
-    : formatChecked(syntax, quad);
+/** A predicate as written, or `''` if it can't be. */
+const formatPredicate = (term: Term.Term): string =>
+  Term.isNamedNode(term) ? formatValid(term) : '';
+
+/** Formats the quads of one document, remembering the subject and predicates written last. */
+const quadFormatter = (syntax: Syntax): ((quad: Term.Quad) => string) => {
+  // Statements arrive grouped, and parsers share their nodes
+  let lastSubject: Term.Term = Term.defaultGraph;
+  let subject = '';
+  const predicates = new Map<string, string>();
+  return (quad) => {
+    if (quad.subject !== lastSubject) {
+      lastSubject = quad.subject;
+      subject = formatValid(lastSubject);
+    }
+    let predicate = predicates.get(quad.predicate.value);
+    if (predicate === undefined || !Term.isNamedNode(quad.predicate)) {
+      predicate = formatPredicate(quad.predicate);
+      if (predicate !== '') predicates.set(quad.predicate.value, predicate);
+    }
+    const object = formatValid(quad.object);
+    if (subject !== '' && predicate !== '' && object !== '') {
+      if (Term.isDefaultGraph(quad.graph)) return `${subject} ${predicate} ${object} .\n`;
+      const graph = syntax.quads && Term.isResource(quad.graph) ? formatValid(quad.graph) : '';
+      if (graph !== '') return `${subject} ${predicate} ${object} ${graph} .\n`;
+    }
+    return formatChecked(syntax, quad);
+  };
 };
 
-/** Formats a quad with a named graph or a triple term, or fails saying what can't be written. */
+/** Formats a quad with a triple term, or fails saying what can't be written. */
 const formatChecked = (syntax: Syntax, quad: Term.Quad): string => {
   checkIris(quad.subject);
   checkIris(quad.predicate);
@@ -219,8 +240,10 @@ const formatChecked = (syntax: Syntax, quad: Term.Quad): string => {
   return formatGraph(quad, syntax, triple);
 };
 
-const formatAll = (syntax: Syntax, quads: Iterable<Term.Quad>): string =>
-  Iterable.reduce(quads, '', (out, quad) => out + formatQuad(syntax, quad));
+const formatAll = (syntax: Syntax, quads: Iterable<Term.Quad>): string => {
+  const format = quadFormatter(syntax);
+  return Iterable.reduce(quads, '', (out, quad) => out + format(quad));
+};
 
 const toSerializeError =
   (syntax: Syntax) =>
@@ -242,6 +265,23 @@ export const serialize = (
     catch: toSerializeError(syntax),
   }).pipe(Serialization.withSerializeSpan(syntax.trace));
 
+/**
+ * The lines of a document, one for each quad.
+ *
+ * @internal
+ */
+export const lines = (
+  syntax: Syntax,
+  quads: ReadonlyArray<Term.Quad>,
+): Effect.Effect<ReadonlyArray<string>, Serialization.RdfSerializeError> =>
+  Effect.try({
+    try: () => {
+      const format = quadFormatter(syntax);
+      return quads.map((quad) => format(quad));
+    },
+    catch: toSerializeError(syntax),
+  });
+
 /** @internal */
 export const serializeStream =
   (syntax: Syntax) =>
@@ -261,4 +301,5 @@ export const serializeStream =
     );
 
 /** @internal */
-export const formatStatement = formatQuad;
+export const formatStatement = (syntax: Syntax, quad: Term.Quad): string =>
+  quadFormatter(syntax)(quad);

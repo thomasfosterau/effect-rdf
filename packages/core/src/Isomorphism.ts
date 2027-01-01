@@ -153,6 +153,21 @@ const renameBlankNodes = (quad: Term.Quad, mapping: Labels): Term.Quad =>
       : target,
   );
 
+/**
+ * The key `term` has once its blank nodes are renamed by `mapping`.
+ *
+ * @internal
+ */
+export const renamedKey = (term: Term.Term, mapping: Labels): string => {
+  if (Term.isBlankNode(term)) return `_:${mapping.get(term.value) ?? term.value}`;
+  if (!Term.isTriple(term) || !Term.hasBlankNodes(term)) return term.key;
+  return Term.mapTerms(term, (target) =>
+    Term.isBlankNode(target)
+      ? new Term.BlankNode(mapping.get(target.value) ?? target.value)
+      : target,
+  ).key;
+};
+
 const rename = (quad: Term.Quad, mapping: Labels): string => renameBlankNodes(quad, mapping).key;
 
 /** The blank nodes of a partition grouped by label, in order. */
@@ -293,6 +308,20 @@ export const isomorphic: {
 );
 
 /**
+ * The labels `relabel` gives the blank nodes of a dataset, by their own.
+ *
+ * @internal
+ */
+export const relabeling = (self: globalThis.Iterable<Term.Quad>, prefix: string): Labels => {
+  const { nodes, labels } = refine(globalThis.Array.from(self).filter(Term.hasBlankNodes));
+  const sorted = Array.sort(
+    nodes,
+    Order.mapInput(Order.String, (text: string) => labelOf(labels, text)),
+  );
+  return new Map(sorted.map((name, index) => [name, `${prefix}${index}`] as const));
+};
+
+/**
  * Relabels blank nodes in a dataset with fresh labels `prefix0`, `prefix1`,
  * … in a deterministic order derived from their structural signatures.
  *
@@ -304,15 +333,8 @@ export const isomorphic: {
  * @category isomorphism
  */
 export const relabel = (self: Dataset.Dataset, prefix = 'c'): Dataset.Dataset => {
-  const blank = globalThis.Array.from(self).filter(Term.hasBlankNodes);
-  if (Array.isReadonlyArrayEmpty(blank)) return self;
-  const { nodes, labels } = refine(blank);
-  const sorted = Array.sort(
-    nodes,
-    Order.mapInput(Order.String, (text: string) => labelOf(labels, text)),
-  );
-  const mapping: Labels = new Map(
-    sorted.map((name, index) => [name, `${prefix}${index}`] as const),
-  );
-  return Dataset.mapInjective(self, (quad) => renameBlankNodes(quad, mapping));
+  const mapping = relabeling(self, prefix);
+  return mapping.size === 0
+    ? self
+    : Dataset.mapInjective(self, (quad) => renameBlankNodes(quad, mapping));
 };

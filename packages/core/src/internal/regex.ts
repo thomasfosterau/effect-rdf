@@ -150,6 +150,8 @@ export interface Regex {
   readonly next: Threads;
   readonly stack: Array<number>;
   readonly stackCaps: Array<ReadonlyArray<number>>;
+  /** Where a search by `States` starts, once one has; `None` if the pattern can't be searched so. */
+  states?: Option.Option<States>;
   /** The generation `seen` is compared with; bumped for every thread list. */
   generation: number;
 }
@@ -1058,6 +1060,107 @@ const writeCaptures = (into: Array<number>, caps: ReadonlyArray<number>): void =
   caps.forEach((value) => into.push(value));
 };
 
+// ---- the Pike VM with its thread lists remembered ---------------------------
+
+/** The threads alive at a position, and where each ASCII character takes them. */
+interface State {
+  readonly pcs: ReadonlyArray<number>;
+  /** Whether a match was found, and whether one is if the input ends here. */
+  readonly isMatch: boolean;
+  readonly isMatchAtEnd: boolean;
+  readonly next: Array<State>;
+}
+
+/** How many thread lists are remembered for a pattern before its searches go back to the VM. */
+const MAX_STATES = 128;
+const ASCII = 128;
+
+/**
+ * Searches for any match by the lists of threads the Pike VM would go through, each worked out
+ * once. Only what is at a position may decide which threads are alive, so the start and the end
+ * of the input are the only assertions it knows.
+ */
+class States {
+  private readonly known = new Map<string, State>();
+  private readonly start: State;
+  private readonly re: Regex;
+
+  constructor(re: Regex) {
+    this.re = re;
+    this.start = this.stateOf([0], true);
+  }
+
+  static of(re: Regex): Option.Option<States> {
+    for (let pc = 0; pc < re.code.length; pc += WIDTH) {
+      const kind = re.code[pc + 1];
+      if (re.code[pc] === ASSERT && kind !== AT_START && kind !== AT_END) return Option.none();
+    }
+    return Option.some(new States(re));
+  }
+
+  /** Whether `re` matches in `input`, or `None` if it takes too many states to tell. */
+  search(input: string): Option.Option<boolean> {
+    let state = this.start;
+    let pos = 0;
+    while (pos < input.length && !state.isMatch) {
+      if (this.re.anchored && Array.isReadonlyArrayEmpty(state.pcs)) return Option.some(false);
+      const unit = input.charCodeAt(pos);
+      const known = unit < ASCII ? state.next[unit] : undefined;
+      if (known !== undefined) {
+        state = known;
+        pos++;
+        continue;
+      }
+      if (this.known.size >= MAX_STATES) return Option.none();
+      const cp = codePointOr(input, pos);
+      const next = this.after(state, cp);
+      if (cp < ASCII) state.next[cp] = next;
+      state = next;
+      pos += widthOf(cp);
+    }
+    return Option.some(state.isMatch || (pos >= input.length && state.isMatchAtEnd));
+  }
+
+  private after(state: State, cp: number): State {
+    const from = state.pcs.flatMap((pc) => (accepts(this.re, pc, cp) ? [pc + WIDTH] : []));
+    return this.stateOf([0, ...Array.dedupe(from)], false);
+  }
+
+  /** The state whose threads start at `from`, at the start of the input or after it. */
+  private stateOf(from: ReadonlyArray<number>, isStart: boolean): State {
+    const key = `${isStart ? '^' : ''}${from.toSorted((left, right) => left - right).join()}`;
+    const known = this.known.get(key);
+    if (known !== undefined) return known;
+    const pcs = isStart ? this.follow(from, '-', 0) : this.follow(from, '--', 1);
+    const atEnd = isStart ? this.follow(from, '', 0) : this.follow(from, '-', 1);
+    const isMatching = (pc: number): boolean => this.re.code[pc] === MATCH;
+    const state: State = {
+      pcs: pcs.filter((pc) => !isMatching(pc)),
+      isMatch: pcs.some(isMatching),
+      isMatchAtEnd: atEnd.some(isMatching),
+      next: [],
+    };
+    this.known.set(key, state);
+    return state;
+  }
+
+  /** The threads that `from` lead to at a position of an input like `input`. */
+  private follow(from: ReadonlyArray<number>, input: string, pos: number): ReadonlyArray<number> {
+    const list: Threads = { pcs: [], caps: [] };
+    this.re.generation++;
+    for (const pc of from) addThread(this.re, list, pc, input, pos, NO_CAPTURES);
+    return list.pcs;
+  }
+}
+
+const linearTest = (re: Regex, input: string): number => {
+  re.states ??= States.of(re);
+  const found = Option.flatMap(re.states, (states) => states.search(input));
+  if (Option.isSome(found)) return found.value ? MATCHED : UNMATCHED;
+  re.states = Option.none();
+  return pike(re, input, 0, Option.none());
+};
+
 // ---- the bounded backtracking matcher ---------------------------------------
 
 const BRANCH = 0;
@@ -1257,7 +1360,7 @@ const backtrackingSearch = (
  */
 export const search = (re: Regex, input: string): number => {
   if (Option.isSome(re.literal)) return input.includes(re.literal.value) ? MATCHED : UNMATCHED;
-  return re.linear ? pike(re, input, 0, Option.none()) : backtrackingSearch(re, input, 0, []);
+  return re.linear ? linearTest(re, input) : backtrackingSearch(re, input, 0, []);
 };
 
 /**

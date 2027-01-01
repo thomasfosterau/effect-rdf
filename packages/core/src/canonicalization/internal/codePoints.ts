@@ -31,6 +31,4 @@ const SURROGATE = /[\ud800-\udfff]/;
  * @internal
  */
 export const sortCodePoints = (values: ReadonlyArray<string>): ReadonlyArray<string> =>
-  values.some((value) => SURROGATE.test(value))
-    ? Array.sort(values, compareCodePoints)
-    : values.toSorted();
+  SURROGATE.test(values.join('')) ? Array.sort(values, compareCodePoints) : values.toSorted();

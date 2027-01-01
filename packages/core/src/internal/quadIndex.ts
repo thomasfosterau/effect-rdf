@@ -101,21 +101,51 @@ const rememberLast = (ids: TermIds): ((term: Term.Term) => number) => {
   };
 };
 
-/** Fills columns with distinct rows: open addressing, where a slot holds a row number plus one. */
-class RowTable {
-  size = 0;
-  private readonly columns: Columns;
-  private readonly slots: Int32Array;
+const copyInto = (from: Int32Array, to: Int32Array): Int32Array => {
+  to.set(from);
+  return to;
+};
 
-  constructor(columns: Columns) {
-    this.columns = columns;
-    this.slots = new Int32Array(2 ** Math.ceil(Math.log2(Math.max(columns[0].length, 1) * 2)));
+/**
+ * Distinct rows of term numbers, in the order added: open addressing, where a
+ * slot holds a row number plus one.
+ */
+export class RowTable {
+  size = 0;
+  private capacity: number;
+  private held: Columns;
+  private slots: Int32Array;
+
+  /** A table with room for `capacity` rows before it first grows. */
+  constructor(capacity: number) {
+    this.capacity = capacity;
+    this.held = columnsOf(capacity);
+    this.slots = slotsFor(capacity);
+  }
+
+  /** The rows, by position. */
+  get columns(): Columns {
+    const { size, held } = this;
+    if (size === this.capacity) return held;
+    const [subjects, predicates, objects, graphs] = held;
+    return [
+      subjects.slice(0, size),
+      predicates.slice(0, size),
+      objects.slice(0, size),
+      graphs.slice(0, size),
+    ];
+  }
+
+  /** The number of the term at a position of a row. */
+  at(position: Position, row: number): number {
+    return at(this.held[position], row);
   }
 
   /** Adds a row, unless it is there already; whether it was added. */
   add(subject: number, predicate: number, object: number, graph: number): boolean {
+    if (this.size === this.capacity) this.grow();
     const { slots } = this;
-    const [subjects, predicates, objects, graphs] = this.columns;
+    const [subjects, predicates, objects, graphs] = this.held;
     const mask = slots.length - 1;
     let slot = hashRow(subject, predicate, object, graph) & mask;
     for (let row = at(slots, slot) - 1; row >= 0; row = at(slots, slot) - 1) {
@@ -136,7 +166,38 @@ class RowTable {
     slots[slot] = ++this.size;
     return true;
   }
+
+  private grow(): void {
+    this.capacity = Math.max(16, this.capacity * 2);
+    const [subjects, predicates, objects, graphs] = this.held;
+    const [nextSubjects, nextPredicates, nextObjects, nextGraphs] = columnsOf(this.capacity);
+    this.held = [
+      copyInto(subjects, nextSubjects),
+      copyInto(predicates, nextPredicates),
+      copyInto(objects, nextObjects),
+      copyInto(graphs, nextGraphs),
+    ];
+    this.slots = slotsFor(this.capacity);
+    const mask = this.slots.length - 1;
+    for (let row = 0; row < this.size; row++) {
+      let slot =
+        hashRow(at(subjects, row), at(predicates, row), at(objects, row), at(graphs, row)) & mask;
+      while (this.slots[slot] !== 0) slot = (slot + 1) & mask;
+      this.slots[slot] = row + 1;
+    }
+  }
 }
+
+const columnsOf = (length: number): Columns => [
+  new Int32Array(length),
+  new Int32Array(length),
+  new Int32Array(length),
+  new Int32Array(length),
+];
+
+/** Slots for `capacity` rows: a power of two, at most half full. */
+const slotsFor = (capacity: number): Int32Array =>
+  new Int32Array(2 ** Math.ceil(Math.log2(Math.max(capacity, 1) * 2)));
 
 /** @internal */
 export class QuadIndex {
@@ -161,11 +222,7 @@ export class QuadIndex {
   constructor(given: ReadonlyArray<Term.Quad>) {
     const ids = this.ids;
     const count = given.length;
-    const subjects = new Int32Array(count);
-    const predicates = new Int32Array(count);
-    const objects = new Int32Array(count);
-    const graphs = new Int32Array(count);
-    const rows = new RowTable([subjects, predicates, objects, graphs]);
+    const rows = new RowTable(count);
     // Statements arrive grouped, and parsers share their nodes
     const subjectId = rememberLast(ids);
     const predicateId = rememberLast(ids);
@@ -184,17 +241,8 @@ export class QuadIndex {
       // Copied only once a duplicate is found
       else out ??= given.slice(0, index);
     }
-    const { size } = rows;
     this.quads = out ?? given;
-    this.columns =
-      size === count
-        ? [subjects, predicates, objects, graphs]
-        : [
-            subjects.slice(0, size),
-            predicates.slice(0, size),
-            objects.slice(0, size),
-            graphs.slice(0, size),
-          ];
+    this.columns = rows.columns;
   }
 
   /** The row of a quad, or `NONE`. */

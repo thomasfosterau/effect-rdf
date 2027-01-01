@@ -1,3 +1,4 @@
+import * as Dataset from '../../Dataset.ts';
 import * as Serialization from '../../Serialization.ts';
 import type * as Term from '../../Term.ts';
 import * as Effect from 'effect/Effect';
@@ -6,7 +7,7 @@ import * as Predicate from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import type { Syntax } from './parse.ts';
 import { StreamWriter } from './streamWriter.ts';
-import { prepare, Writer, type WriterOptions } from './writer.ts';
+import { Writer, type WriterOptions } from './writer.ts';
 
 /**
  * Options for the Turtle and TriG serializers.
@@ -51,7 +52,11 @@ export const serialize = (
   options?: SerializeOptions,
 ): Effect.Effect<string, Serialization.RdfSerializeError> =>
   Effect.try({
-    try: () => new Writer(writerOptions(syntax, options), prepare(quads)).write(),
+    try: () =>
+      new Writer(
+        writerOptions(syntax, options),
+        globalThis.Array.from(Dataset.fromIterable(quads)),
+      ).write(),
     catch: (error) => toSerializeError(syntax, Predicate.isError(error) ? error : String(error)),
   }).pipe(Serialization.withSerializeSpan(syntax.trace));
 

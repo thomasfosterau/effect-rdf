@@ -1073,6 +1073,13 @@ export const mapInjective = (self: Dataset, transform: (quad: Term.Quad) => Term
   );
 
 /**
+ * A dataset of quads known to be distinct, which it does not check.
+ *
+ * @internal
+ */
+export const fromDistinct = (quads: ReadonlyArray<Term.Quad>): Dataset => makeDataset(quads, true);
+
+/**
  * @since 0.1.0
  * @category combinators
  */

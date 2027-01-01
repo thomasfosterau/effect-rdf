@@ -21,7 +21,6 @@
  */
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Dataset from '../Dataset.ts';
 import * as NQuads from '../ntriples/NQuads.ts';
@@ -103,23 +102,17 @@ export const defaultMaxWork = (dataset: Dataset.Dataset): number => 500_000 + 50
 const hashFunction = (algorithm: HashAlgorithm): ((input: string) => string) =>
   algorithm === 'SHA-384' ? Hash.sha384 : Hash.sha256;
 
-const hasNestedBlankNode = (quad: Term.Quad): boolean =>
-  [quad.subject, quad.object].some((term) => Term.isTriple(term) && Term.hasBlankNodes(term));
+const hasNestedBlankNode = ({ subject, object }: Term.Quad): boolean =>
+  (Term.isTriple(object) && Term.hasBlankNodes(object)) ||
+  (Term.isTriple(subject) && Term.hasBlankNodes(subject));
 
 /** `quad` with its blank nodes relabelled. */
-const relabel = (quad: Term.Quad, labels: HashMap.HashMap<string, string>): Term.Quad =>
-  Term.mapTerms(quad, (term) =>
-    Term.isBlankNode(term)
-      ? Option.match(HashMap.get(labels, term.value), {
-          onNone: () => term,
-          onSome: Term.blankNode,
-        })
-      : term,
-  );
-
-/** The lines of an N-Quads document in code point order. */
-const sortLines = (document: string): string =>
-  document === '' ? '' : `${sortCodePoints(document.split('\n').slice(0, -1)).join('\n')}\n`;
+const relabel = (quad: Term.Quad, labels: ReadonlyMap<string, string>): Term.Quad =>
+  rdfc10.mentionsBlankNode(quad)
+    ? Term.mapTerms(quad, (term) =>
+        Term.isBlankNode(term) ? Term.blankNode(labels.get(term.value) ?? term.value) : term,
+      )
+    : quad;
 
 /**
  * Canonicalises a dataset with RDFC-1.0. Two datasets have the same `nquads`
@@ -158,9 +151,13 @@ export const canonicalize = (
         ),
       );
     const canonical = Dataset.mapInjective(dataset, (quad) => relabel(quad, labels));
-    const document = yield* NQuads.serialize(canonical);
+    const lines = yield* NQuads.lines(Dataset.toArray(canonical));
 
-    return { dataset: canonical, nquads: sortLines(document), labels };
+    return {
+      dataset: canonical,
+      nquads: sortCodePoints(lines).join(''),
+      labels: HashMap.fromIterable(labels),
+    };
   }).pipe(
     Effect.withSpan('Canonicalization.canonicalize', {
       attributes: { 'rdf.dataset.size': dataset.size },

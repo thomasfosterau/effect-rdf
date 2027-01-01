@@ -16,11 +16,10 @@ import { pipeArguments, type Pipeable } from 'effect/Pipeable';
  */
 export abstract class KeyedValue implements Equal.Equal, Pipeable {
   abstract readonly _tag: string;
-  // `''` stands for "not yet": no key but the default graph's is empty, and computing that
-  // again is free. The hash has its own flag, since any number, 0 included, is a hash.
+  // `''` and 0 stand for "not yet": no key but the default graph's is empty, and the rare
+  // value that hashes to 0 computes it again. A flag would be a field in every term.
   #key = '';
   #hash = 0;
-  #hashed = false;
 
   /** The canonical serialisation of this value, which equality and hashing follow. */
   get key(): string {
@@ -56,10 +55,7 @@ export abstract class KeyedValue implements Equal.Equal, Pipeable {
   }
 
   [Hash.symbol](): number {
-    if (!this.#hashed) {
-      this.#hash = this.computeHash();
-      this.#hashed = true;
-    }
+    if (this.#hash === 0) this.#hash = this.computeHash();
     return this.#hash;
   }
 

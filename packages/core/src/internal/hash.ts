@@ -24,20 +24,33 @@ const pad = (msg: Uint8Array, blockSize: number, lengthBytes: number, littleEndi
   const out = new Uint8Array(total);
   out.set(msg);
   out[msg.length] = 0x80;
-  new DataView(out.buffer).setBigUint64(
-    littleEndian ? total - lengthBytes : total - 8,
-    BigInt(msg.length) * 8n,
-    littleEndian,
-  );
+  // The length in bits, as two 32-bit halves
+  const view = new DataView(out.buffer);
+  const high = Math.floor(msg.length / 2 ** 29);
+  const low = msg.length * 8;
+  const at = littleEndian ? total - lengthBytes : total - 8;
+  view.setUint32(at, littleEndian ? low : high, littleEndian);
+  view.setUint32(at + 4, littleEndian ? high : low, littleEndian);
   return out;
 };
 
 const rotl = (xValue: number, count: number) => (xValue << count) | (xValue >>> (32 - count));
 const rotr = (xValue: number, count: number) => (xValue >>> count) | (xValue << (32 - count));
 
+/** Each byte as two hex digits. */
+const HEX_BYTES = range(256).map((byte) => byte.toString(16).padStart(2, '0'));
+
 /** Big-endian 32-bit words of a digest, as hex. */
-const hexWords = (words: ReadonlyArray<number>): string =>
-  words.map((word) => (word >>> 0).toString(16).padStart(8, '0')).join('');
+const hexWords = (words: ReadonlyArray<number>): string => {
+  let out = '';
+  for (const word of words) {
+    out += HEX_BYTES[word >>> 24] ?? '';
+    out += HEX_BYTES[(word >>> 16) & 0xff] ?? '';
+    out += HEX_BYTES[(word >>> 8) & 0xff] ?? '';
+    out += HEX_BYTES[word & 0xff] ?? '';
+  }
+  return out;
+};
 
 // --- MD5 ---------------------------------------------------------------------
 
@@ -194,9 +207,26 @@ const at = (words: Int32Array, index: number): number => words[index] ?? 0;
 // The message schedule, 64 words, shared by every (synchronous) call.
 const W256 = new Int32Array(64);
 
+// Short messages are padded in place here, which spares an allocation for each step.
+const SHORT = new Uint8Array(1024);
+const SHORT_VIEW = new DataView(SHORT.buffer);
+
+/** The padded message of a short string, in `SHORT`: its length in bytes. */
+const padShort = (input: string): number => {
+  const { written } = encoder.encodeInto(input, SHORT);
+  const total = Math.ceil((written + 9) / 64) * 64;
+  SHORT.fill(0, written, total);
+  SHORT[written] = 0x80;
+  SHORT_VIEW.setUint32(total - 4, written * 8);
+  return total;
+};
+
 export const sha256 = (input: string): string => {
-  const bytes = pad(utf8(input), 64, 8, false);
-  const view = new DataView(bytes.buffer);
+  // A UTF-16 code unit takes three bytes at most
+  const isShort = input.length * 3 + 72 <= SHORT.length;
+  const bytes = isShort ? SHORT : pad(utf8(input), 64, 8, false);
+  const view = isShort ? SHORT_VIEW : new DataView(bytes.buffer);
+  const end = isShort ? padShort(input) : bytes.length;
   let h0 = 0x6a09e667;
   let h1 = 0xbb67ae85 | 0;
   let h2 = 0x3c6ef372;
@@ -205,7 +235,7 @@ export const sha256 = (input: string): string => {
   let h5 = 0x9b05688c | 0;
   let h6 = 0x1f83d9ab;
   let h7 = 0x5be0cd19;
-  for (let offset = 0; offset < bytes.length; offset += 64) {
+  for (let offset = 0; offset < end; offset += 64) {
     for (let index = 0; index < 16; index++) W256[index] = view.getInt32(offset + index * 4);
     for (let index = 16; index < 64; index++) {
       const xValue = at(W256, index - 15);

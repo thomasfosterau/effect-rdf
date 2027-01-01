@@ -42,6 +42,12 @@ describe('PrefixMap', () => {
 });
 
 describe('Rdfs', () => {
+  it('types the subjects of a property that is its own domain', () => {
+    const closed = Rdfs.closure(
+      Dataset.make(Term.quad(ex('p'), rdfs.domain, ex('p')), Term.quad(ex('a'), ex('p'), ex('b'))),
+    );
+    expect(Dataset.has(closed, Term.quad(ex('a'), rdf.type, ex('p')))).toBe(true);
+  });
   it('computes the RDFS closure', () => {
     const ds = Dataset.make(
       Term.quad(ex('Dog'), rdfs.subClassOf, ex('Mammal')),

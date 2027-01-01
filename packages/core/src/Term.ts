@@ -57,7 +57,10 @@ const BLANK_SALT = 0x5f3a;
 const VARIABLE_SALT = 0x3f;
 
 abstract class TermBase extends KeyedValue {
-  readonly [TypeId]: TypeId = TypeId;
+  // On the prototype: an own property would take space in every term
+  get [TypeId](): TypeId {
+    return TypeId;
+  }
 
   protected sameFamily(that: unknown): that is Term {
     return isTerm(that);
@@ -262,10 +265,9 @@ export class Quad<
   implements Equal.Equal, Pipeable
 {
   readonly _tag = 'Quad' as const;
-  // Computed on first use; `''` stands for "not yet" (no statement has an empty key).
+  // Computed on first use; `''` stands for "not yet" (no statement has an empty key), as 0 does.
   #key = '';
   #hash = 0;
-  #hashed = false;
   readonly subject: S;
   readonly predicate: P;
   readonly object: O;
@@ -300,10 +302,7 @@ export class Quad<
   }
 
   [Hash.symbol](): number {
-    if (!this.#hashed) {
-      this.#hash = Hash.string(this.key);
-      this.#hashed = true;
-    }
+    if (this.#hash === 0) this.#hash = Hash.string(this.key);
     return this.#hash;
   }
 
@@ -800,22 +799,23 @@ export const QuadEquivalence: equivalence.Equivalence<Quad> = equivalence.make(
 // Escaping
 // -----------------------------------------------------------------------------
 
-// Built once: `escapeString` runs it for every character of a string that needs escaping.
-const escapeChar: (ch: string) => string = Match.type<string>().pipe(
-  Match.when('"', () => '\\"'),
-  Match.when('\\', () => '\\\\'),
-  Match.when('\n', () => '\\n'),
-  Match.when('\r', () => '\\r'),
-  Match.when('\t', () => '\\t'),
-  Match.when('\b', () => '\\b'),
-  Match.when('\f', () => '\\f'),
-  Match.orElse((ch) => {
-    const code = ch.codePointAt(0) ?? 0;
-    return code < 0x20 || code === 0x7f || code === 0xfffe || code === 0xffff
-      ? `\\u${code.toString(16).toUpperCase().padStart(4, '0')}`
-      : ch;
-  }),
-);
+const STRING_UNSAFE = /["\\\u0000-\u001f\u007f\ufffe\uffff]/;
+const STRING_UNSAFE_ALL = /["\\\u0000-\u001f\u007f\ufffe\uffff]/g;
+
+const SHORT_ESCAPES: Readonly<Record<string, string>> = {
+  '"': '\\"',
+  '\\': '\\\\',
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+  '\b': '\\b',
+  '\f': '\\f',
+};
+
+const escapeUnit = (ch: string): string =>
+  `\\u${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+
+const escapeChar = (ch: string): string => SHORT_ESCAPES[ch] ?? escapeUnit(ch);
 
 /**
  * Escapes a string for use inside a double-quoted N-Triples / Turtle string
@@ -824,11 +824,8 @@ const escapeChar: (ch: string) => string = Match.type<string>().pipe(
  * @since 0.1.0
  * @category formatting
  */
-export const escapeString = (value: string): string => {
-  if (!/["\\\u0000-\u001f\u007f\ufffe\uffff]/.test(value)) return value;
-  // By code point, as `for … of` iterates a string
-  return value.replace(/[\s\S]/gu, (ch) => escapeChar(ch));
-};
+export const escapeString = (value: string): string =>
+  STRING_UNSAFE.test(value) ? value.replace(STRING_UNSAFE_ALL, escapeChar) : value;
 
 // The characters an IRIREF cannot contain unescaped, hoisted so the hot
 // `NamedNode.key` path does not build a regex per call. `replace` resets the
@@ -843,12 +840,7 @@ const IRI_UNSAFE_ALL = /[\u0000- <>"{}|^`\\]/g;
  * @category formatting
  */
 export const escapeIri = (value: string): string =>
-  IRI_UNSAFE.test(value)
-    ? value.replace(
-        IRI_UNSAFE_ALL,
-        (ch) => `\\u${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
-      )
-    : value;
+  IRI_UNSAFE.test(value) ? value.replace(IRI_UNSAFE_ALL, escapeUnit) : value;
 
 // -----------------------------------------------------------------------------
 // JSON

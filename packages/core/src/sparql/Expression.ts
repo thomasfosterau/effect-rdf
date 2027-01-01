@@ -21,6 +21,7 @@ import type * as Algebra from './Algebra.ts';
 import type * as Ast from './Ast.ts';
 import type { Bindings } from './Bindings.ts';
 import * as Functions from './Functions.ts';
+import * as StringMap from './internal/stringMap.ts';
 import * as V from './internal/values.ts';
 
 /**
@@ -191,26 +192,18 @@ const and = (
   return V.TRUE;
 };
 
-const order = (
-  op: '<' | '>' | '<=' | '>=',
-  operationExpression: Algebra.OperationExpression,
-  solution: Bindings,
-  ctx: Context,
-): Term.GroundTerm => {
-  const firstGroundTerm = argOf(operationExpression, 0, solution, ctx);
-  const secondGroundTerm = argOf(operationExpression, 1, solution, ctx);
-  if (!Term.isLiteral(firstGroundTerm) || !Term.isLiteral(secondGroundTerm))
-    return V.fail('Cannot order non-literals');
-  const compareLiteralsValue = V.compareLiterals(firstGroundTerm, secondGroundTerm);
-  if (Number.isNaN(compareLiteralsValue)) return V.FALSE;
+const order = (op: '<' | '>' | '<=' | '>=', left: Term.GroundTerm, right: Term.GroundTerm) => {
+  if (!Term.isLiteral(left) || !Term.isLiteral(right)) return V.fail('Cannot order non-literals');
+  const compared = V.compareOperands(left, right);
+  if (Number.isNaN(compared)) return V.FALSE;
   return V.bool(
     op === '<'
-      ? compareLiteralsValue < 0
+      ? compared < 0
       : op === '>'
-        ? compareLiteralsValue > 0
+        ? compared > 0
         : op === '<='
-          ? compareLiteralsValue <= 0
-          : compareLiteralsValue >= 0,
+          ? compared <= 0
+          : compared >= 0,
   );
 };
 
@@ -248,60 +241,72 @@ const coalesce = (
   return Option.isSome(value) ? value.value : V.fail('COALESCE: no argument could be evaluated');
 };
 
-const builtIn = (
-  op: Ast.BuiltInName,
-  operationExpression: Algebra.OperationExpression,
-  solution: Bindings,
-  ctx: Context,
+/** The operators that may have a value when one of their arguments has none. */
+type LenientOperator = '||' | '&&' | 'IN' | 'NOT IN' | 'BOUND' | 'IF' | 'COALESCE';
+type StrictOperator = Exclude<Ast.Operator, LenientOperator>;
+type BinaryOperator = '=' | '!=' | '<' | '>' | '<=' | '>=' | '+' | '-' | '*' | '/';
+
+const isLenient = (op: Ast.Operator): op is LenientOperator =>
+  op === '||' ||
+  op === '&&' ||
+  op === 'IN' ||
+  op === 'NOT IN' ||
+  op === 'BOUND' ||
+  op === 'IF' ||
+  op === 'COALESCE';
+
+const BINARY = StringMap.setOf(['=', '!=', '<', '>', '<=', '>=', '+', '-', '*', '/']);
+
+const isBinary = (op: StrictOperator): op is BinaryOperator => BINARY.has(op);
+
+/** The operators with two operands, both of which must have a value. */
+const binary = (
+  op: BinaryOperator,
+  left: Term.GroundTerm,
+  right: Term.GroundTerm,
 ): Term.GroundTerm => {
-  const builtInsEntry = Functions.builtIns[op];
-  if (builtInsEntry === undefined) return V.fail(`Unsupported operator ${op}`);
-  const values = operationExpression.args.map((arg) => evaluateUnsafe(arg, solution, ctx));
-  return builtInsEntry(values, ctx, solution);
+  if (op === '=') return V.bool(V.equals(left, right));
+  if (op === '!=') return V.bool(!V.equals(left, right));
+  if (op === '<' || op === '>' || op === '<=' || op === '>=') return order(op, left, right);
+  return V.arithmetic(op, left, right);
 };
 
 /**
- * Evaluates an operation, by operator. Plain branches rather than `Match`:
- * it runs once per operation per solution.
+ * Applies an operator to the values of all its arguments. Plain branches rather than `Match`: it
+ * runs once per operation per solution.
  */
-const operation = (
+const apply = (
+  op: StrictOperator,
+  values: ReadonlyArray<Term.GroundTerm>,
+  solution: Bindings,
+  ctx: Context,
+): Term.GroundTerm => {
+  if (isBinary(op)) {
+    const [left, right] = values;
+    if (left === undefined || right === undefined) return V.fail(`${op} is missing an argument`);
+    return binary(op, left, right);
+  }
+  if (op === '!' || op === 'UPLUS' || op === 'UMINUS') {
+    const [operand] = values;
+    if (operand === undefined) return V.fail(`${op} is missing an argument`);
+    if (op === '!') return V.bool(!V.ebv(operand));
+    if (op === 'UMINUS') return V.negate(operand);
+    return V.isNumeric(operand) ? operand : V.fail('Unary plus of a non-numeric');
+  }
+  const builtInsEntry = Functions.builtIns[op];
+  if (builtInsEntry === undefined) return V.fail(`Unsupported operator ${op}`);
+  return builtInsEntry(values, ctx, solution);
+};
+
+/** Evaluates an operator that may have a value when one of its arguments has none. */
+const lenient = (
+  op: LenientOperator,
   operationExpression: Algebra.OperationExpression,
   solution: Bindings,
   ctx: Context,
 ): Term.GroundTerm => {
-  const op = operationExpression.operator;
   if (op === '||') return or(operationExpression, solution, ctx);
   if (op === '&&') return and(operationExpression, solution, ctx);
-  if (op === '=')
-    return V.bool(
-      V.equals(
-        argOf(operationExpression, 0, solution, ctx),
-        argOf(operationExpression, 1, solution, ctx),
-      ),
-    );
-  if (op === '!=') {
-    return V.bool(
-      !V.equals(
-        argOf(operationExpression, 0, solution, ctx),
-        argOf(operationExpression, 1, solution, ctx),
-      ),
-    );
-  }
-  if (op === '<' || op === '>' || op === '<=' || op === '>=')
-    return order(op, operationExpression, solution, ctx);
-  if (op === '!') return V.bool(!ebvOf(argAt(operationExpression, 0), solution, ctx));
-  if (op === '+' || op === '-' || op === '*' || op === '/') {
-    return V.arithmetic(
-      op,
-      argOf(operationExpression, 0, solution, ctx),
-      argOf(operationExpression, 1, solution, ctx),
-    );
-  }
-  if (op === 'UPLUS') {
-    const groundTerm = argOf(operationExpression, 0, solution, ctx);
-    return V.isNumeric(groundTerm) ? groundTerm : V.fail('Unary plus of a non-numeric');
-  }
-  if (op === 'UMINUS') return V.negate(argOf(operationExpression, 0, solution, ctx));
   if (op === 'IN' || op === 'NOT IN')
     return isIn(operationExpression, solution, ctx, op === 'NOT IN');
   if (op === 'BOUND') {
@@ -313,8 +318,44 @@ const operation = (
       ? argOf(operationExpression, 1, solution, ctx)
       : argOf(operationExpression, 2, solution, ctx);
   }
-  if (op === 'COALESCE') return coalesce(operationExpression, solution, ctx);
-  return builtIn(op, operationExpression, solution, ctx);
+  return coalesce(operationExpression, solution, ctx);
+};
+
+const operation = (
+  operationExpression: Algebra.OperationExpression,
+  solution: Bindings,
+  ctx: Context,
+): Term.GroundTerm => {
+  const op = operationExpression.operator;
+  if (isLenient(op)) return lenient(op, operationExpression, solution, ctx);
+  const values = operationExpression.args.map((arg) => evaluateUnsafe(arg, solution, ctx));
+  return apply(op, values, solution, ctx);
+};
+
+/**
+ * `evaluateUnsafe`, but `undefined` for the errors a filter meets in most solutions it rejects: an
+ * unbound variable, and the language or datatype of an IRI. Throwing costs more than all the rest.
+ */
+const evaluateSoft = (
+  expression: Algebra.Expression,
+  solution: Bindings,
+  ctx: Context,
+): Term.GroundTerm | undefined => {
+  if (Term.isVariable(expression)) return solution.map.get(expression.value);
+  if (!Predicate.isTagged(expression, 'Operation'))
+    return evaluateUnsafe(expression, solution, ctx);
+  const op = expression.operator;
+  if (isLenient(op)) return lenient(op, expression, solution, ctx);
+  const values: Array<Term.GroundTerm> = [];
+  const isComplete = expression.args.every((arg) => {
+    const value = evaluateSoft(arg, solution, ctx);
+    if (value === undefined) return false;
+    values.push(value);
+    return true;
+  });
+  if (!isComplete) return undefined;
+  if ((op === 'LANG' || op === 'DATATYPE') && !Term.isLiteral(values[0])) return undefined;
+  return apply(op, values, solution, ctx);
 };
 
 /**
@@ -344,7 +385,10 @@ export const evaluateOrUndefined = (
   solution: Bindings,
   context: Context,
 ): Term.GroundTerm | undefined =>
-  Result.getOrUndefined(V.catchEvalFailure(() => evaluateUnsafe(expression, solution, context)));
+  // Most aggregates, groups and orders are by a variable
+  Term.isVariable(expression)
+    ? solution.map.get(expression.value)
+    : Result.getOrUndefined(V.catchEvalFailure(() => evaluateSoft(expression, solution, context)));
 
 /**
  * Evaluates a filter condition: the effective boolean value of the
@@ -359,7 +403,10 @@ export const test = (
   context: Context,
 ): boolean =>
   Result.getOrElse(
-    V.catchEvalFailure(() => V.ebv(evaluateUnsafe(expression, solution, context))),
+    V.catchEvalFailure(() => {
+      const value = evaluateSoft(expression, solution, context);
+      return value !== undefined && V.ebv(value);
+    }),
     () => false,
   );
 

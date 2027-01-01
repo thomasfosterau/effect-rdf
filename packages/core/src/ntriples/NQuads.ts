@@ -138,3 +138,13 @@ export const serializer: Serialization.Serializer<SerializeOptions> = Serializat
  */
 export const codec: Serialization.Codec<Serialization.ParseOptions, SerializeOptions> =
   Serialization.makeCodec(parser, serializer);
+
+/**
+ * The lines of an N-Quads document, one for each quad.
+ *
+ * @internal
+ */
+export const lines = (
+  quads: ReadonlyArray<Term.Quad>,
+): Effect.Effect<ReadonlyArray<string>, Serialization.RdfSerializeError> =>
+  internal.lines(syntax, quads);

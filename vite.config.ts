@@ -159,6 +159,8 @@ export default defineConfig({
           'packages/core/src/sparql/Expression.ts',
           'packages/core/src/sparql/Functions.ts',
           'packages/core/src/sparql/Store.ts',
+          'packages/core/src/sparql/internal/patternJoin.ts',
+          'packages/core/src/sparql/internal/row.ts',
           'packages/core/src/sparql/sql/Dialect.ts',
           'packages/core/src/sparql/sql/Translation.ts',
         ],
@@ -402,8 +404,11 @@ export default defineConfig({
           'packages/core/src/rdfxml/internal/builder.ts',
           'packages/core/src/rif/internal/**',
           'packages/core/src/sparql/Optimizer.ts',
+          'packages/core/src/sparql/internal/direct.ts',
           'packages/core/src/sparql/internal/evaluator.ts',
+          'packages/core/src/sparql/internal/patternJoin.ts',
           'packages/core/src/sparql/internal/patterns.ts',
+          'packages/core/src/sparql/internal/row.ts',
           'packages/core/src/sparql/internal/lexer.ts',
           'packages/core/src/sparql/internal/parser.ts',
           'packages/core/src/sparql/internal/values.ts',
@@ -428,16 +433,20 @@ export default defineConfig({
       // String- and number-keyed maps on hot paths (SPARQL solution mappings,
       // hash joins and indexes; the N3 parser, writer, reasoner and
       // isomorphism; the JSON-LD active context; the RDFa list and label maps; the
-      // OWL tableau and the names it answers with; the RIF facts and their indexes; the canonicalisation state; the dataset's term
-      // numbers and batches of updates; blank node labels; the Turtle writer's plan) are native `Map`s: these keys
+      // OWL tableau and the names it answers with; the RIF facts and their indexes; the canonicalisation state; RDFS closure; the dataset's term
+      // numbers and batches of updates; blank node labels; the names the N-Triples and Turtle parsers
+      // have read and the Turtle writer's plan) are native `Map`s: these keys
       // need no hashing, and a `MutableHashMap` lookup costs a `dual` call and
       // an `Option` each.
       {
         files: [
           'packages/core/src/Dataset.ts',
           'packages/core/src/Isomorphism.ts',
+          'packages/core/src/Rdfs.ts',
           'packages/core/src/canonicalization/internal/rdfc10.ts',
+          'packages/core/src/internal/nodeCache.ts',
           'packages/core/src/internal/quadIndex.ts',
+          'packages/core/src/internal/regex.ts',
           'packages/core/src/jsonld/JsonLd.ts',
           'packages/core/src/jsonld/internal/compact.ts',
           'packages/core/src/jsonld/internal/context.ts',
@@ -447,12 +456,13 @@ export default defineConfig({
           'packages/core/src/n3/internal/lists.ts',
           'packages/core/src/n3/internal/parser.ts',
           'packages/core/src/n3/internal/writer.ts',
+          'packages/core/src/ntriples/internal/**',
           'packages/core/src/owl/**',
           'packages/core/src/rdfa/internal/processor.ts',
           'packages/core/src/rdfa/internal/writer.ts',
           'packages/core/src/rdfa/internal/xml.ts',
           'packages/core/src/structured/internal/microdata.ts',
-          'packages/core/src/turtle/internal/writer.ts',
+          'packages/core/src/turtle/internal/**',
           'packages/core/src/rif/**',
           'packages/core/src/sparql/internal/stringMap.ts',
           'packages/core/src/sparql/owl/internal/**',
@@ -495,10 +505,13 @@ export default defineConfig({
           'effect/casting-awareness': 'off',
         },
       },
-      // The rule engine's generators are plain ones that pause long work; no
-      // `Effect` is run in their loops.
+      // The rule engine's generators are plain ones that pause long work, and the
+      // SPARQL engine's enumerate solutions; no `Effect` is run in their loops.
       {
-        files: ['packages/core/src/rif/internal/engine.ts'],
+        files: [
+          'packages/core/src/rif/internal/engine.ts',
+          'packages/core/src/sparql/internal/direct.ts',
+        ],
         rules: { 'effect/yield-in-for-loop': 'off' },
       },
       // These patterns name the C0 controls because the grammars they

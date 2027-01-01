@@ -3,7 +3,6 @@
  *
  * @internal
  */
-import * as Dataset from '../../Dataset.ts';
 import * as Iri from '../../Iri.ts';
 import * as Isomorphism from '../../Isomorphism.ts';
 import * as PrefixMap from '../../PrefixMap.ts';
@@ -147,7 +146,7 @@ interface BlankInfo {
   inTripleTerm: boolean;
   asGraph: boolean;
   /** The graph the node is first a subject in, and whether it is a subject in any other. */
-  subjectGraph: Option.Option<string>;
+  subjectGraph?: string;
   manyGraphs: boolean;
 }
 
@@ -171,8 +170,16 @@ const checkTriple = (triple: Term.Triple): void => {
   if (Term.isTriple(triple.object)) checkTriple(triple.object);
 };
 
+/** Whether a quad is made of the terms every syntax allows, as nearly all are. */
+const isPlainQuad = ({ subject, predicate, object, graph }: Term.Quad): boolean =>
+  Term.isDefaultGraph(graph) &&
+  Term.isNamedNode(predicate) &&
+  Term.isResource(subject) &&
+  (Term.isResource(object) || Term.isLiteral(object));
+
 /** @internal */
 export const checkQuad = (quad: Term.Quad, trig: boolean): void => {
+  if (isPlainQuad(quad)) return;
   if (Term.isTriple(quad.subject)) {
     throw new SerializeFailure(`Triple terms cannot be subjects in Turtle 1.2: ${quad.key}`);
   }
@@ -192,10 +199,43 @@ const isIdAnnotation = Predicate.isTagged('Id');
 
 type StringSet = Set<string>;
 
+/** The quads with the same subject. */
+interface Description {
+  readonly subject: Term.Resource;
+  readonly quads: Array<Term.Quad>;
+}
+
+/** A graph's quads by subject. IRIs and blank nodes apart, by value, which builds no keys. */
+interface Descriptions {
+  readonly iris: Map<string, Description>;
+  readonly blanks: Map<string, Description>;
+}
+
+const describe = (quads: ReadonlyArray<Term.Quad>): Descriptions => {
+  const out: Descriptions = { iris: new Map(), blanks: new Map() };
+  let last: Description = { subject: Term.blankNode(''), quads: [] };
+  for (const quad of quads) {
+    const { subject } = quad;
+    // Refused by `checkQuad`
+    if (Term.isTriple(subject)) continue;
+    // Statements arrive grouped, and parsers share their nodes
+    if (subject !== last.subject) {
+      const group = Term.isBlankNode(subject) ? out.blanks : out.iris;
+      const found = group.get(subject.value);
+      last = found ?? { subject, quads: [] };
+      if (found === undefined) group.set(subject.value, last);
+    }
+    last.quads.push(quad);
+  }
+  return out;
+};
+
+const quadsAbout = (group: Map<string, Description>, value: string): ReadonlyArray<Term.Quad> =>
+  group.get(value)?.quads ?? [];
+
 interface GraphPlan {
   readonly graph: Term.Graph;
-  readonly bySubject: Map<string, Array<Term.Quad>>;
-  readonly subjects: Map<string, Term.Subject>;
+  readonly described: Descriptions;
   /** Blank nodes rendered inline as `[ ... ]` at their single reference. */
   readonly inline: StringSet;
   /** List heads rendered as `( ... )`, with their items. */
@@ -211,7 +251,19 @@ interface GraphPlan {
   /** Blank reifiers rendered as `<< s p o >>` subjects. */
   readonly reifiedSubjects: Map<string, Term.Triple>;
   /** Quads represented by syntax (annotations, lists) rather than written out (by identity). */
-  readonly consumed: WeakSet<Term.Quad>;
+  readonly consumed: Set<Term.Quad>;
+}
+
+/** A predicate as it is written, and its place among all of a document's predicates. */
+interface Verb {
+  readonly iri: string;
+  readonly rank: number;
+  text: string;
+}
+
+interface Statement {
+  readonly verb: Verb;
+  readonly quad: Term.Quad;
 }
 
 /** Appends `value` to the list at `key`, creating the list on first use. */
@@ -257,20 +309,16 @@ const groupBy = <V>(
 /** The list at `key`, or an empty one. */
 const listAt = <V>(map: Map<string, Array<V>>, key: string): ReadonlyArray<V> => map.get(key) ?? [];
 
-/** A declared prefix, with its index among the declarations. */
+/** A declared prefix, and whether it has been written. */
 interface PrefixCandidate {
   readonly prefix: string;
   readonly ns: string;
-  readonly index: number;
+  used: boolean;
 }
 
 const byNamespaceLength: Order.Order<PrefixCandidate> = Order.flip(
   Order.mapInput(Order.Number, (prefixCandidate: PrefixCandidate) => prefixCandidate.ns.length),
 );
-
-/** `rdf:type` first (written `left`), then by IRI. */
-const byVerb: Order.Order<string> = (left, right) =>
-  left === RDF_TYPE ? -1 : right === RDF_TYPE ? 1 : left < right ? -1 : left > right ? 1 : 0;
 
 // -----------------------------------------------------------------------------
 // Writer
@@ -278,12 +326,12 @@ const byVerb: Order.Order<string> = (left, right) =>
 
 /** @internal */
 export class Writer {
-  private readonly prefixes: Array<readonly [string, string]>;
-  /** Whether each of `prefixes` has been written. */
-  private readonly usedPrefixes: Array<boolean> = [];
   /** The prefixes, longest namespace first (in declaration order for equal lengths). */
-  private readonly byLength: ReadonlyArray<PrefixCandidate>;
+  private readonly prefixes: ReadonlyArray<PrefixCandidate>;
   private readonly blanks = new Map<string, BlankInfo>();
+  private readonly verbs = new Map<string, Verb>();
+  /** The labels blank nodes are sorted by, worked out when two are first compared. */
+  private canonical: Option.Option<Map<string, string>> = Option.none();
   /** The keys of the quads written, built when the first reifier is planned. */
   private assertedKeys: Option.Option<StringSet> = Option.none();
   private plan!: GraphPlan;
@@ -318,12 +366,11 @@ export class Writer {
         declared.set(path, ns);
       });
     }
-    this.prefixes = Array.filter(
-      Array.fromIterable(declared),
-      ([path, ns]) => isPrefixName(path) && Lexical.isWritableIri(ns),
-    );
-    this.byLength = Array.sort(
-      this.prefixes.map(([prefix, ns], index): PrefixCandidate => ({ prefix, ns, index })),
+    this.prefixes = Array.sort(
+      Array.filter(
+        Array.fromIterable(declared),
+        ([path, ns]) => isPrefixName(path) && Lexical.isWritableIri(ns),
+      ).map(([prefix, ns]): PrefixCandidate => ({ prefix, ns, used: false })),
       byNamespaceLength,
     );
     if (Option.isSome(options.baseIri) && !Lexical.isWritableIri(options.baseIri.value)) {
@@ -336,6 +383,7 @@ export class Writer {
       checkQuad(quad, this.options.trig);
       this.index(quad);
     });
+    this.rankVerbs();
     const names = new Map<string, Term.Graph>();
     const byGraph = groupBy(
       this.quads,
@@ -344,7 +392,7 @@ export class Writer {
     );
     const graphs = Array.sort(
       Array.fromIterable(names),
-      Order.mapInput(compareTerms, ([, graph]: readonly [string, Term.Graph]) => graph),
+      Order.mapInput(this.byTerm, ([, graph]: readonly [string, Term.Graph]) => graph),
     ).map(([key, graph]) => ({ graph, quads: listAt(byGraph, key) }));
     const body = Array.reduce(graphs, '', (out, { graph, quads }) =>
       Term.isDefaultGraph(graph)
@@ -354,6 +402,48 @@ export class Writer {
     );
     return this.header() + body;
   }
+
+  /** Numbers the document's predicates in the order they are written: `rdf:type`, then by IRI. */
+  private rankVerbs(): void {
+    const iris: StringSet = new Set();
+    for (const { predicate } of this.quads) iris.add(predicate.value);
+    iris.delete(RDF_TYPE);
+    this.verbs.set(RDF_TYPE, { iri: RDF_TYPE, rank: 0, text: 'a' });
+    Array.forEach(Array.sort(iris, Order.String), (iri, index) => {
+      this.verbs.set(iri, { iri, rank: index + 1, text: '' });
+    });
+  }
+
+  private verb(iri: string): Verb {
+    const found = this.verbs.get(iri);
+    // Every predicate has been ranked
+    return found ?? { iri, rank: 0, text: '' };
+  }
+
+  /** What a term sorts by, after its kind: its key, were blank nodes labelled by their structure. */
+  private sortKey(term: Term.Term): string {
+    if (!Term.isBlankNode(term) && !Term.isTriple(term)) return term.key;
+    const canonical = Option.getOrElse(this.canonical, () =>
+      Isomorphism.relabeling(this.quads, 'b'),
+    );
+    this.canonical = Option.some(canonical);
+    return Isomorphism.renamedKey(term, canonical);
+  }
+
+  private readonly byTerm: Order.Order<Term.Term> = (left, right) => {
+    const order = compareKinds(left, right);
+    if (order !== 0) return order;
+    const leftKey = this.sortKey(left);
+    const rightKey = this.sortKey(right);
+    return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+  };
+
+  private readonly byStatement: Order.Order<Statement> = (left, right) =>
+    left.verb === right.verb
+      ? this.byTerm(left.quad.object, right.quad.object)
+      : left.verb.rank < right.verb.rank
+        ? -1
+        : 1;
 
   private asserted(): StringSet {
     if (Option.isSome(this.assertedKeys)) return this.assertedKeys.value;
@@ -370,13 +460,15 @@ export class Writer {
       onSome: (iri) =>
         sparql ? `BASE <${Term.escapeIri(iri)}>\n` : `@base <${Term.escapeIri(iri)}> .\n`,
     });
-    const used = Array.sort(
-      this.prefixes.filter((_, index) => this.usedPrefixes[index] === true),
+    const written = Array.sort(
+      this.prefixes
+        .filter(({ used }) => used)
+        .map(({ prefix, ns }): readonly [string, string] => [prefix, ns]),
       byPrefixName,
     );
     const out =
       base +
-      used
+      written
         .map(([path, ns]) =>
           sparql
             ? `PREFIX ${path}: <${Term.escapeIri(ns)}>\n`
@@ -387,13 +479,12 @@ export class Writer {
   }
 
   private info(blankNode: Term.BlankNode): BlankInfo {
-    const found = Option.fromUndefinedOr(this.blanks.get(blankNode.value));
-    if (Option.isSome(found)) return found.value;
+    const found = this.blanks.get(blankNode.value);
+    if (found !== undefined) return found;
     const info: BlankInfo = {
       objectRefs: [],
       inTripleTerm: false,
       asGraph: false,
-      subjectGraph: Option.none(),
       manyGraphs: false,
     };
     this.blanks.set(blankNode.value, info);
@@ -403,11 +494,11 @@ export class Writer {
   private index(quad: Term.Quad): void {
     if (Term.isBlankNode(quad.subject)) {
       const info = this.info(quad.subject);
-      if (Option.isNone(info.subjectGraph)) info.subjectGraph = Option.some(quad.graph.key);
-      else if (info.subjectGraph.value !== quad.graph.key) info.manyGraphs = true;
+      info.subjectGraph ??= quad.graph.key;
+      if (info.subjectGraph !== quad.graph.key) info.manyGraphs = true;
     }
     if (Term.isBlankNode(quad.object)) this.info(quad.object).objectRefs.push(quad);
-    if (Term.isTriple(quad.object)) {
+    else if (Term.isTriple(quad.object)) {
       visitBlankNodes(quad.object, (blankNode) => {
         this.info(blankNode).inTripleTerm = true;
       });
@@ -422,7 +513,7 @@ export class Writer {
       !info.inTripleTerm &&
       !info.asGraph &&
       !info.manyGraphs &&
-      (Option.isNone(info.subjectGraph) || info.subjectGraph.value === graph.key)
+      (info.subjectGraph === undefined || info.subjectGraph === graph.key)
     );
   }
 
@@ -431,13 +522,8 @@ export class Writer {
     quads: ReadonlyArray<Term.Quad>,
     demoted: StringSet,
   ): GraphPlan {
-    const subjects = new Map<string, Term.Subject>();
-    const bySubject = groupBy(
-      quads,
-      (quad) => quad.subject.key,
-      (quad, key) => subjects.set(key, quad.subject),
-    );
-    const consumed = new WeakSet<Term.Quad>();
+    const described = describe(quads);
+    const consumed = new Set<Term.Quad>();
 
     // Blank nodes referenced exactly once (as an object, in this graph), rendered inline.
     const inline: StringSet = new Set();
@@ -454,7 +540,7 @@ export class Writer {
     const listCells: StringSet = new Set();
     const listShape = (label: string): Option.Option<readonly [Term.Object, Term.Object]> => {
       if (!inline.has(label)) return Option.none();
-      const own = listAt(bySubject, `_:${label}`);
+      const own = quadsAbout(described.blanks, label);
       if (own.length !== 2) return Option.none();
       const first = Array.findFirst(own, (quad) => quad.predicate.value === RDF_FIRST);
       const rest = Array.findFirst(own, (quad) => quad.predicate.value === RDF_REST);
@@ -462,7 +548,7 @@ export class Writer {
         ? Option.some<readonly [Term.Object, Term.Object]>([first.value.object, rest.value.object])
         : Option.none();
     };
-    Iterable.forEach(inline, (label) => {
+    Iterable.forEach(this.verbs.has(RDF_REST) ? inline : [], (label) => {
       if (Option.isNone(listShape(label))) return;
       const ref = Array.head(this.info(Term.blankNode(label)).objectRefs);
       // Not the tail of another list cell.
@@ -497,7 +583,7 @@ export class Writer {
       lists.set(label, items);
       Array.forEach(cells, (cell) => {
         listCells.add(cell);
-        Array.forEach(listAt(bySubject, `_:${cell}`), (quad) => {
+        Array.forEach(quadsAbout(described.blanks, cell), (quad) => {
           consumed.add(quad);
         });
       });
@@ -513,10 +599,10 @@ export class Writer {
       !demoted.has(blankNode.value) &&
       this.isLocal(blankNode, graph) &&
       Array.isReadonlyArrayEmpty(this.info(blankNode).objectRefs) &&
-      listAt(bySubject, blankNode.key).filter(
+      quadsAbout(described.blanks, blankNode.value).filter(
         (quad) => quad.predicate.value === RDF_REIFIES && !consumed.has(quad),
       ).length === 1;
-    quads.forEach((quad) => {
+    Array.forEach(this.verbs.has(RDF_REIFIES) ? quads : [], (quad) => {
       if (quad.predicate.value !== RDF_REIFIES || !Term.isTriple(quad.object)) return;
       const triple = quad.object;
       if (Term.isTriple(triple.subject)) return;
@@ -544,8 +630,7 @@ export class Writer {
 
     return {
       graph,
-      bySubject,
-      subjects,
+      described,
       inline,
       lists,
       listCells,
@@ -579,21 +664,44 @@ export class Writer {
     return out;
   }
 
+  /** The quads that are written out. */
+  private unconsumed(quads: ReadonlyArray<Term.Quad>): ReadonlyArray<Term.Quad> {
+    const { consumed } = this.plan;
+    return consumed.size === 0 ? quads : quads.filter((quad) => !consumed.has(quad));
+  }
+
+  /** The subjects written at the top level, in order: IRIs, then blank nodes. */
+  private roots(): ReadonlyArray<Description> {
+    const { described, inline, listCells, blockReifiers } = this.plan;
+    // By `<iri>`, as the keys sort, with the `<` they share left out
+    const iris = new Map(
+      Array.map(
+        Array.fromIterable(described.iris.values()),
+        (description) => [`${description.subject.value}>`, description] as const,
+      ),
+    );
+    const blanks = Array.filter(
+      Array.fromIterable(described.blanks),
+      ([label]) => !inline.has(label) && !listCells.has(label) && !blockReifiers.has(label),
+    ).map(([, description]) => description);
+    return [
+      ...Array.getSomes(
+        Array.fromIterable(iris.keys())
+          .toSorted()
+          .map((key) => Option.fromUndefinedOr(iris.get(key))),
+      ),
+      ...Array.sort(
+        blanks,
+        Order.mapInput(this.byTerm, ({ subject }: Description) => subject),
+      ),
+    ];
+  }
+
   private renderGraph(level: number): string {
     const plan = this.plan;
-    const unsorted = Array.filter(
-      Array.fromIterable(plan.subjects.values()),
-      (value) =>
-        !(
-          Term.isBlankNode(value) &&
-          (plan.inline.has(value.value) ||
-            plan.listCells.has(value.value) ||
-            plan.blockReifiers.has(value.value))
-        ),
-    );
-    const roots = Array.sort(unsorted, compareTerms);
-    const blocks = Array.flatMap(roots, (root): ReadonlyArray<string> => {
-      const quads = listAt(plan.bySubject, root.key).filter((quad) => !plan.consumed.has(quad));
+    const blocks = Array.flatMap(this.roots(), (description): ReadonlyArray<string> => {
+      const root = description.subject;
+      const quads = this.unconsumed(description.quads);
       const reified = Term.isBlankNode(root)
         ? Option.fromUndefinedOr(plan.reifiedSubjects.get(root.value))
         : Option.none<Term.Triple>();
@@ -622,17 +730,23 @@ export class Writer {
 
   /** Renders `p o, o ; p o` with continuation lines at `level`. */
   private predicateObjectList(quads: ReadonlyArray<Term.Quad>, level: number): string {
-    const byPredicate = groupBy(quads, (quad) => quad.predicate.value);
+    const statements = quads.map((quad): Statement => ({
+      verb: this.verb(quad.predicate.value),
+      quad,
+    }));
+    const sorted = statements.length < 2 ? statements : statements.toSorted(this.byStatement);
     const separator = ` ;\n${this.pad(level)}`;
     let out = '';
-    for (const [path, list] of Array.sort(byPredicate, byPredicateIri)) {
-      if (out !== '') out += separator;
-      out += path === RDF_TYPE ? 'a' : this.iri(path);
-      let before = ' ';
-      for (const quad of list.length < 2 ? list : Array.sort(list, byObject)) {
-        out += before + this.objectWithAnnotations(quad, level);
-        before = ', ';
+    let lastRank = -1;
+    for (const { verb, quad } of sorted) {
+      if (verb.rank === lastRank) out += ', ';
+      else {
+        if (lastRank !== -1) out += separator;
+        if (verb.text === '') verb.text = this.iri(verb.iri);
+        out += `${verb.text} `;
+        lastRank = verb.rank;
       }
+      out += this.objectWithAnnotations(quad, level);
     }
     return out;
   }
@@ -650,15 +764,15 @@ export class Writer {
     Array.forEach(
       Array.sort(
         annotations.value,
-        Order.mapInput(compareTerms, (annotation: Annotation) => annotation.reifier),
+        Order.mapInput(this.byTerm, (annotation: Annotation) => annotation.reifier),
       ),
       (annotation) => {
         if (isIdAnnotation(annotation)) {
           ids += ` ~ ${this.term(annotation.reifier)}`;
           return;
         }
-        const own = listAt(this.plan.bySubject, annotation.reifier.key).filter(
-          (item) => !this.plan.consumed.has(item),
+        const own = this.unconsumed(
+          quadsAbout(this.plan.described.blanks, annotation.reifier.value),
         );
         if (Array.isReadonlyArrayEmpty(own)) bare += ' ~';
         else out += ` ${this.bracketed('{|', '|}', own, level)}`;
@@ -675,7 +789,7 @@ export class Writer {
     level: number,
   ): string {
     const single = this.predicateObjectList(quads, level + 1);
-    if (!single.includes('\n') && single.length <= 60) return `${open} ${single} ${close}`;
+    if (single.length <= 60 && !single.includes('\n')) return `${open} ${single} ${close}`;
     return `${open}\n${this.pad(level + 1)}${single}\n${this.pad(level)}${close}`;
   }
 
@@ -692,9 +806,7 @@ export class Writer {
       }
       if (this.plan.inline.has(options.value) && !this.rendered.has(options.value)) {
         this.rendered.add(options.value);
-        const own = listAt(this.plan.bySubject, options.key).filter(
-          (quad) => !this.plan.consumed.has(quad),
-        );
+        const own = this.unconsumed(quadsAbout(this.plan.described.blanks, options.value));
         if (Array.isReadonlyArrayEmpty(own)) return '[]';
         const only = own.length === 1 ? Array.head(own) : Option.none<Term.Quad>();
         if (
@@ -770,17 +882,22 @@ export class Writer {
   }
 
   iri(iri: string): string {
-    if (!Lexical.isWritableIri(iri)) throw new SerializeFailure(`Invalid or relative IRI <${iri}>`);
     // The longest namespace whose local part can be written as a prefixed name
-    const best = this.byLength.find(
-      (prefixCandidate) =>
-        iri.startsWith(prefixCandidate.ns) &&
-        Option.isSome(encodeLocalName(iri.slice(prefixCandidate.ns.length))),
-    );
-    if (best !== undefined) {
-      this.usedPrefixes[best.index] = true;
-      return `${best.prefix}:${Option.getOrElse(encodeLocalName(iri.slice(best.ns.length)), () => '')}`;
+    for (const candidate of this.prefixes) {
+      if (!iri.startsWith(candidate.ns)) continue;
+      const local = iri.slice(candidate.ns.length);
+      // A writable namespace and a plain local name make a writable IRI
+      if (PLAIN_LOCAL.test(local)) {
+        candidate.used = true;
+        return `${candidate.prefix}:${local}`;
+      }
+      const encoded = encodeLocalName(local);
+      if (Option.isSome(encoded) && Lexical.isWritableIri(iri)) {
+        candidate.used = true;
+        return `${candidate.prefix}:${encoded.value}`;
+      }
     }
+    if (!Lexical.isWritableIri(iri)) throw new SerializeFailure(`Invalid or relative IRI <${iri}>`);
     if (Option.isSome(this.options.baseIri)) {
       const relative = Iri.relativize(iri, this.options.baseIri.value);
       if (Option.isSome(relative)) return `<${Term.escapeIri(relative.value)}>`;
@@ -806,22 +923,22 @@ const numericValue = (literal: Term.Literal): number => {
     : NaN;
 };
 
-const compareTerms: Order.Order<Term.Term> = (left, right) => {
+/** Orders numbers by value, before whatever is not a number. */
+const compareNumbers = (left: number, right: number): -1 | 0 | 1 => {
+  if (Number.isNaN(left)) return Number.isNaN(right) ? 0 : 1;
+  if (Number.isNaN(right)) return -1;
+  return left === right ? 0 : left < right ? -1 : 1;
+};
+
+/** Orders terms by kind, and literals with numeric ones first, by value. */
+const compareKinds: Order.Order<Term.Term> = (left, right) => {
   const ra = tagRank[left._tag] ?? 5;
   const rb = tagRank[right._tag] ?? 5;
   if (ra !== rb) return ra < rb ? -1 : 1;
-  if (Term.isLiteral(left) && Term.isLiteral(right)) {
-    const na = numericValue(left);
-    const nb = numericValue(right);
-    if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return na < nb ? -1 : 1;
-  }
-  return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
+  return Term.isLiteral(left) && Term.isLiteral(right)
+    ? compareNumbers(numericValue(left), numericValue(right))
+    : 0;
 };
-
-const byObject: Order.Order<Term.Quad> = (left, right) => compareTerms(left.object, right.object);
-
-const byPredicateIri: Order.Order<readonly [string, unknown]> = (left, right) =>
-  byVerb(left[0], right[0]);
 
 /** Prefix declarations by prefix name. */
 export const byPrefixName: Order.Order<readonly [string, string]> = Order.mapInput(
@@ -894,11 +1011,3 @@ const detectPrefixes = (
     },
   );
 };
-
-/**
- * Normalises quads for writing: relabels blank nodes deterministically.
- *
- * @internal
- */
-export const prepare = (quads: Iterable<Term.Quad>): ReadonlyArray<Term.Quad> =>
-  globalThis.Array.from(Isomorphism.relabel(Dataset.fromIterable(quads), 'b'));

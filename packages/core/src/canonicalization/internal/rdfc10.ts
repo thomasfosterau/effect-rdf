@@ -37,7 +37,9 @@ type Issuer = HashMap.HashMap<string, number>;
 interface State {
   readonly hash: (input: string) => string;
   /** The quads each blank node is in. */
-  readonly mentions: ReadonlyMap<string, ReadonlyArray<Statement>>;
+  readonly mentions: ReadonlyMap<string, ReadonlyArray<Term.Quad>>;
+  /** `mentions` compiled, for the nodes Hash N-Degree Quads has reached. */
+  readonly statements: Map<string, ReadonlyArray<Statement>>;
   readonly firstDegree: ReadonlyMap<string, string>;
   /** The canonical issuer: labels by blank node, in the order issued. */
   readonly canonical: Map<string, string>;
@@ -57,11 +59,18 @@ interface Path {
   readonly issuer: Issuer;
 }
 
+/** A term that is not a blank node, as N-Quads writes it. */
+const textOf = (term: Term.Term): string => {
+  if (Term.isNamedNode(term)) return term.key;
+  if (Term.isLiteral(term)) return Lexical.formatLiteral(term);
+  // A term with no N-Quads form fails when the result is serialised.
+  return Option.getOrElse(Lexical.formatTerm(term), () => '');
+};
+
 const component = (position: Component['position'], term: Term.Term): Component =>
   Term.isBlankNode(term)
     ? { position, blank: true, text: term.value }
-    : // A term with no N-Quads form fails when the result is serialised.
-      { position, blank: false, text: Option.getOrElse(Lexical.formatTerm(term), () => '') };
+    : { position, blank: false, text: textOf(term) };
 
 const compile = (quad: Term.Quad): Statement => {
   const subject = component('s', quad.subject);
@@ -83,11 +92,18 @@ const append = <A>(map: Map<string, Array<A>>, key: string, value: A): void => {
 };
 
 /** Entries ordered by key. The keys are hashes, so code unit order is code point order. */
-const sortedEntries = <A>(map: ReadonlyMap<string, A>): ReadonlyArray<readonly [string, A]> =>
-  Array.sort(
-    map,
-    Order.mapInput(Order.String, (entry: readonly [string, A]) => entry[0]),
-  );
+const sortedEntries = <A>(map: ReadonlyMap<string, A>): ReadonlyArray<readonly [string, A]> => {
+  const out: Array<readonly [string, A]> = [];
+  for (const key of Array.fromIterable(map.keys()).toSorted()) {
+    const value = map.get(key);
+    if (value !== undefined) out.push([key, value]);
+  }
+  return out;
+};
+
+/** Whether a quad mentions a blank node, given that none is inside a triple term. */
+export const mentionsBlankNode = ({ subject, object, graph }: Term.Quad): boolean =>
+  Term.isBlankNode(subject) || Term.isBlankNode(object) || Term.isBlankNode(graph);
 
 /** The blank nodes of an issuer in the order it issued their identifiers. */
 const inOrder = (issuer: Issuer): ReadonlyArray<string> =>
@@ -113,14 +129,23 @@ const issueCanonical = (state: State, node: string): void => {
 const hashFirstDegree = (
   hash: State['hash'],
   node: string,
-  statements: ReadonlyArray<Statement>,
+  quads: ReadonlyArray<Term.Quad>,
 ): string => {
-  const write = (part: Component): string =>
-    part.blank ? (part.text === node ? '_:a' : '_:z') : part.text;
-  const lines = statements.map(({ subject, predicate, object, graph }) =>
-    [write(subject), predicate, write(object), ...graph.map(write), '.\n'].join(' '),
-  );
+  const write = (term: Term.Term): string =>
+    Term.isBlankNode(term) ? (term.value === node ? '_:a' : '_:z') : textOf(term);
+  const lines = quads.map(({ subject, predicate, object, graph }) => {
+    const triple = `${write(subject)} ${predicate.key} ${write(object)}`;
+    return Term.isDefaultGraph(graph) ? `${triple} .\n` : `${triple} ${write(graph)} .\n`;
+  });
   return hash(sortCodePoints(lines).join(''));
+};
+
+const statementsOf = (state: State, node: string): ReadonlyArray<Statement> => {
+  const known = state.statements.get(node);
+  if (known !== undefined) return known;
+  const statements = (state.mentions.get(node) ?? []).map(compile);
+  state.statements.set(node, statements);
+  return statements;
 };
 
 /** Hash Related Blank Node. */
@@ -251,7 +276,7 @@ const hashNDegree = (
   start: Issuer,
 ): Effect.Effect<NDegree, 'WorkLimit'> =>
   Effect.gen(function* () {
-    const statements = state.mentions.get(node) ?? [];
+    const statements = statementsOf(state, node);
     yield* spend(state, statements.length);
     let issuer = start;
     let data = '';
@@ -264,6 +289,23 @@ const hashNDegree = (
     return { hash: state.hash(data), issuer };
   });
 
+/** The quads that mention each blank node, by its label. */
+const mentionsOf = (quads: ReadonlyArray<Term.Quad>): Map<string, Array<Term.Quad>> => {
+  const mentions = new Map<string, Array<Term.Quad>>();
+  for (const quad of quads) {
+    // Once for each node, however often the quad mentions it
+    const { subject, object, graph } = quad;
+    if (Term.isBlankNode(subject)) append(mentions, subject.value, quad);
+    if (Term.isBlankNode(object) && object.key !== subject.key) {
+      append(mentions, object.value, quad);
+    }
+    if (Term.isBlankNode(graph) && graph.key !== subject.key && graph.key !== object.key) {
+      append(mentions, graph.value, quad);
+    }
+  }
+  return mentions;
+};
+
 /**
  * The canonical label of every blank node of `quads`, by its input label.
  * Fails once `maxWork` units of work are spent.
@@ -274,25 +316,20 @@ export const label = (
   quads: ReadonlyArray<Term.Quad>,
   hash: (input: string) => string,
   maxWork: number,
-): Effect.Effect<HashMap.HashMap<string, string>, 'WorkLimit'> =>
+): Effect.Effect<ReadonlyMap<string, string>, 'WorkLimit'> =>
   Effect.gen(function* () {
-    const mentions = new Map<string, Array<Statement>>();
-    for (const quad of quads) {
-      const statement = compile(quad);
-      for (const node of new Set(statement.blanks.map((part) => part.text))) {
-        append(mentions, node, statement);
-      }
-    }
+    const mentions = mentionsOf(quads);
     const firstDegree = new Map<string, string>();
     const byHash = new Map<string, Array<string>>();
-    for (const [node, statements] of mentions) {
-      const nodeHash = hashFirstDegree(hash, node, statements);
+    for (const [node, mentioning] of mentions) {
+      const nodeHash = hashFirstDegree(hash, node, mentioning);
       firstDegree.set(node, nodeHash);
       append(byHash, nodeHash, node);
     }
     const state: State = {
       hash,
       mentions,
+      statements: new Map(),
       firstDegree,
       canonical: new Map(),
       related: new Map(),
@@ -316,5 +353,5 @@ export const label = (
       }
     }
 
-    return HashMap.fromIterable(state.canonical);
+    return state.canonical;
   });

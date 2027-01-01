@@ -20,7 +20,10 @@ import { EvaluationError } from '../Errors.ts';
 import * as Expression from '../Expression.ts';
 import type * as Store from '../Store.ts';
 import { bindable, isUnit } from './bindJoin.ts';
-import { bindQuad, ground, groundPattern, joinSnapshot, unify } from './patterns.ts';
+import { directly, projection, streamed } from './direct.ts';
+import { PatternJoin, Snapshot } from './patternJoin.ts';
+import { bindQuad, ground, groundPattern, unify } from './patterns.ts';
+import { Row } from './row.ts';
 import * as StringMap from './stringMap.ts';
 import * as V from './values.ts';
 
@@ -149,31 +152,47 @@ const SNAPSHOT_CHUNK = 1024;
  */
 const SHORT_CHUNK = 64;
 
-/**
- * Yields to other fibers after each full chunk. A snapshot is enumerated
- * synchronously, so without this a large join holds the thread for seconds,
- * keeping other requests waiting and timeouts from firing. A chunk that is
- * not full ends its stream, so the small joins of a bind join don't pay.
- */
-const yieldPerChunk = (stream: S, chunkSize: number): S =>
-  Stream.mapArrayEffect(stream, (chunk) =>
-    chunk.length < chunkSize ? Effect.succeed(chunk) : Effect.as(Effect.yieldNow, chunk),
+/** The operator evaluated over a snapshot of the store, where the store and the operator allow it. */
+const evalDirectly = (op: Algebra.Operation, env: Env): Option.Option<S> => {
+  const { snapshotMatcher, basicGraphPattern, query } = env.store;
+  if (snapshotMatcher === undefined || basicGraphPattern !== undefined || query !== undefined) {
+    return Option.none();
+  }
+  return Option.map(
+    Option.flatMap(singleGraph(env), (graph) => directly(op, { graph, expr: env.expr })),
+    (solve): S =>
+      Stream.unwrap(
+        Effect.map(snapshotMatcher, (match) =>
+          streamed(
+            solve,
+            new Snapshot(match),
+            env.context,
+            env.short ? SHORT_CHUNK : SNAPSHOT_CHUNK,
+          ),
+        ),
+      ),
   );
+};
 
 const evalBgp = (patterns: ReadonlyArray<Ast.TriplePattern>, env: Env, initial: Bindings): S => {
   const entailed = env.store.basicGraphPattern;
   if (entailed !== undefined && Array.isReadonlyArrayNonEmpty(patterns))
     return entailed(patterns, { dataset: env.dataset, activeGraph: env.graph, bindings: initial });
-  const snapshot = env.store.snapshotMatcher;
+  const { snapshotMatcher } = env.store;
   const graph = singleGraph(env);
-  if (snapshot !== undefined && Option.isSome(graph) && Array.isReadonlyArrayNonEmpty(patterns)) {
-    const chunkSize = env.short ? SHORT_CHUNK : SNAPSHOT_CHUNK;
-    // One snapshot for the whole pattern, enumerated without a stream per solution.
+  if (
+    snapshotMatcher !== undefined &&
+    Option.isSome(graph) &&
+    Array.isReadonlyArrayNonEmpty(patterns)
+  ) {
+    const join = new PatternJoin(patterns, graph.value);
     return Stream.unwrap(
-      Effect.map(snapshot, (match) =>
-        yieldPerChunk(
-          Stream.fromIterable(joinSnapshot(match, graph.value, patterns, initial), { chunkSize }),
-          chunkSize,
+      Effect.map(snapshotMatcher, (match) =>
+        streamed(
+          (snapshot, context) => join.solutions(snapshot, context),
+          new Snapshot(match),
+          initial,
+          env.short ? SHORT_CHUNK : SNAPSHOT_CHUNK,
         ),
       ),
     );
@@ -289,6 +308,39 @@ const pathFrom = (
   );
 };
 
+/** How many nodes a step of a closure is taken from before other fibers get a turn. */
+const CLOSURE_CHUNK = 256;
+
+/** The nodes one step of `path` reaches from any of `nodes`, in order. */
+const step = (
+  env: Env,
+  path: Ast.Path,
+  nodes: ReadonlyArray<Term.GroundTerm>,
+  forward: boolean,
+): E<ReadonlyArray<Term.GroundTerm>> => {
+  const { snapshotMatcher, basicGraphPattern } = env.store;
+  const graph = singleGraph(env);
+  if (
+    !Predicate.isTagged(path, 'PathLink') ||
+    snapshotMatcher === undefined ||
+    basicGraphPattern !== undefined ||
+    Option.isNone(graph)
+  ) {
+    return forEachFlat(nodes, (node) => pathFrom(env, path, node, forward));
+  }
+  // One property, as in `ex:knows+`: no effect for each node
+  return Effect.map(snapshotMatcher, (match) => {
+    const reached: Array<Term.GroundTerm> = [];
+    for (const node of nodes) {
+      const ends = forward ? { subject: node } : { object: node };
+      for (const quad of match({ ...ends, predicate: path.iri, graph: graph.value })) {
+        reached.push(forward ? quad.object : quad.subject);
+      }
+    }
+    return reached;
+  });
+};
+
 const closure = (
   env: Env,
   path: Ast.Path,
@@ -310,16 +362,17 @@ const closure = (
         return true;
       });
       return Effect.forEach(
-        unexpanded,
-        (groundTerm) =>
-          Effect.map(pathFrom(env, path, groundTerm, forward), (reached) =>
+        Array.chunksOf(unexpanded, CLOSURE_CHUNK),
+        (nodes) =>
+          Effect.flatMap(step(env, path, nodes, forward), (reached) => {
             reached.forEach((match) => {
               if (!visited.has(match.key)) {
                 visited.set(match.key, match);
                 next.push(match);
               }
-            }),
-          ),
+            });
+            return nodes.length < CLOSURE_CHUNK ? Effect.void : Effect.yieldNow;
+          }),
         { concurrency: 1, discard: true },
       ).pipe(Effect.flatMap(() => expand(next)));
     };
@@ -757,69 +810,66 @@ const aggregateValue = (
     return Option.some(integerLiteral(size));
   }
   const expr = agg.expression;
-  const evaluated = members.map((member) =>
-    Option.fromUndefinedOr(Expression.evaluateOrUndefined(expr, member, env.expr)),
-  );
-  // With DISTINCT, the first of each value (an error, `None`, counting as one value).
-  const seen = StringMap.emptySet();
-  const values = agg.distinct
-    ? evaluated.filter((option) => {
-        const key = Option.isNone(option) ? '' : option.value.key;
-        if (seen.has(key)) return false;
-        seen.set(key, true);
-        return true;
-      })
-    : evaluated;
-  const defined = Array.getSomes(values);
+  const defined: Array<Term.GroundTerm> = [];
+  // With DISTINCT, the first of each value (an error, `''`, counting as one value).
+  const seen = agg.distinct ? StringMap.emptySet() : undefined;
+  let isComplete = true;
+  members.forEach((member) => {
+    const value = Expression.evaluateOrUndefined(expr, member, env.expr);
+    if (seen !== undefined) {
+      const key = value === undefined ? '' : value.key;
+      if (seen.has(key)) return;
+      seen.set(key, true);
+    }
+    if (value === undefined) isComplete = false;
+    else defined.push(value);
+  });
   // An expression error in the aggregate leaves it unbound.
   return Option.flatten(
-    Result.getSuccess(V.catchEvalFailure(() => aggregateOf(agg, values.length, defined))),
+    Result.getSuccess(
+      V.catchEvalFailure(() => aggregates[agg.name](defined, isComplete, agg.separator ?? ' ')),
+    ),
   );
 };
 
-const sum = (values: ReadonlyArray<Term.GroundTerm>): Term.GroundTerm =>
-  values.reduce<Term.GroundTerm>((acc, value) => V.arithmetic('+', acc, value), integerLiteral(0));
+/** The first of the values by `compareTerms` in a direction. */
+const extreme = (
+  values: ReadonlyArray<Term.GroundTerm>,
+  direction: -1 | 1,
+): Option.Option<Term.GroundTerm> =>
+  Array.isReadonlyArrayNonEmpty(values)
+    ? Option.some(
+        values.reduce((best, term) => (V.compareTerms(term, best) * direction > 0 ? term : best)),
+      )
+    : Option.none();
 
-/**
- * An aggregate of the values that evaluated (`defined`, of `count`
- * members); `None` leaves it unbound.
- */
-const aggregateOf = (
-  agg: Algebra.Aggregate,
-  count: number,
-  defined: ReadonlyArray<Term.GroundTerm>,
-): Option.Option<Term.GroundTerm> => {
-  const complete = defined.length === count;
-  return Match.value(agg.name).pipe(
-    Match.when('COUNT', () => Option.some(integerLiteral(defined.length))),
-    Match.when('SUM', () => (complete ? Option.some(sum(defined)) : Option.none())),
-    Match.when('AVG', (): Option.Option<Term.GroundTerm> => {
-      if (!complete) return Option.none();
-      if (Array.isReadonlyArrayEmpty(defined)) return Option.some(integerLiteral(0));
-      return Option.some(V.arithmetic('/', sum(defined), integerLiteral(defined.length)));
-    }),
-    Match.when(Match.is('MIN', 'MAX'), (name) =>
-      Option.map(Array.head(defined), (first) =>
-        defined.slice(1).reduce((best, groundTerm) => {
-          const compareTermsValue = V.compareTerms(groundTerm, best);
-          return (name === 'MIN' ? compareTermsValue < 0 : compareTermsValue > 0)
-            ? groundTerm
-            : best;
-        }, first),
-      ),
-    ),
-    Match.when('SAMPLE', () => Array.head(defined)),
-    Match.when('GROUP_CONCAT', (): Option.Option<Term.GroundTerm> => {
-      if (!complete) return Option.none();
-      const lits = defined.map((groundTerm) =>
-        Term.isLiteral(groundTerm) ? groundTerm : V.fail('Not a literal'),
-      );
-      const sep = agg.separator ?? ' ';
-      // GROUP_CONCAT always produces an xsd:string.
-      return Option.some(V.simple(lits.map((lit) => lit.value).join(sep)));
-    }),
-    Match.exhaustive,
-  );
+/** The aggregates of the values that evaluated, and whether those are all of them. */
+const aggregates: Readonly<
+  Record<
+    Algebra.Aggregate['name'],
+    (
+      defined: ReadonlyArray<Term.GroundTerm>,
+      isComplete: boolean,
+      separator: string,
+    ) => Option.Option<Term.GroundTerm>
+  >
+> = {
+  COUNT: (defined) => Option.some(integerLiteral(defined.length)),
+  SUM: (defined, isComplete) => (isComplete ? Option.some(V.sum(defined)) : Option.none()),
+  AVG: (defined, isComplete) => {
+    if (!isComplete) return Option.none();
+    if (Array.isReadonlyArrayEmpty(defined)) return Option.some(integerLiteral(0));
+    return Option.some(V.arithmetic('/', V.sum(defined), integerLiteral(defined.length)));
+  },
+  MIN: (defined) => extreme(defined, -1),
+  MAX: (defined) => extreme(defined, 1),
+  SAMPLE: (defined) => Array.head(defined),
+  GROUP_CONCAT: (defined, isComplete, separator) => {
+    if (!isComplete) return Option.none();
+    const literals = defined.map((term) => (Term.isLiteral(term) ? term : V.fail('Not a literal')));
+    // GROUP_CONCAT always produces an xsd:string.
+    return Option.some(V.simple(literals.map((literal) => literal.value).join(separator)));
+  },
 };
 
 /** A group of solutions: its key values (`None` where a key is unbound) and members. */
@@ -836,30 +886,98 @@ const evaluateOption = (
 ): Option.Option<Term.GroundTerm> =>
   Option.fromUndefinedOr(Expression.evaluateOrUndefined(expression, bindings, ctx));
 
+/** The solution that binds each of `names` that has a value (the last, where a name repeats). */
+const solutionOf = (
+  names: ReadonlyArray<string>,
+  values: ReadonlyArray<Option.Option<Term.GroundTerm>>,
+): Bindings => {
+  const terms = Array.getSomes(values);
+  if (terms.length === names.length && StringMap.setOf(names).size === names.length) {
+    return new B.Bindings(new Row(names, terms));
+  }
+  const map = StringMap.empty<Term.GroundTerm>();
+  Array.zip(names, values).forEach(([name, value]) => {
+    if (Option.isSome(value)) map.set(name, value.value);
+  });
+  return new B.Bindings(map);
+};
+
+/** The variable of a `COUNT(*)` that is all an ungrouped query asks for. */
+const loneCount = (op: Algebra.Group): Option.Option<Term.Variable> => {
+  const [only, ...others] = op.aggregates;
+  return only !== undefined &&
+    Array.isReadonlyArrayEmpty(others) &&
+    Array.isReadonlyArrayEmpty(op.keys) &&
+    only.aggregate.name === 'COUNT' &&
+    only.aggregate.expression === '*' &&
+    !only.aggregate.distinct
+    ? Option.some(only.variable)
+    : Option.none();
+};
+
+/** The number of matches of one triple pattern of different variables, if the store can tell. */
+const countMatches = (op: Algebra.Operation, env: Env): Option.Option<E<number>> => {
+  const { basicGraphPattern, count } = env.store;
+  if (!Predicate.isTagged(op, 'Bgp') || count === undefined || basicGraphPattern !== undefined) {
+    return Option.none();
+  }
+  const [pattern, ...others] = op.patterns;
+  if (pattern === undefined || Array.isReadonlyArrayNonEmpty(others)) return Option.none();
+  const { quad, unifyS, unifyP, unifyO } = groundPattern(pattern, B.empty);
+  const free = [
+    ...(unifyS ? [pattern.subject] : []),
+    ...(unifyP ? [pattern.predicate] : []),
+    ...(unifyO ? [pattern.object] : []),
+  ];
+  // A variable that repeats, or is inside a triple term, takes looking at the quads
+  return free.every(Term.isVariable) &&
+    StringMap.setOf(free.map((variable) => variable.value)).size === free.length
+    ? Option.map(singleGraph(env), (graph) => count({ ...quad, graph }))
+    : Option.none();
+};
+
+const evalCount = (variable: Term.Variable, input: Algebra.Operation, env: Env): S =>
+  Stream.fromEffect(
+    Effect.map(
+      Option.getOrElse(countMatches(input, env), (): Effect.Effect<number, Err> =>
+        Stream.runCount(evaluate(input, env)),
+      ),
+      (count) => B.set(B.empty, variable.value, integerLiteral(count)),
+    ),
+  );
+
 const evalGroup = (op: Algebra.Group, env: Env): S =>
+  Option.match(loneCount(op), {
+    onNone: () => evalGroups(op, env),
+    onSome: (variable) => evalCount(variable, op.input, env),
+  });
+
+const evalGroups = (op: Algebra.Group, env: Env): S =>
   Stream.fromIterableEffect(
     Effect.map(materialize(op.input, env), (solutions) => {
       const groups = StringMap.empty<Group>();
       solutions.forEach((solution) => {
         const keys = op.keys.map((key) => evaluateOption(key.expression, solution, env.expr));
-        const id = keys.map((key) => (Option.isNone(key) ? '' : key.value.key)).join('\u0001');
+        const [only, ...others] = keys.map((key) => (Option.isNone(key) ? '' : key.value.key));
+        const id = Array.isReadonlyArrayEmpty(others)
+          ? (only ?? '')
+          : [only, ...others].join('\u0001');
         const group = groups.get(id);
         if (group === undefined) groups.set(id, { keys, members: [solution] });
         else group.members.push(solution);
       });
       if (groups.size === 0 && Array.isReadonlyArrayEmpty(op.keys))
         groups.set('', { keys: [], members: [] });
-      return globalThis.Array.from(groups.values(), (group) => {
-        const map = StringMap.empty<Term.GroundTerm>();
-        Array.zip(op.keys, group.keys).forEach(([key, value]) => {
-          if (Option.isSome(value)) map.set(key.variable.value, value.value);
-        });
-        op.aggregates.forEach((aggregate) => {
-          const option = aggregateValue(aggregate.aggregate, group.members, env);
-          if (Option.isSome(option)) map.set(aggregate.variable.value, option.value);
-        });
-        return new B.Bindings(map);
-      });
+      const names = [
+        ...op.keys.map((key) => key.variable.value),
+        ...op.aggregates.map((aggregate) => aggregate.variable.value),
+      ];
+      return globalThis.Array.from(groups.values(), (group) =>
+        solutionOf(names, [
+          ...group.keys,
+          ...op.aggregates.map(({ aggregate }) => aggregateValue(aggregate, group.members, env)),
+        ]),
+      );
     }),
   );
 
@@ -1039,10 +1157,7 @@ const sliceInput = (op: Algebra.Slice, env: Env): S => {
   const position = op.offset + op.limit;
   if (Predicate.isTagged(input, 'OrderBy')) return evalOrderBy(input, env, position);
   if (Predicate.isTagged(input, 'Project') && Predicate.isTagged(input.input, 'OrderBy')) {
-    const names = input.variables.map((variable) => variable.value);
-    return Stream.map(evalOrderBy(input.input, env, position), (bindings) =>
-      B.project(bindings, names),
-    );
+    return Stream.map(evalOrderBy(input.input, env, position), projection(input.variables));
   }
   return evaluate(input, env);
 };
@@ -1059,6 +1174,8 @@ const evalSlice = (op: Algebra.Slice, env: Env): S => {
  * `EXISTS` patterns and bind joins run it once per solution.
  */
 const evaluateGeneric = (op: Algebra.Operation, env: Env): S => {
+  const direct = evalDirectly(op, env);
+  if (Option.isSome(direct)) return direct.value;
   if (Predicate.isTagged(op, 'Bgp')) {
     return evalBgp(
       op.patterns,
@@ -1071,8 +1188,7 @@ const evaluateGeneric = (op: Algebra.Operation, env: Env): S => {
     return filterStream(evaluate(op.input, env), op.expression, env);
   }
   if (Predicate.isTagged(op, 'Project')) {
-    const names = op.variables.map((variable) => variable.value);
-    return Stream.map(evaluate(op.input, env), (bindings) => B.project(bindings, names));
+    return Stream.map(evaluate(op.input, env), projection(op.variables));
   }
   if (Predicate.isTagged(op, 'LeftJoin')) return evalLeftJoin(op, env);
   if (Predicate.isTagged(op, 'Union')) {
