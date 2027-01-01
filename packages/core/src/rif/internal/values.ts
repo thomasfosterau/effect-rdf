@@ -9,6 +9,7 @@ import * as Predicate from 'effect/Predicate';
 import * as Datatypes from '../../internal/datatypes.ts';
 import * as Term from '../../Term.ts';
 import { rdf } from '../../Vocab.ts';
+import { lazy } from './lazy.ts';
 import { canonicalXml } from './xmlLiteral.ts';
 import { XML_LITERAL } from './vocabulary.ts';
 
@@ -56,14 +57,14 @@ const MAX_DEPTH = 1000;
 /** @internal */
 export type Value = TermValue | ListValue;
 
-const KNOWN = new Set(Datatypes.supported.map(({ value }) => value));
+const supported = lazy(() => new Set(Datatypes.supported.map(({ value }) => value)));
 
 /** @internal */
 export const literalValue = (literal: Term.Literal): Option.Option<Datatypes.Value> => {
   const datatype = literal.datatype.value;
   if (datatype === XML_LITERAL)
     return Option.map(canonicalXml(literal.value), (text) => ({ space: XML_LITERAL, text }));
-  return KNOWN.has(datatype) ? Datatypes.valueOf(literal) : Option.none();
+  return supported().has(datatype) ? Datatypes.valueOf(literal) : Option.none();
 };
 
 /** @internal */

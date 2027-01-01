@@ -23,6 +23,7 @@ import * as V from '../../sparql/internal/values.ts';
 import * as Term from '../../Term.ts';
 import { rdf, xsd } from '../../Vocab.ts';
 import * as Xsd from '../../Xsd.ts';
+import { lazy } from './lazy.ts';
 import { escapeHtmlUri, iriToUri, matchesLanguageRange } from './strings.ts';
 import * as Temporal from './temporal.ts';
 import { LimitExceeded, type Value, type Values } from './values.ts';
@@ -143,45 +144,51 @@ const isIn = (datatype: string, value: Value): boolean =>
 const isLiteralValue = (value: Value): boolean =>
   Predicate.isTagged(value, 'Term') && Option.isSome(value.literal);
 
-/** The datatypes RIF requires, by the name their guards and casts have. */
-const DATATYPES = [
-  'anyURI',
-  'base64Binary',
-  'boolean',
-  'date',
-  'dateTime',
-  'dateTimeStamp',
-  'double',
-  'float',
-  'hexBinary',
-  'decimal',
-  'integer',
-  'long',
-  'int',
-  'short',
-  'byte',
-  'nonNegativeInteger',
-  'positiveInteger',
-  'unsignedLong',
-  'unsignedInt',
-  'unsignedShort',
-  'unsignedByte',
-  'nonPositiveInteger',
-  'negativeInteger',
-  'string',
-  'normalizedString',
-  'token',
-  'language',
-  'Name',
-  'NCName',
-  'NMTOKEN',
-  'time',
-  'dayTimeDuration',
-  'yearMonthDuration',
-].map((name) => ({ name, iri: xsd.base + name }));
+interface Named {
+  readonly name: string;
+  readonly iri: string;
+}
 
-const GUARDED = [
-  ...DATATYPES,
+/** The datatypes RIF requires, by the name their guards and casts have. */
+const datatypes = (): ReadonlyArray<Named> =>
+  [
+    'anyURI',
+    'base64Binary',
+    'boolean',
+    'date',
+    'dateTime',
+    'dateTimeStamp',
+    'double',
+    'float',
+    'hexBinary',
+    'decimal',
+    'integer',
+    'long',
+    'int',
+    'short',
+    'byte',
+    'nonNegativeInteger',
+    'positiveInteger',
+    'unsignedLong',
+    'unsignedInt',
+    'unsignedShort',
+    'unsignedByte',
+    'nonPositiveInteger',
+    'negativeInteger',
+    'string',
+    'normalizedString',
+    'token',
+    'language',
+    'Name',
+    'NCName',
+    'NMTOKEN',
+    'time',
+    'dayTimeDuration',
+    'yearMonthDuration',
+  ].map((name) => ({ name, iri: xsd.base + name }));
+
+const guarded = (): ReadonlyArray<Named> => [
+  ...datatypes(),
   { name: 'PlainLiteral', iri: PLAIN_LITERAL },
   { name: 'XMLLiteral', iri: XML_LITERAL },
 ];
@@ -260,39 +267,43 @@ const collapsed =
 const castToString: Cast = (args) => V.simple(stringOf(args, 0));
 
 /** The casts that SPARQL doesn't have, or has otherwise, by datatype. */
-const casts: ReadonlyMap<string, Cast> = new Map<string, Cast>([
-  [xsd.string.value, castToString],
-  [PLAIN_LITERAL, castToString],
-  [XML_LITERAL, (args) => new Term.Literal(stringAt(args, 0), Term.namedNode(XML_LITERAL))],
-  [
-    xsd.normalizedString.value,
-    (args) => new Term.Literal(stringOf(args, 0).replace(/[\t\n\r]/g, ' '), xsd.normalizedString),
-  ],
-  ...[xsd.token, xsd.language, xsd.Name, xsd.NCName, xsd.NMTOKEN].map(
-    (to) => [to.value, collapsed(to)] as const,
-  ),
-  [xsd.hexBinary.value, castToBytes(xsd.hexBinary, xsd.base64Binary)],
-  [xsd.base64Binary.value, castToBytes(xsd.base64Binary, xsd.hexBinary)],
-  [xsd.date.value, castToMoment('date')],
-  [xsd.time.value, castToMoment('time')],
-  [xsd.dateTime.value, castToMoment('dateTime')],
-  [
-    xsd.dateTimeStamp.value,
-    (args) => new Term.Literal(castToMoment('dateTime')(args).value, xsd.dateTimeStamp),
-  ],
-  [
-    xsd.yearMonthDuration.value,
-    castToDuration(xsd.yearMonthDuration, xsd.dayTimeDuration, Temporal.monthsLiteral(0n)),
-  ],
-  [
-    xsd.dayTimeDuration.value,
-    castToDuration(
-      xsd.dayTimeDuration,
-      xsd.yearMonthDuration,
-      Temporal.secondsLiteral(BigDecimal.fromBigInt(0n)),
-    ),
-  ],
-]);
+const casts = lazy(
+  (): ReadonlyMap<string, Cast> =>
+    new Map<string, Cast>([
+      [xsd.string.value, castToString],
+      [PLAIN_LITERAL, castToString],
+      [XML_LITERAL, (args) => new Term.Literal(stringAt(args, 0), Term.namedNode(XML_LITERAL))],
+      [
+        xsd.normalizedString.value,
+        (args) =>
+          new Term.Literal(stringOf(args, 0).replace(/[\t\n\r]/g, ' '), xsd.normalizedString),
+      ],
+      ...[xsd.token, xsd.language, xsd.Name, xsd.NCName, xsd.NMTOKEN].map(
+        (to) => [to.value, collapsed(to)] as const,
+      ),
+      [xsd.hexBinary.value, castToBytes(xsd.hexBinary, xsd.base64Binary)],
+      [xsd.base64Binary.value, castToBytes(xsd.base64Binary, xsd.hexBinary)],
+      [xsd.date.value, castToMoment('date')],
+      [xsd.time.value, castToMoment('time')],
+      [xsd.dateTime.value, castToMoment('dateTime')],
+      [
+        xsd.dateTimeStamp.value,
+        (args) => new Term.Literal(castToMoment('dateTime')(args).value, xsd.dateTimeStamp),
+      ],
+      [
+        xsd.yearMonthDuration.value,
+        castToDuration(xsd.yearMonthDuration, xsd.dayTimeDuration, Temporal.monthsLiteral(0n)),
+      ],
+      [
+        xsd.dayTimeDuration.value,
+        castToDuration(
+          xsd.dayTimeDuration,
+          xsd.yearMonthDuration,
+          Temporal.secondsLiteral(BigDecimal.fromBigInt(0n)),
+        ),
+      ],
+    ]),
+);
 
 const cast = (datatype: string): BuiltInOf<Value> => ({
   arity: [1, 1],
@@ -301,7 +312,7 @@ const cast = (datatype: string): BuiltInOf<Value> => ({
     if (isIn(datatype, value)) return value;
     const from = literalAt(args, 0);
     if (from.value.length > MAX_TEXT) return tooLong('a literal');
-    const made = casts.get(datatype)?.(args) ?? castAsSparql(datatype, args);
+    const made = casts().get(datatype)?.(args) ?? castAsSparql(datatype, args);
     const result = literal(made, context);
     return isIn(datatype, result) ? result : V.fail(`Cannot cast to <${datatype}>`);
   },
@@ -570,7 +581,7 @@ const many = Number.POSITIVE_INFINITY;
 
 // The tables
 
-const functions: ReadonlyArray<readonly [string, BuiltInOf<Value>]> = [
+const functions = (): ReadonlyArray<readonly [string, BuiltInOf<Value>]> => [
   ['numeric-add', arithmetic('+')],
   ['numeric-subtract', arithmetic('-')],
   ['numeric-multiply', arithmetic('*')],
@@ -811,8 +822,8 @@ const compareMonths = (left: Temporal.Duration, right: Temporal.Duration) =>
 const compareSeconds = (left: Temporal.Duration, right: Temporal.Duration) =>
   Option.some(BigDecimal.Order(left.seconds, right.seconds));
 
-const predicates: ReadonlyArray<readonly [string, BuiltInOf<boolean>]> = [
-  ...GUARDED.flatMap(({ name, iri }): ReadonlyArray<readonly [string, BuiltInOf<boolean>]> => [
+const predicates = (): ReadonlyArray<readonly [string, BuiltInOf<boolean>]> => [
+  ...guarded().flatMap(({ name, iri }): ReadonlyArray<readonly [string, BuiltInOf<boolean>]> => [
     [`is-literal-${name}`, { arity: [1, 1], apply: (args) => isIn(iri, argument(args, 0)) }],
     [
       `is-literal-not-${name}`,
@@ -885,24 +896,28 @@ function isSameDuration(left: Temporal.Duration, right: Temporal.Duration): bool
   return left.months === right.months && BigDecimal.equals(left.seconds, right.seconds);
 }
 
-const functionTable: ReadonlyMap<string, BuiltInOf<Value>> = new Map([
-  ...functions.map(([name, builtIn]) => [FUNCTION + name, builtIn] as const),
-  ...[...DATATYPES.map(({ iri }) => iri), PLAIN_LITERAL, XML_LITERAL].map(
-    (iri) => [iri, cast(iri)] as const,
-  ),
-]);
+const functionTable = lazy(
+  (): ReadonlyMap<string, BuiltInOf<Value>> =>
+    new Map([
+      ...functions().map(([name, builtIn]) => [FUNCTION + name, builtIn] as const),
+      ...[...datatypes().map(({ iri }) => iri), PLAIN_LITERAL, XML_LITERAL].map(
+        (iri) => [iri, cast(iri)] as const,
+      ),
+    ]),
+);
 
-const predicateTable: ReadonlyMap<string, BuiltInOf<boolean>> = new Map(
-  predicates.map(([name, builtIn]) => [PREDICATE + name, builtIn]),
+const predicateTable = lazy(
+  (): ReadonlyMap<string, BuiltInOf<boolean>> =>
+    new Map(predicates().map(([name, builtIn]) => [PREDICATE + name, builtIn])),
 );
 
 /** @internal */
 export const functionOf = (iri: string): Option.Option<BuiltInOf<Value>> =>
-  Option.fromUndefinedOr(functionTable.get(iri));
+  Option.fromUndefinedOr(functionTable().get(iri));
 
 /** @internal */
 export const predicateOf = (iri: string): Option.Option<BuiltInOf<boolean>> =>
-  Option.fromUndefinedOr(predicateTable.get(iri));
+  Option.fromUndefinedOr(predicateTable().get(iri));
 
 /** @internal */
 export const IRI_STRING = `${PREDICATE}iri-string`;

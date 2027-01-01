@@ -46,12 +46,10 @@ export const axiomsOf = (regime: Regime): ReadonlyArray<Term.Quad> =>
   regime === 'Simple' ? [] : regime === 'RDF' ? rdfAxioms() : rdfsAxioms();
 
 const variable = (name: string): Argument => Expression.Variable({ name });
-const [subject, property, object, other] = [
-  variable('subject'),
-  variable('property'),
-  variable('object'),
-  variable('other'),
-] as const;
+const subject = variable('subject');
+const property = variable('property');
+const object = variable('object');
+const other = variable('other');
 const iri = (term: Term.NamedNode): Argument => Expression.Constant({ term });
 
 const triple = (of: Argument, key: Argument | Term.NamedNode, value: Argument): Frame =>
