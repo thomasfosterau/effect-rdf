@@ -1,5 +1,59 @@
 # @thomasfosterau/effect-rdf
 
+## 0.9.0
+
+### Minor Changes
+
+- [#325](https://github.com/thomasfosterau/effect-rdf/pull/325) [`996ce3f`](https://github.com/thomasfosterau/effect-rdf/commit/996ce3f86f78e2b1a83d673ddffd3b86d4be2653) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add `Entailment`: `entails` decides whether one graph follows from another and `inconsistencies` lists the contradictions in one, under simple, RDF or RDFS entailment with recognised datatypes.
+  
+  `Rdfs.closure` with `full` follows RDF 1.2: it adds the axioms for `rdf:reifies` and `rdfs:Proposition` and types triple terms as `rdfs:Proposition`. `Vocab.rdfs` has `Proposition`.
+
+- [#329](https://github.com/thomasfosterau/effect-rdf/pull/329) [`4f2811a`](https://github.com/thomasfosterau/effect-rdf/commit/4f2811af047456ffab0f9f388d9e9836ac35eb83) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Faster, with the same results:
+  
+  - **Datasets.** `Dataset` numbers its terms and indexes its quads in sorted arrays. Building the index of 100,000 quads and the first lookup take about a fourteenth of the time, and lookups are 2 to 10 times faster. Adding quads one at a time to a new dataset takes about 1.5 times as long; `mutate` and `addAll` don't.
+  - **Parsing.** N-Triples, N-Quads, Turtle and TriG take a fifth to a third less time, as an IRI that repeats is made once.
+  - **Writing.** Turtle and TriG take about an eighth of the time, and N-Triples and N-Quads less than half. Numbers and strings that are objects of one property may come in another order than before; the order still doesn't depend on that of the input.
+  - **SPARQL.** Most queries over a `Dataset` are 3 to 10 times faster, and `COUNT(*)` of one pattern reads the index only.
+  - **SPARQL over SQL.** The store keeps the database's statistics up to date with `ANALYZE` as it grows, runs `+`, `*` and `?` property paths as one recursive query and the top results by count in SQL, and reads each term once rather than in every row. Most queries are 2 to 5 times faster, and some that took SQLite over 10 seconds now take under 100 ms. Loading into PostgreSQL takes half the time. A `Dialect` can have `analyze`. **Breaking:** the SQL of `Translation.compile` and `SqlStore.compile` now gives term ids only, without the dictionary columns after each.
+  - `Rdfs.closure` derives from new statements only instead of starting over each round, about 50 times faster.
+  - SHACL validation is about 4 times faster, RDFC-1.0 canonicalization about 4, `JsonLd.fromRdf` about 2, and `Isomorphism` by about a third.
+
+- [#328](https://github.com/thomasfosterau/effect-rdf/pull/328) [`60a09e8`](https://github.com/thomasfosterau/effect-rdf/commit/60a09e87c8d57c271893286a849ae45a2ccb00ae) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add `/owl`, an OWL 2 DL reasoner: `Ontology.fromDataset` reads an ontology from RDF, and `Reasoner` decides consistency, satisfiability and entailment, and finds instances, types, super- and subclasses, property values and equal individuals.
+  
+  Add `/sparql/owl`: `OwlStore` wraps a `QuadStore` so that SPARQL queries are answered under OWL 2 Direct Semantics entailment. It uses `basicGraphPattern`, a new optional member of `QuadStoreShape` that answers a whole basic graph pattern.
+  
+  `Vocab.owl` has the rest of the OWL 2 vocabulary.
+
+- [#324](https://github.com/thomasfosterau/effect-rdf/pull/324) [`d2c8a82`](https://github.com/thomasfosterau/effect-rdf/commit/d2c8a8263bdcaa24a69b9d4a58dd01e0ecce044d) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add `@thomasfosterau/effect-rdf/canonicalization`: RDF Dataset Canonicalization (RDFC-1.0). `Canonicalization.canonicalize` labels a dataset's blank nodes deterministically and returns its canonical N-Quads document, with SHA-256 or SHA-384 and a configurable work limit against hostile datasets. SPARQL's `SHA256`, `SHA384` and `SHA512` functions are also faster.
+
+- [#330](https://github.com/thomasfosterau/effect-rdf/pull/330) [`d192a37`](https://github.com/thomasfosterau/effect-rdf/commit/d192a372b74d3c69ef6477f75d712470d46b04d0) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add `/rif`, a rule engine for RIF Core: `RifXml` reads rules in the XML syntax, `Combination` puts them together with what they import and with RDF graphs, and `Reasoner` works out what follows, with every built-in of RIF Datatypes and Built-Ins.
+  
+  Add `/sparql/rif`: `RifStore` wraps a `QuadStore` so that SPARQL queries are answered under RIF Core entailment.
+  
+  `xsd:decimal` results with 16 digits or more are no longer written with an exponent, which the datatype doesn't allow: `1/3` is `0.333333333333333333`. `Xsd.canonicalize` had the same mistake.
+
+- [#326](https://github.com/thomasfosterau/effect-rdf/pull/326) [`b4cc173`](https://github.com/thomasfosterau/effect-rdf/commit/b4cc17379a6fe351e3cb17d4307b6baa2fbbe880) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Regular expressions now agree with the XPath/XQuery test suite. This changes what some patterns do in SPARQL `REGEX` / `REPLACE`, SHACL `sh:pattern`, ShEx `pattern` and, where noted, CSVW and N3.
+  
+  - `\p{Is…}` knows every Unicode 18.0 block, not only fourteen of them.
+  - `REPLACE`: `$0` is the whole match, the `q` flag takes the replacement literally, `$N` for a group the pattern does not have is empty, and a stray `$` or `\` in the replacement is an error.
+  - The `i` flag no longer applies to escapes such as `\p{Lu}`.
+  - The `x` flag removes whitespace wherever it is outside a character class (`a {2}`, `\p{ Lu }`).
+  - With the `m` flag, a newline that ends the string no longer starts another, empty line.
+  - Groups inside a repeated group are unset at each repetition (also CSVW and N3).
+  - Now errors: a repeated quantifier (`a**`, `a{2}{3}`), a quantifier with nothing before it (`{2}a`) and two groups of one name (also CSVW and N3); an empty character class (`[]`) and a back-reference to a group from inside it.
+
+### Patch Changes
+
+- [#323](https://github.com/thomasfosterau/effect-rdf/pull/323) [`45a651b`](https://github.com/thomasfosterau/effect-rdf/commit/45a651b00bf9195dfac251053c07263fcfc7d06f) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Faster SPARQL evaluation and serving, with the same results:
+  
+  - The optimizer orders the patterns of an `OPTIONAL`, a joined group and an `EXISTS` from the variables already bound when they run, instead of scanning the store once per solution.
+  - The in-memory store's `estimate` reads index sizes only; it no longer scans a predicate's quads whenever the store also holds named graphs.
+  - A large join over the in-memory store yields to other fibers, so it no longer holds up other requests or a query timeout.
+  - `LIMIT`, `ASK` and `EXISTS` compute fewer solutions they don't return; joins, property paths and `GRAPH <iri>` over the in-memory store do less work per solution.
+  - The server encodes streamed bodies a chunk at a time instead of a row at a time.
+
+- [#320](https://github.com/thomasfosterau/effect-rdf/pull/320) [`21f053e`](https://github.com/thomasfosterau/effect-rdf/commit/21f053e0f7396d14daf9472668d47cf22801ee10) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `JsonLd` fails with `invalid script element`, not `loading document failed`, when an HTML document's JSON-LD script is not valid JSON.
+
 ## 0.8.0
 
 ### Minor Changes
