@@ -1,4 +1,5 @@
 import * as Term from '../../Term.ts';
+import { NodeCache } from '../../internal/nodeCache.ts';
 import * as Lexical from '../Lexical.ts';
 import * as MutableHashMap from 'effect/MutableHashMap';
 import * as Option from 'effect/Option';
@@ -56,6 +57,7 @@ export class LineParser {
   private input = '';
   private pos = 0;
   private line = 0;
+  private readonly iris = new NodeCache();
   private readonly blankNodes = MutableHashMap.empty<string, Term.BlankNode>();
 
   readonly options: LineParserOptions;
@@ -185,9 +187,14 @@ export class LineParser {
     const end = this.input.indexOf('>', start + 1);
     if (end !== -1) {
       const plain = this.input.slice(start + 1, end);
+      const known = this.iris.get(plain);
+      if (known !== undefined) {
+        this.pos = end + 1;
+        return known;
+      }
       if (Term.escapeIri(plain) === plain && Lexical.isAbsoluteIri(plain)) {
         this.pos = end + 1;
-        return new Term.NamedNode(plain);
+        return this.iris.add(plain, new Term.NamedNode(plain));
       }
     }
     this.pos++;

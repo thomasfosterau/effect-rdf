@@ -1,5 +1,7 @@
 import { assert, describe, expect, it } from '@effect/vitest';
 import * as Equal from 'effect/Equal';
+import * as HashMap from 'effect/HashMap';
+import * as HashSet from 'effect/HashSet';
 import * as Option from 'effect/Option';
 import { Dataset, Namespace, Term, Vocab } from '../src/index.ts';
 
@@ -157,5 +159,62 @@ describe('Dataset.match and count', () => {
         expect(Dataset.match(ds, pattern)).toHaveLength(brute(ds, pattern));
       }),
     );
+  });
+});
+
+const quadOf = (code: number) =>
+  Term.quad(
+    ex(`s${code % 23}`),
+    ex(`p${code % 5}`),
+    code % 3 === 0 ? Term.literal(`o${code % 17}`) : ex(`o${code % 17}`),
+    code % 7 === 0 ? ex('g') : Term.defaultGraph,
+  );
+
+describe('a run of updates', () => {
+  it('leaves each dataset with the quads a set would have', () => {
+    let state = 1;
+    const random = (bound: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % bound;
+    };
+    let dataset = Dataset.fromIterable(Array.from({ length: 400 }, () => quadOf(random(3000))));
+    let model = HashMap.fromIterable(Array.from(dataset, (quad) => [quad.key, quad] as const));
+    const kept: Array<readonly [Dataset.Dataset, ReadonlyArray<string>]> = [];
+    // Enough changes for the dataset to build its base again several times
+    Array.from({ length: 60 }, () => random(60)).forEach((count) => {
+      const changes = Array.from({ length: count }, () => quadOf(random(3000)));
+      const adds = random(2) === 0;
+      changes.forEach((quad) => {
+        model = adds ? HashMap.set(model, quad.key, quad) : HashMap.remove(model, quad.key);
+      });
+      dataset = Dataset.mutate(dataset, (builder) => {
+        changes.forEach((quad) => (adds ? builder.add(quad) : builder.remove(quad)));
+        expect(builder.size()).toBe(HashMap.size(model));
+      });
+      const probe = quadOf(random(3000));
+      const patterns: ReadonlyArray<Dataset.Pattern> = [
+        { subject: probe.subject },
+        { predicate: probe.predicate, object: probe.object },
+        { subject: probe.subject, object: probe.object, graph: ex('g') },
+        { predicate: probe.predicate, graph: Term.defaultGraph },
+      ];
+      patterns.forEach((pattern) => {
+        const expected = brute(dataset, pattern);
+        expect(Dataset.match(dataset, pattern)).toHaveLength(expected);
+        expect(Dataset.count(dataset, pattern)).toBe(expected);
+        expect(Dataset.estimate(dataset, pattern)).toBeGreaterThanOrEqual(expected);
+      });
+      expect(Dataset.has(dataset, probe)).toBe(HashMap.has(model, probe.key));
+      expect(Dataset.subjects(dataset)).toHaveLength(
+        HashSet.size(
+          HashSet.fromIterable(Array.from(HashMap.values(model), (quad) => quad.subject.key)),
+        ),
+      );
+      kept.push([dataset, Array.from(HashMap.keys(model)).toSorted()]);
+    });
+    kept.forEach(([each, keys]) => {
+      expect(Array.from(each, (quad) => quad.key).toSorted()).toEqual(keys);
+      expect(each.size).toBe(keys.length);
+    });
   });
 });

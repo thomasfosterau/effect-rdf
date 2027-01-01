@@ -10,6 +10,7 @@ import * as MutableHashMap from 'effect/MutableHashMap';
 import * as MutableHashSet from 'effect/MutableHashSet';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
+import * as Dataset from '../../Dataset.ts';
 import * as Term from '../../Term.ts';
 import { type NodeMap, generateNodeMap } from './flatten.ts';
 import {
@@ -296,24 +297,31 @@ export const fromRdf = (quads: Iterable<Term.Quad>, options: FromRdfOptions): Ar
     MutableHashSet.MutableHashSet<string>
   > = {};
   const nilUsages: globalThis.Record<string, Array<Usage>> = {};
-  const seen = MutableHashSet.empty<string>();
   const compoundLiterals =
     Option.isSome(options.rdfDirection) && options.rdfDirection.value === 'compound-literal';
-  Iterable.forEach(quads, (quad) => {
-    // One `add` per quad: a duplicate leaves the size unchanged.
-    const before = MutableHashSet.size(seen);
-    if (MutableHashSet.size(MutableHashSet.add(seen, quad.key)) === before) return;
+  // A dataset holds no duplicates
+  const distinct = Dataset.isDataset(quads) ? quads : Dataset.fromIterable(quads);
+  // Statements arrive grouped, and parsers share their nodes, so most subjects are the last one
+  let lastSubject: Term.Subject = Term.blankNode('');
+  let lastGraph: Term.Graph = lastSubject;
+  let lastNode: JsonObject = {};
+  Iterable.forEach(distinct, (quad) => {
     const name = termId(quad.graph);
     const nodeMap = getOrInit(graphMap, name, () => ({}));
     const compoundMap = getOrInit(compoundLiteralSubjects, name, () => MutableHashSet.empty());
     const usages = getOrInit(nilUsages, name, () => []);
     if (name !== '@default' && !hasOwn(defaultGraph, name)) defaultGraph[name] = { '@id': name };
-    const subject = termId(quad.subject);
     const predicate = quad.predicate.value;
     const object = quad.object;
-    const node = getOrInit(nodeMap, subject, () => ({ '@id': subject }));
+    if (quad.subject !== lastSubject || quad.graph !== lastGraph) {
+      const subject = termId(quad.subject);
+      lastNode = getOrInit(nodeMap, subject, () => ({ '@id': subject }));
+      lastSubject = quad.subject;
+      lastGraph = quad.graph;
+    }
+    const node = lastNode;
     if (compoundLiterals && predicate === RDF_DIRECTION) {
-      MutableHashSet.add(compoundMap, subject);
+      MutableHashSet.add(compoundMap, termId(quad.subject));
     }
     const isBlank = Term.isBlankNode(object);
     const isResource = isBlank || Term.isNamedNode(object);
@@ -330,12 +338,12 @@ export const fromRdf = (quads: Iterable<Term.Quad>, options: FromRdfOptions): Ar
     const existing = values.find((innerValue) => deepEqual(innerValue, value));
     if (existing === undefined) values.push(value);
     else stored = existing;
-    if (isResource && objectId === RDF_NIL) {
+    if (isBlank) {
+      referencedOnce[objectId] = hasOwn(referencedOnce, objectId)
+        ? false
+        : { node, property: predicate, value: stored };
+    } else if (isResource && objectId === RDF_NIL) {
       usages.push({ node, property: predicate, value: stored });
-    } else if (isResource && hasOwn(referencedOnce, objectId)) {
-      referencedOnce[objectId] = false;
-    } else if (isBlank) {
-      referencedOnce[objectId] = { node, property: predicate, value: stored };
     }
   });
   Record.keys(graphMap).forEach((name) => {

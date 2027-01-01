@@ -1,20 +1,15 @@
 /**
- * The quads of the datasets whose quad set has not been built yet
- * (`Dataset.fromIterable` builds it on first use), shared by `Dataset` and
- * the tracing in `Serialization`, which counts them without building it.
+ * The count of statements that tracing reports for a dataset.
  *
  * @internal
  */
-import type * as Term from '../Term.ts';
-
-/** @internal */
-export const pendingQuads: WeakMap<object, ReadonlyArray<Term.Quad>> = new WeakMap();
+import type { Dataset } from '../Dataset.ts';
 
 /**
- * How many statements a dataset was made from: its size, or for one not yet
- * built, the number of quads given (counting any duplicates).
+ * How many statements a dataset was made from: its size, or before its
+ * duplicates are looked for, the number of quads given.
  *
  * @internal
  */
-export const statementCount = (dataset: { readonly size: number }): number =>
-  pendingQuads.get(dataset)?.length ?? dataset.size;
+export const statementCount = (dataset: Dataset): number =>
+  dataset.state.changes === undefined ? dataset.state.quads.length : dataset.size;

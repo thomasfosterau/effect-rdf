@@ -1,95 +1,95 @@
 {
   "@thomasfosterau/effect-rdf": {
-    "gzip": 30100,
-    "unused": 24300
+    "gzip": 33200,
+    "unused": 20200
   },
   "@thomasfosterau/effect-rdf/canonicalization": {
-    "gzip": 12300,
-    "unused": 19500
+    "gzip": 14000,
+    "unused": 16200
   },
   "@thomasfosterau/effect-rdf/canonicalization/Canonicalization": {
-    "gzip": 12200,
-    "unused": 19500
+    "gzip": 13900,
+    "unused": 16200
   },
   "@thomasfosterau/effect-rdf/csvw": {
-    "gzip": 40100,
-    "unused": 26300
+    "gzip": 42300,
+    "unused": 23000
   },
   "@thomasfosterau/effect-rdf/csvw/Csv2Json": {
     "gzip": 4400,
-    "unused": 22300
+    "unused": 23000
   },
   "@thomasfosterau/effect-rdf/csvw/Csv2Rdf": {
-    "gzip": 11000,
-    "unused": 26300
+    "gzip": 12700,
+    "unused": 23000
   },
   "@thomasfosterau/effect-rdf/csvw/Datatype": {
-    "gzip": 23500,
-    "unused": 20900
+    "gzip": 24400,
+    "unused": 21500
   },
   "@thomasfosterau/effect-rdf/csvw/Metadata": {
-    "gzip": 27200,
-    "unused": 22300
+    "gzip": 27500,
+    "unused": 23000
   },
   "@thomasfosterau/effect-rdf/csvw/Processor": {
-    "gzip": 34400,
-    "unused": 22400
+    "gzip": 35300,
+    "unused": 23000
   },
   "@thomasfosterau/effect-rdf/csvw/Report": {
     "gzip": 500,
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/csvw/Table": {
-    "gzip": 27700,
-    "unused": 22300
+    "gzip": 28600,
+    "unused": 23000
   },
   "@thomasfosterau/effect-rdf/jsonld": {
-    "gzip": 31600,
-    "unused": 20300
+    "gzip": 33000,
+    "unused": 17000
   },
   "@thomasfosterau/effect-rdf/jsonld/DocumentLoader": {
     "gzip": 6000,
     "unused": 900
   },
   "@thomasfosterau/effect-rdf/jsonld/JsonLd": {
-    "gzip": 27600,
-    "unused": 20300
+    "gzip": 28900,
+    "unused": 17000
   },
   "@thomasfosterau/effect-rdf/jsonld/JsonLdError": {
     "gzip": 800,
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/n3": {
-    "gzip": 38700,
-    "unused": 63300
+    "gzip": 41000,
+    "unused": 61500
   },
   "@thomasfosterau/effect-rdf/n3/Isomorphism": {
-    "gzip": 8300,
-    "unused": 15400
+    "gzip": 8500,
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/n3/Mapping": {
-    "gzip": 8900,
-    "unused": 19300
+    "gzip": 10600,
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/n3/Model": {
     "gzip": 6100,
-    "unused": 15300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/n3/N3": {
-    "gzip": 19700,
-    "unused": 21000
+    "gzip": 21400,
+    "unused": 17700
   },
   "@thomasfosterau/effect-rdf/n3/Reasoner": {
-    "gzip": 24400,
-    "unused": 58400
+    "gzip": 25300,
+    "unused": 60600
   },
   "@thomasfosterau/effect-rdf/n3/Vocab": {
-    "gzip": 4800,
-    "unused": 14400
+    "gzip": 4700,
+    "unused": 14100
   },
   "@thomasfosterau/effect-rdf/ntriples": {
-    "gzip": 12400,
-    "unused": 19500
+    "gzip": 14100,
+    "unused": 16200
   },
   "@thomasfosterau/effect-rdf/ntriples/Grammar": {
     "gzip": 1300,
@@ -97,19 +97,19 @@
   },
   "@thomasfosterau/effect-rdf/ntriples/Lexical": {
     "gzip": 5500,
-    "unused": 13000
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/ntriples/NQuads": {
-    "gzip": 10800,
-    "unused": 19500
+    "gzip": 12500,
+    "unused": 16200
   },
   "@thomasfosterau/effect-rdf/ntriples/NTriples": {
-    "gzip": 10800,
-    "unused": 19500
+    "gzip": 12500,
+    "unused": 16200
   },
   "@thomasfosterau/effect-rdf/owl": {
-    "gzip": 46700,
-    "unused": 24200
+    "gzip": 48300,
+    "unused": 19900
   },
   "@thomasfosterau/effect-rdf/owl/Axiom": {
     "gzip": 200,
@@ -124,56 +124,56 @@
     "unused": 0
   },
   "@thomasfosterau/effect-rdf/owl/Ontology": {
-    "gzip": 14200,
-    "unused": 23900
+    "gzip": 15300,
+    "unused": 19800
   },
   "@thomasfosterau/effect-rdf/owl/Reasoner": {
-    "gzip": 39400,
-    "unused": 24200
+    "gzip": 39700,
+    "unused": 19900
   },
   "@thomasfosterau/effect-rdf/rdfjson": {
-    "gzip": 9600,
-    "unused": 31400
+    "gzip": 11800,
+    "unused": 38300
   },
   "@thomasfosterau/effect-rdf/rdfjson/RdfJson": {
-    "gzip": 9500,
-    "unused": 31400
+    "gzip": 11600,
+    "unused": 38300
   },
   "@thomasfosterau/effect-rdf/rdfa": {
-    "gzip": 14700,
-    "unused": 20200
+    "gzip": 16000,
+    "unused": 16900
   },
   "@thomasfosterau/effect-rdf/rdfa/Rdfa": {
-    "gzip": 14600,
-    "unused": 20200
+    "gzip": 15900,
+    "unused": 16900
   },
   "@thomasfosterau/effect-rdf/structured": {
-    "gzip": 25200,
-    "unused": 20300
+    "gzip": 27300,
+    "unused": 17000
   },
   "@thomasfosterau/effect-rdf/structured/Microdata": {
-    "gzip": 9900,
-    "unused": 20200
+    "gzip": 11300,
+    "unused": 16900
   },
   "@thomasfosterau/effect-rdf/structured/Structured": {
-    "gzip": 24600,
-    "unused": 20300
+    "gzip": 26800,
+    "unused": 17000
   },
   "@thomasfosterau/effect-rdf/rdfxml": {
-    "gzip": 18700,
-    "unused": 20300
+    "gzip": 20100,
+    "unused": 16900
   },
   "@thomasfosterau/effect-rdf/rdfxml/RdfXml": {
-    "gzip": 18200,
-    "unused": 20300
+    "gzip": 19600,
+    "unused": 16900
   },
   "@thomasfosterau/effect-rdf/rdfxml/Xml": {
     "gzip": 4700,
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/rif": {
-    "gzip": 53000,
-    "unused": 25100
+    "gzip": 55700,
+    "unused": 21000
   },
   "@thomasfosterau/effect-rdf/rif/Combination": {
     "gzip": 900,
@@ -188,56 +188,56 @@
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/rif/Reasoner": {
-    "gzip": 49800,
-    "unused": 24900
+    "gzip": 52500,
+    "unused": 20900
   },
   "@thomasfosterau/effect-rdf/rif/RifXml": {
     "gzip": 14100,
-    "unused": 22400
+    "unused": 18200
   },
   "@thomasfosterau/effect-rdf/shacl": {
-    "gzip": 33100,
-    "unused": 26700
+    "gzip": 36500,
+    "unused": 23500
   },
   "@thomasfosterau/effect-rdf/shacl/Message": {
-    "gzip": 4500,
-    "unused": 13000
+    "gzip": 4400,
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/shacl/Path": {
-    "gzip": 9700,
-    "unused": 19700
+    "gzip": 11100,
+    "unused": 16400
   },
   "@thomasfosterau/effect-rdf/shacl/Shapes": {
-    "gzip": 23200,
-    "unused": 24300
+    "gzip": 25300,
+    "unused": 21100
   },
   "@thomasfosterau/effect-rdf/shacl/Sparql": {
     "gzip": 300,
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/shacl/ValidationReport": {
-    "gzip": 11100,
-    "unused": 19700
+    "gzip": 13200,
+    "unused": 16400
   },
   "@thomasfosterau/effect-rdf/shacl/Validator": {
-    "gzip": 31200,
-    "unused": 26700
+    "gzip": 34600,
+    "unused": 23500
   },
   "@thomasfosterau/effect-rdf/shacl/Vocabulary": {
     "gzip": 5200,
-    "unused": 13000
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/shex": {
-    "gzip": 47300,
-    "unused": 46300
+    "gzip": 50100,
+    "unused": 43000
   },
   "@thomasfosterau/effect-rdf/shex/SemAct": {
     "gzip": 4900,
-    "unused": 13000
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/shex/ShExC": {
     "gzip": 17200,
-    "unused": 40500
+    "unused": 37200
   },
   "@thomasfosterau/effect-rdf/shex/ShExError": {
     "gzip": 300,
@@ -248,35 +248,35 @@
     "unused": 5300
   },
   "@thomasfosterau/effect-rdf/shex/ShExR": {
-    "gzip": 11600,
-    "unused": 24700
+    "gzip": 13800,
+    "unused": 21300
   },
   "@thomasfosterau/effect-rdf/shex/ShapeMap": {
-    "gzip": 10100,
-    "unused": 20200
+    "gzip": 11200,
+    "unused": 16900
   },
   "@thomasfosterau/effect-rdf/shex/Structure": {
     "gzip": 2300,
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/shex/Validator": {
-    "gzip": 27700,
-    "unused": 26100
+    "gzip": 30400,
+    "unused": 22800
   },
   "@thomasfosterau/effect-rdf/sparql": {
-    "gzip": 142400,
-    "unused": 155500
+    "gzip": 151100,
+    "unused": 160600
   },
   "@thomasfosterau/effect-rdf/sparql/Algebra": {
     "gzip": 6400,
-    "unused": 13000
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/sparql/Ast": {
     "gzip": 6100,
-    "unused": 13000
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/sparql/Bindings": {
-    "gzip": 1200,
+    "gzip": 1400,
     "unused": 200
   },
   "@thomasfosterau/effect-rdf/sparql/ClientErrors": {
@@ -284,40 +284,40 @@
     "unused": 200
   },
   "@thomasfosterau/effect-rdf/sparql/ClientFormats": {
-    "gzip": 63800,
-    "unused": 119700
+    "gzip": 67300,
+    "unused": 124800
   },
   "@thomasfosterau/effect-rdf/sparql/Engine": {
-    "gzip": 58800,
-    "unused": 55600
+    "gzip": 66400,
+    "unused": 52400
   },
   "@thomasfosterau/effect-rdf/sparql/Errors": {
     "gzip": 300,
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/sparql/Expression": {
-    "gzip": 30200,
-    "unused": 18200
+    "gzip": 32000,
+    "unused": 18900
   },
   "@thomasfosterau/effect-rdf/sparql/Federation": {
-    "gzip": 127000,
-    "unused": 155300
+    "gzip": 135500,
+    "unused": 160500
   },
   "@thomasfosterau/effect-rdf/sparql/Functions": {
-    "gzip": 26900,
-    "unused": 18200
+    "gzip": 28500,
+    "unused": 18900
   },
   "@thomasfosterau/effect-rdf/sparql/Generator": {
     "gzip": 7800,
-    "unused": 15400
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/sparql/GraphStore": {
-    "gzip": 37800,
-    "unused": 119800
+    "gzip": 39800,
+    "unused": 124900
   },
   "@thomasfosterau/effect-rdf/sparql/Optimizer": {
     "gzip": 6300,
-    "unused": 13000
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/sparql/Options": {
     "gzip": 1000,
@@ -325,159 +325,159 @@
   },
   "@thomasfosterau/effect-rdf/sparql/Parser": {
     "gzip": 19500,
-    "unused": 47200
+    "unused": 47000
   },
   "@thomasfosterau/effect-rdf/sparql/Protocol": {
     "gzip": 6700,
-    "unused": 13800
+    "unused": 13600
   },
   "@thomasfosterau/effect-rdf/sparql/ProtocolErrors": {
     "gzip": 600,
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/sparql/QueryBuilder": {
-    "gzip": 12000,
-    "unused": 55600
+    "gzip": 12300,
+    "unused": 52400
   },
   "@thomasfosterau/effect-rdf/sparql/Results": {
     "gzip": 13400,
-    "unused": 19600
+    "unused": 16300
   },
   "@thomasfosterau/effect-rdf/sparql/ResultsStream": {
-    "gzip": 15500,
-    "unused": 19600
+    "gzip": 15600,
+    "unused": 16300
   },
   "@thomasfosterau/effect-rdf/sparql/ServerFormats": {
-    "gzip": 64600,
-    "unused": 119700
+    "gzip": 68100,
+    "unused": 124800
   },
   "@thomasfosterau/effect-rdf/sparql/ServiceDescription": {
-    "gzip": 13300,
-    "unused": 19600
+    "gzip": 13400,
+    "unused": 16300
   },
   "@thomasfosterau/effect-rdf/sparql/SparqlClient": {
-    "gzip": 78600,
-    "unused": 155300
+    "gzip": 82300,
+    "unused": 160500
   },
   "@thomasfosterau/effect-rdf/sparql/SparqlServer": {
-    "gzip": 125600,
-    "unused": 155200
+    "gzip": 134400,
+    "unused": 160400
   },
   "@thomasfosterau/effect-rdf/sparql/Store": {
-    "gzip": 7200,
-    "unused": 19300
+    "gzip": 9600,
+    "unused": 16100
   },
   "@thomasfosterau/effect-rdf/sparql/TermSchema": {
-    "gzip": 9700,
-    "unused": 16700
+    "gzip": 10100,
+    "unused": 17400
   },
   "@thomasfosterau/effect-rdf/sparql/Testing": {
-    "gzip": 63200,
-    "unused": 155200
+    "gzip": 65600,
+    "unused": 160400
   },
   "@thomasfosterau/effect-rdf/sparql/Translate": {
     "gzip": 7300,
-    "unused": 13100
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/sparql/ai": {
-    "gzip": 32300,
-    "unused": 56200
+    "gzip": 34600,
+    "unused": 52900
   },
   "@thomasfosterau/effect-rdf/sparql/ai/Mcp": {
-    "gzip": 32100,
-    "unused": 56200
+    "gzip": 34300,
+    "unused": 52900
   },
   "@thomasfosterau/effect-rdf/sparql/ai/Tools": {
-    "gzip": 32100,
-    "unused": 56200
+    "gzip": 34300,
+    "unused": 52900
   },
   "@thomasfosterau/effect-rdf/sparql/owl": {
-    "gzip": 51900,
-    "unused": 24600
+    "gzip": 54300,
+    "unused": 20200
   },
   "@thomasfosterau/effect-rdf/sparql/owl/OwlStore": {
-    "gzip": 51800,
-    "unused": 24600
+    "gzip": 54100,
+    "unused": 20200
   },
   "@thomasfosterau/effect-rdf/sparql/rif": {
-    "gzip": 51800,
-    "unused": 24900
+    "gzip": 55000,
+    "unused": 20900
   },
   "@thomasfosterau/effect-rdf/sparql/rif/RifStore": {
-    "gzip": 51600,
-    "unused": 24900
+    "gzip": 54800,
+    "unused": 20900
   },
   "@thomasfosterau/effect-rdf/sparql/shacl": {
-    "gzip": 64100,
-    "unused": 58600
+    "gzip": 71800,
+    "unused": 55400
   },
   "@thomasfosterau/effect-rdf/sparql/shacl/Evaluator": {
-    "gzip": 63900,
-    "unused": 58600
+    "gzip": 71700,
+    "unused": 55400
   },
   "@thomasfosterau/effect-rdf/sparql/shacl/Query": {
-    "gzip": 23600,
-    "unused": 56200
+    "gzip": 24700,
+    "unused": 52900
   },
   "@thomasfosterau/effect-rdf/sparql/sql": {
-    "gzip": 26100,
-    "unused": 22700
+    "gzip": 28700,
+    "unused": 19500
   },
   "@thomasfosterau/effect-rdf/sparql/sql/Dialect": {
     "gzip": 1500,
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/sparql/sql/SqlStore": {
-    "gzip": 25900,
-    "unused": 22700
+    "gzip": 28600,
+    "unused": 19500
   },
   "@thomasfosterau/effect-rdf/sparql/sql/Translation": {
-    "gzip": 19600,
-    "unused": 22600
+    "gzip": 21900,
+    "unused": 19500
   },
   "@thomasfosterau/effect-rdf/turtle": {
-    "gzip": 25400,
-    "unused": 20500
+    "gzip": 28500,
+    "unused": 17200
   },
   "@thomasfosterau/effect-rdf/turtle/Grammar": {
     "gzip": 1900,
     "unused": 0
   },
   "@thomasfosterau/effect-rdf/turtle/Manifest": {
-    "gzip": 16900,
-    "unused": 20500
+    "gzip": 19400,
+    "unused": 17200
   },
   "@thomasfosterau/effect-rdf/turtle/TriG": {
-    "gzip": 23300,
-    "unused": 20500
+    "gzip": 25900,
+    "unused": 17200
   },
   "@thomasfosterau/effect-rdf/turtle/Turtle": {
-    "gzip": 23400,
-    "unused": 20500
+    "gzip": 25900,
+    "unused": 17200
   },
   "@thomasfosterau/effect-rdf/xmp": {
-    "gzip": 25300,
-    "unused": 20300
+    "gzip": 27700,
+    "unused": 17000
   },
   "@thomasfosterau/effect-rdf/xmp/DublinCore": {
     "gzip": 1300,
-    "unused": 19300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/Exif": {
     "gzip": 1300,
-    "unused": 19300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/Extract": {
     "gzip": 2000,
     "unused": 100
   },
   "@thomasfosterau/effect-rdf/xmp/Metadata": {
-    "gzip": 8200,
-    "unused": 19300
+    "gzip": 10600,
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/Namespaces": {
     "gzip": 900,
-    "unused": 15300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/Packet": {
     "gzip": 1300,
@@ -485,103 +485,103 @@
   },
   "@thomasfosterau/effect-rdf/xmp/Pdf": {
     "gzip": 800,
-    "unused": 19300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/PdfA": {
     "gzip": 1500,
-    "unused": 19300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/Photoshop": {
     "gzip": 1200,
-    "unused": 19300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/Tiff": {
     "gzip": 1400,
-    "unused": 19300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/Xmp": {
-    "gzip": 19300,
-    "unused": 20300
+    "gzip": 21300,
+    "unused": 17000
   },
   "@thomasfosterau/effect-rdf/xmp/XmpBasic": {
     "gzip": 700,
-    "unused": 19300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/XmpMM": {
     "gzip": 700,
-    "unused": 19300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/xmp/XmpRights": {
     "gzip": 1200,
-    "unused": 19300
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/Dataset": {
-    "gzip": 8800,
-    "unused": 19300
+    "gzip": 11500,
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/Entailment": {
-    "gzip": 15000,
-    "unused": 22300
+    "gzip": 18200,
+    "unused": 19100
   },
   "@thomasfosterau/effect-rdf/Iri": {
     "gzip": 1900,
     "unused": 800
   },
   "@thomasfosterau/effect-rdf/Isomorphism": {
-    "gzip": 7200,
-    "unused": 19300
+    "gzip": 8600,
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/LanguageTag": {
     "gzip": 700,
     "unused": 500
   },
   "@thomasfosterau/effect-rdf/Namespace": {
-    "gzip": 4500,
-    "unused": 13000
+    "gzip": 4400,
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/PrefixMap": {
-    "gzip": 5600,
-    "unused": 15300
+    "gzip": 5900,
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/RdfJs": {
     "gzip": 4600,
-    "unused": 13000
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/Rdfs": {
-    "gzip": 9600,
-    "unused": 20700
+    "gzip": 12900,
+    "unused": 17500
   },
   "@thomasfosterau/effect-rdf/Reification": {
-    "gzip": 7500,
-    "unused": 19300
+    "gzip": 10100,
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/Resource": {
-    "gzip": 10500,
-    "unused": 19300
+    "gzip": 12600,
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/Serialization": {
-    "gzip": 9300,
-    "unused": 19500
+    "gzip": 10600,
+    "unused": 16200
   },
   "@thomasfosterau/effect-rdf/Term": {
-    "gzip": 5800,
-    "unused": 13000
+    "gzip": 5700,
+    "unused": 12800
   },
   "@thomasfosterau/effect-rdf/TermCodec": {
-    "gzip": 9700,
-    "unused": 16700
+    "gzip": 10100,
+    "unused": 17400
   },
   "@thomasfosterau/effect-rdf/TermJson": {
     "gzip": 1000,
     "unused": 500
   },
   "@thomasfosterau/effect-rdf/Vocab": {
-    "gzip": 5200,
-    "unused": 15300
+    "gzip": 5500,
+    "unused": 16000
   },
   "@thomasfosterau/effect-rdf/Xsd": {
-    "gzip": 8500,
-    "unused": 16600
+    "gzip": 8800,
+    "unused": 17300
   },
   "@thomasfosterau/effect-rdf-domain": {
     "gzip": 7500,

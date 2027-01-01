@@ -24,6 +24,7 @@ Read the [README](../README.md) first. Agents should also read [AGENTS.md](../AG
 | `vp run ci`                                    | Everything CI runs, in order, stopping at the first failure                                                                                                                                                                               |
 | `vp run --filter ./packages/core bench`        | Benchmarks (`bench:turtle`, `bench:sparql`, …); never in CI                                                                                                                                                                               |
 | `vp run --filter ./packages/sparql-node bench` | Times the SPARQL server over HTTP, one line per kind of request (`--only optional --people 50000` narrows and scales it); never in CI                                                                                                     |
+| `npm run compare` in `comparison/`             | Times the library beside other RDF libraries; see [comparison](../comparison/README.md); never in CI                                                                                                                                      |
 
 The type gate and suites are large; keep them to two packages at a time (`--concurrency-limit 2`), as above.
 

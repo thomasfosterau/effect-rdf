@@ -1,6 +1,7 @@
 import { assert, describe, expect, layer } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
+import * as SqlClient from 'effect/sql/SqlClient';
 import { Namespace, Term, Xsd } from '@thomasfosterau/effect-rdf';
 import * as Bindings from '@thomasfosterau/effect-rdf/sparql/Bindings';
 import * as Engine from '@thomasfosterau/effect-rdf/sparql/Engine';
@@ -34,6 +35,11 @@ describe('SqlStore bulk load', () => {
         yield* store.insert(data);
         const count = store.count ?? assert.fail('the SQL store counts quads');
         expect(yield* count({})).toBe(total);
+
+        // Without statistics SQLite may join many patterns in an order that takes minutes.
+        const sql = yield* SqlClient.SqlClient;
+        const analyzed = yield* sql.unsafe('SELECT idx FROM sqlite_stat1').values;
+        expect(analyzed.flat()).toContain(`${store.tables.quads}_posg`);
 
         const engine = Engine.make(store);
         const result = yield* engine.select(`

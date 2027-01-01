@@ -9,11 +9,12 @@
  * Solutions are rows whose columns hold term ids (`NULL` = unbound). Terms
  * that are not in the dictionary but are needed by the query (constants of
  * `VALUES`, `BIND`, …) get negative, query-local ids. Integer results of
- * `COUNT` are carried as plain integers. The final `SELECT` joins the
- * dictionary to decode the ids.
+ * `COUNT` are carried as plain integers. The store then reads the terms of the
+ * ids it has not read before.
  *
  * Translated: BGPs (self-joins of the quads table, triple term patterns
- * through the dictionary), `Join`, `LeftJoin` (with the filter in the `ON`
+ * through the dictionary), `+`, `*` and `?` property paths over a chain of
+ * properties (a recursive query), `Join`, `LeftJoin` (with the filter in the `ON`
  * clause), `Union` (`UNION ALL` with `NULL` padding), `Minus` and
  * `[NOT] EXISTS` (correlated `NOT EXISTS` / `EXISTS`), `Filter`, `Graph`
  * (constant and variable), `Extend` with term-valued expressions, `Values`,
@@ -49,6 +50,7 @@ import * as Expression from '../Expression.ts';
 import type * as Store from '../Store.ts';
 import type * as Dialect from './Dialect.ts';
 import * as Enc from './internal/encoding.ts';
+import * as Paths from './internal/paths.ts';
 import * as Predicate from 'effect/Predicate';
 
 // -----------------------------------------------------------------------------
@@ -69,8 +71,7 @@ export interface TranslationContext {
 }
 
 /**
- * An output column of a compiled query: `id` columns hold term ids (decoded
- * from the dictionary columns that follow them), `int` columns integers
+ * An output column of a compiled query: `id` columns hold term ids, `int` columns integers
  * (decoded as `xsd:integer`).
  *
  * @since 0.1.0
@@ -108,10 +109,7 @@ export interface CompiledQuery {
   /** The SQL text (with dialect placeholders). */
   readonly sql: string;
   readonly params: ReadonlyArray<unknown>;
-  /**
-   * The output columns. Each `id` column is followed in the result rows by
-   * the dictionary columns `kind, value, datatype, lang, dir`.
-   */
+  /** The output columns, in the order of the result rows. */
   readonly columns: ReadonlyArray<OutputColumn>;
   /** Query-local terms (by negative id). */
   readonly locals: HashMap.HashMap<number, Term.GroundTerm>;
@@ -190,6 +188,24 @@ const collectExpression = (expression: Algebra.Expression, out: TermsByKey): voi
   );
 };
 
+/** The endpoint of a path may be a blank node, which the engine reached in a longer one. */
+const collectEndpoint = (term: Ast.TermPattern, out: TermsByKey): void => {
+  if (Term.isBlankNode(term)) MutableHashMap.set(out, term.key, term);
+  else collectTerm(term, out);
+};
+
+const collectPath = (path: Ast.Path, out: TermsByKey): void =>
+  Match.value(path).pipe(
+    Match.tag('PathLink', (link) => collectTerm(link.iri, out)),
+    Match.tag('PathSequence', 'PathAlternative', (many) =>
+      many.paths.forEach((part) => collectPath(part, out)),
+    ),
+    Match.tag('PathNegated', (negated) =>
+      [...negated.iris, ...negated.inverse].forEach((iri) => collectTerm(iri, out)),
+    ),
+    Match.orElse((one) => collectPath(one.path, out)),
+  );
+
 const collectOperation = (operation: Algebra.Operation, out: TermsByKey): void => {
   return Match.value(operation).pipe(
     Match.tag('Bgp', (op) =>
@@ -199,7 +215,12 @@ const collectOperation = (operation: Algebra.Operation, out: TermsByKey): void =
         collectTerm(pattern.object, out);
       }),
     ),
-    Match.tag('Path', () => undefined),
+    Match.tag('Path', (op) => {
+      collectEndpoint(op.subject, out);
+      collectEndpoint(op.object, out);
+      collectPath(op.path, out);
+      return;
+    }),
     Match.tag('Join', 'Union', 'Minus', (op) => {
       collectOperation(op.left, out);
       collectOperation(op.right, out);
@@ -290,10 +311,25 @@ interface Item {
   readonly alias: string;
   /** The `ON` condition of a `LEFT JOIN`; inner joins have none. */
   readonly left: Option.Option<string>;
+  /** Whether SQLite must read it after the items before it, as the optimizer ordered them. */
+  readonly ordered: boolean;
 }
 
 /** A FROM item joined unconditionally. */
-const inner = (source: string, alias: string): Item => ({ source, alias, left: Option.none() });
+const inner = (source: string, alias: string): Item => ({
+  source,
+  alias,
+  left: Option.none(),
+  ordered: false,
+});
+
+/** A FROM item that leaves the rows with no match, with its columns `NULL`. */
+const outer = (source: string, alias: string, on: string): Item => ({
+  source,
+  alias,
+  left: Option.some(on),
+  ordered: false,
+});
 
 /** A `SELECT` under construction: FROM items, WHERE conditions and variables. */
 interface Block {
@@ -319,6 +355,17 @@ type GraphCtx =
   | { readonly kind: 'default' }
   | { readonly kind: 'const'; readonly id: number }
   | { readonly kind: 'var'; readonly hidden: string };
+
+/** A path and how often it may be taken, for `path+`, `path*` and `path?`. */
+const repeatOf = Match.type<Ast.Path>().pipe(
+  Match.tag('PathOneOrMore', ({ path }) => Option.some({ path, zero: false, many: true })),
+  Match.tag('PathZeroOrMore', ({ path }) => Option.some({ path, zero: true, many: true })),
+  Match.tag('PathZeroOrOne', ({ path }) => Option.some({ path, zero: true, many: false })),
+  Match.orElse(() => Option.none()),
+);
+
+const isOpenPath = (op: Algebra.Operation): boolean =>
+  Predicate.isTagged(op, 'Path') && Term.isVariable(op.subject) && Term.isVariable(op.object);
 
 const isHidden = (name: string): boolean => name.startsWith('#');
 
@@ -473,6 +520,9 @@ interface Local {
   readonly term: Term.GroundTerm;
 }
 
+/** Aliases of the dictionary by the term id expression that it is joined on. */
+type Lookups = MutableHashMap.MutableHashMap<string, string>;
+
 /** Query-local terms by key. */
 type Locals = MutableHashMap.MutableHashMap<string, Local>;
 
@@ -503,6 +553,21 @@ interface Shared {
   readonly right: Col;
 }
 
+/** A block to cut with `LIMIT`, and its `ORDER BY` clause (empty if it has none). */
+interface Ordered {
+  readonly input: Block;
+  readonly order: string;
+}
+
+const project = (input: Block, variables: ReadonlyArray<Term.Variable>): Block => {
+  const keep = MutableHashSet.fromIterable(variables.map((variable) => variable.value));
+  const cols: Cols = MutableHashMap.empty();
+  MutableHashMap.forEach(input.cols, (col, name) => {
+    if (MutableHashSet.has(keep, name) || isHidden(name)) MutableHashMap.set(cols, name, col);
+  });
+  return { ...input, cols };
+};
+
 class Compiler {
   readonly dialect: Dialect.Dialect;
   readonly T: string;
@@ -514,6 +579,12 @@ class Compiler {
   readonly paramIndex = MutableHashMap.empty<string, number>();
   readonly risks: Array<Risk> = [];
   readonly localClasses = MutableHashSet.empty<number>();
+  /** The columns of quads, which never hold a query-local id. */
+  readonly stored = MutableHashSet.empty<string>();
+  /** The query of each block cut with `LIMIT`, whose order is lost when it is a subquery. */
+  readonly sliced = new WeakMap<Block, string>();
+  /** The dictionary rows that the enclosing filters may join, outermost first. */
+  readonly lookups: Array<Lookups> = [];
 
   readonly context: TranslationContext;
   readonly resolve: (term: Term.GroundTerm) => Option.Option<number>;
@@ -604,7 +675,10 @@ class Compiler {
     const [first, ...rest] = items;
     const joins = rest.map((it) =>
       Option.match(it.left, {
-        onNone: () => ` JOIN ${it.source} ${it.alias} ON TRUE`,
+        onNone: () =>
+          it.ordered
+            ? ` CROSS JOIN ${it.source} ${it.alias}`
+            : ` JOIN ${it.source} ${it.alias} ON TRUE`,
         onSome: (on) => ` LEFT JOIN ${it.source} ${it.alias} ON ${on}`,
       }),
     );
@@ -641,6 +715,29 @@ class Compiler {
       return `${sql} AS ${this.col(name)}`;
     });
     return `SELECT ${options.distinct === true ? 'DISTINCT ' : ''}${Array.isReadonlyArrayEmpty(select) ? '1 AS one' : select.join(', ')}${this.from(block.items)}${this.whereClause(block.where)}`;
+  }
+
+  /**
+   * The input of a `LIMIT` and its `ORDER BY` clause. Only integers (counts)
+   * are ordered: the order of terms is not one that SQL can reproduce.
+   */
+  ordered(op: Algebra.Operation, graphCtx: GraphCtx, unit: Block): Ordered {
+    if (Predicate.isTagged(op, 'Project')) {
+      const { input, order } = this.ordered(op.input, graphCtx, unit);
+      return { input: project(input, op.variables), order };
+    }
+    if (!Predicate.isTagged(op, 'OrderBy'))
+      return { input: this.op(op, graphCtx, unit), order: '' };
+    const input = this.op(op.input, graphCtx, unit);
+    const keys = op.conditions.map(({ expression, descending }) => {
+      const col = Term.isVariable(expression)
+        ? MutableHashMap.get(input.cols, expression.value)
+        : Option.none();
+      return Option.isSome(col) && col.value.type === 'int' && !col.value.nullable
+        ? `${col.value.sql}${descending ? ' DESC' : ''}`
+        : unsupported('ORDER BY of terms is evaluated by the engine');
+    });
+    return { input, order: ` ORDER BY ${keys.join(', ')}` };
   }
 
   /** Wraps SQL as a subquery item. */
@@ -706,15 +803,17 @@ class Compiler {
       Match.tag('Bgp', (op) =>
         Array.isReadonlyArrayEmpty(op.patterns) ? unit : this.bgp(op.patterns, graphCtx),
       ),
-      Match.tag('Join', (op) =>
-        this.join(this.op(op.left, graphCtx, unit), this.op(op.right, graphCtx, unit)),
-      ),
+      Match.tag('Join', (op) => {
+        // The engine takes an open path from the nodes that the other side binds.
+        if (isOpenPath(op.left) || isOpenPath(op.right)) {
+          return unsupported('Joining a path between two variables');
+        }
+        return this.join(this.op(op.left, graphCtx, unit), this.op(op.right, graphCtx, unit));
+      }),
       Match.tag('LeftJoin', (op) => this.leftJoin(op, graphCtx, unit)),
       Match.tag('Filter', (op) => {
         const input = this.op(op.input, graphCtx, unit);
-        const cond = this.ebv(this.operand(op.expression, { cols: input.cols, graph: graphCtx }));
-        if (cond === 'TRUE') return input;
-        return { ...input, where: [...input.where, cond] };
+        return this.filter(input, op.expression, graphCtx);
       }),
       Match.tag('Union', (op) =>
         this.union(this.op(op.left, graphCtx, unit), this.op(op.right, graphCtx, unit)),
@@ -736,48 +835,64 @@ class Compiler {
         this.minus(this.op(op.left, graphCtx, unit), this.op(op.right, graphCtx, unit)),
       ),
       Match.tag('Group', (op) => this.group(op, graphCtx, unit)),
-      Match.tag('Project', (op) => {
-        const input = this.op(op.input, graphCtx, unit);
-        const keep = MutableHashSet.fromIterable(op.variables.map((variable) => variable.value));
-        const cols: Cols = MutableHashMap.empty();
-        MutableHashMap.forEach(input.cols, (col, name) => {
-          if (MutableHashSet.has(keep, name) || isHidden(name)) MutableHashMap.set(cols, name, col);
-        });
-        return { ...input, cols };
-      }),
+      Match.tag('Project', (op) => project(this.op(op.input, graphCtx, unit), op.variables)),
       Match.tag('Distinct', (op) =>
         this.wrap(this.op(op.input, graphCtx, unit), { distinct: true }),
       ),
       Match.tag('Reduced', (op) => this.op(op.input, graphCtx, unit)),
       Match.tag('Slice', (op) => {
         if (graphCtx.kind === 'var') return unsupported('Slice inside GRAPH ?var');
-        const input = this.op(op.input, graphCtx, unit);
-        return this.wrapSql(
-          `${this.render(input)}${this.dialect.limitOffset(op.limit, op.offset)}`,
-          input.cols,
-        );
+        const { input, order } = this.ordered(op.input, graphCtx, unit);
+        const text = `${this.render(input)}${order}${this.dialect.limitOffset(op.limit, op.offset)}`;
+        const block = this.wrapSql(text, input.cols);
+        this.sliced.set(block, text);
+        return block;
       }),
       Match.tag('Values', (op) => {
         // Like the engine, inline data does not see the context solution.
         return this.values(op);
       }),
       Match.tag('OrderBy', () => unsupported('ORDER BY is evaluated by the engine')),
-      Match.tag('Path', () => unsupported('Property paths are evaluated by the engine')),
+      Match.tag('Path', (op) => this.path(op, graphCtx)),
       Match.tag('Service', () => unsupported('SERVICE is evaluated by the engine')),
       Match.exhaustive,
     );
+  }
+
+  /**
+   * A filtered block. The terms its condition reads are joined once each,
+   * rather than looked up for each use.
+   */
+  filter(input: Block, expression: Algebra.Expression, graph: GraphCtx): Block {
+    const scope: Lookups = MutableHashMap.empty();
+    MutableHashMap.forEach(input.cols, (col) => {
+      if (col.type === 'id') MutableHashMap.set(scope, col.sql, this.alias('t'));
+    });
+    this.lookups.push(scope);
+    const cond = this.ebv(this.operand(expression, { cols: input.cols, graph }));
+    this.lookups.pop();
+    if (cond === 'TRUE') return input;
+    const used = Array.fromIterable(scope).filter(([, alias]) => cond.includes(`${alias}.`));
+    const where = [...input.where, cond];
+    if (Array.isReadonlyArrayEmpty(used)) return { ...input, where };
+    const terms = used.map(([id, alias]) => outer(this.T, alias, `${alias}.id = ${id}`));
+    return { ...input, items: [...this.anchored(input).items, ...terms], where };
   }
 
   // --- BGP --------------------------------------------------------------------
 
   bgp(patterns: ReadonlyArray<Ast.TriplePattern>, ctx: GraphCtx): Block {
     const items: Array<Item> = [];
+    const from = (source: string, alias: string) => {
+      items.push({ ...inner(source, alias), ordered: Array.isReadonlyArrayNonEmpty(items) });
+    };
     const where: Array<string> = [];
     const cols: Cols = MutableHashMap.empty();
     const bind = (name: string, sql: string) =>
       Option.match(MutableHashMap.get(cols, name), {
         onNone: () => {
           MutableHashMap.set(cols, name, { sql, nullable: false, type: 'id' });
+          MutableHashSet.add(this.stored, sql);
         },
         onSome: (col) => {
           where.push(`${col.sql} = ${sql}`);
@@ -800,7 +915,7 @@ class Compiler {
             return;
           }
           const ta = this.alias('t');
-          items.push(inner(this.T, ta));
+          from(this.T, ta);
           where.push(`${ta}.id = ${sql}`, `${ta}.kind = ${Enc.Kind.Triple}`);
           position(pattern.subject, `${ta}.sub`, where);
           position(pattern.predicate, `${ta}.pre`, where);
@@ -835,16 +950,14 @@ class Compiler {
         positionIn(pattern.subject, 's');
         positionIn(pattern.predicate, 'p');
         positionIn(pattern.object, 'o');
-        items.push(
-          inner(
-            `(SELECT DISTINCT s, p, o FROM ${this.Q}${Array.isReadonlyArrayNonEmpty(conds) ? ` WHERE ${conds.join(' AND ')}` : ''})`,
-            aliasText,
-          ),
+        from(
+          `(SELECT DISTINCT s, p, o FROM ${this.Q}${Array.isReadonlyArrayNonEmpty(conds) ? ` WHERE ${conds.join(' AND ')}` : ''})`,
+          aliasText,
         );
         deferred.forEach((transform) => transform());
         return;
       }
-      items.push(inner(this.Q, aliasText));
+      from(this.Q, aliasText);
       Match.value(ctx).pipe(
         Match.when({ kind: 'default' }, () => {
           if (defaultGraph === 'default') where.push(`${aliasText}.g = 0`);
@@ -866,6 +979,67 @@ class Compiler {
       position(pattern.object, `${aliasText}.o`, where);
     });
     return { items, where, cols };
+  }
+
+  // --- property paths ---------------------------------------------------------
+
+  /** The conditions that the quad `alias` is in the active graph, whatever graph holds it. */
+  inGraph(alias: string, ctx: GraphCtx): ReadonlyArray<string> {
+    if (ctx.kind === 'const') return [`${alias}.g = ${ctx.id}`];
+    if (ctx.kind === 'var') return unsupported('A repeated path inside GRAPH ?var');
+    const { defaultGraph } = this.context.dataset;
+    if (defaultGraph === 'default') return [`${alias}.g = 0`];
+    if (Predicate.isString(defaultGraph)) return [];
+    return Array.isReadonlyArrayEmpty(defaultGraph)
+      ? ['1 = 0']
+      : [`${alias}.g IN (${defaultGraph.map((graph) => this.idOf(graph)).join(', ')})`];
+  }
+
+  path(op: Algebra.Path, ctx: GraphCtx): Block {
+    const repeat = repeatOf(op.path);
+    const { subject, object } = op;
+    const back = Term.isVariable(subject) && !Term.isVariable(object);
+    const steps = Option.flatMap(repeat, ({ path }) => Paths.hops(path, back));
+    if (Option.isNone(repeat) || Option.isNone(steps)) {
+      return unsupported('A property path other than a repeated chain of properties');
+    }
+    const names: Paths.Names = {
+      quads: this.Q,
+      alias: (prefix) => this.alias(prefix),
+      idOf: (term) => this.idOf(term),
+      inGraph: (alias) => this.inGraph(alias, ctx),
+    };
+    const alias = this.alias('s');
+    const column = (name: string): Col => ({
+      sql: `${alias}.${name}`,
+      nullable: false,
+      type: 'id',
+    });
+    if (Term.isVariable(subject) && Term.isVariable(object)) {
+      if (subject.value === object.value) return unsupported('A path from a variable to itself');
+      const source = Paths.closure(steps.value, repeat.value, names);
+      return {
+        items: [inner(source, alias)],
+        where: [],
+        cols: MutableHashMap.make([subject.value, column('a')], [object.value, column('n')]),
+      };
+    }
+    const [start, end] = back ? [object, subject] : [subject, object];
+    const from = this.dialect.castId(String(this.endpoint(start)));
+    const item = inner(Paths.reached(from, steps.value, repeat.value, names), alias);
+    return Term.isVariable(end)
+      ? { items: [item], where: [], cols: MutableHashMap.make([end.value, column('n')]) }
+      : {
+          items: [item],
+          where: [`${alias}.n = ${this.endpoint(end)}`],
+          cols: MutableHashMap.empty(),
+        };
+  }
+
+  endpoint(term: Ast.TermPattern): number {
+    return Term.isGroundTerm(term) && Term.isGround(term)
+      ? this.idOf(term)
+      : unsupported('A path from a triple pattern');
   }
 
   /** The condition that the graph id column `text` of a quad is a named graph of the dataset. */
@@ -938,6 +1112,7 @@ class Compiler {
   }
 
   leftJoin(op: Algebra.LeftJoin, graphCtx: GraphCtx, unit: Block): Block {
+    if (isOpenPath(op.right)) return unsupported('An optional path between two variables');
     const left = this.op(op.left, graphCtx, unit);
     const right = this.op(op.right, graphCtx, unit);
     MutableHashMap.forEach(right.cols, (col, name) => {
@@ -982,7 +1157,7 @@ class Compiler {
     const on = Array.isReadonlyArrayEmpty(conds) ? 'TRUE' : conds.join(' AND ');
     const [item] = wrapped.items;
     return {
-      items: [...block.items, { source: item.source, alias: item.alias, left: Option.some(on) }],
+      items: [...block.items, outer(item.source, item.alias, on)],
       where: block.where,
       cols: out,
     };
@@ -1177,10 +1352,18 @@ class Compiler {
 
   // --- expressions ------------------------------------------------------------
 
+  /** The joined dictionary row of a term id expression, by the outermost filter that has it. */
+  joined(id: string): Option.Option<string> {
+    return Option.firstSomeOf(this.lookups.map((scope) => MutableHashMap.get(scope, id)));
+  }
+
   /** A dictionary attribute of a term id expression. */
   attr(id: string, field: 'kind' | 'value' | 'datatype' | 'lang' | 'dir' | 'cls' | 'num'): string {
-    const lookup = `(SELECT ${field} FROM ${this.T} WHERE id = ${id})`;
-    if (MutableHashMap.isEmpty(this.locals)) return lookup;
+    const lookup = Option.match(this.joined(id), {
+      onNone: () => `(SELECT ${field} FROM ${this.T} WHERE id = ${id})`,
+      onSome: (alias) => `${alias}.${field}`,
+    });
+    if (MutableHashMap.isEmpty(this.locals) || MutableHashSet.has(this.stored, id)) return lookup;
     if (!this.localsKnown) return lookup;
     const branches = Array.fromIterable(MutableHashMap.values(this.locals)).map(
       ({ id: localId, term }) => {
@@ -1894,29 +2077,7 @@ const compileOnce = (
   const block = compiler.op(op, graphCtx, EMPTY);
   const visible = Array.fromIterable(block.cols).filter(([name]) => !isHidden(name));
   const names = visible.map(([name]) => name);
-  const innerSql = compiler.render(block, names);
-  const select: Array<string> = [];
-  const joins: Array<string> = [];
-  const columns: Array<OutputColumn> = [];
-  visible.forEach(([text, col], index) => {
-    const name = `r.${compiler.col(text)}`;
-    columns.push({ variable: text, type: col.type });
-    if (col.type === 'int') {
-      select.push(name);
-      return;
-    }
-    const target = `d${index}`;
-    select.push(
-      name,
-      `${target}.kind`,
-      `${target}.value`,
-      `${target}.datatype`,
-      `${target}.lang`,
-      `${target}.dir`,
-    );
-    joins.push(` LEFT JOIN ${compiler.T} ${target} ON ${target}.id = ${name}`);
-  });
-  const marked = `SELECT ${Array.isReadonlyArrayEmpty(select) ? '1 AS one' : select.join(', ')} FROM (${innerSql}) r${joins.join('')}`;
+  const marked = compiler.sliced.get(block) ?? compiler.render(block, names);
   // Number the parameters in order of use (fragments of discarded branches
   // may have allocated parameters that are not used).
   const params: Array<unknown> = [];
@@ -1939,7 +2100,7 @@ const compileOnce = (
   return {
     sql,
     params,
-    columns,
+    columns: visible.map(([variable, { type }]) => ({ variable, type })),
     locals: byId,
     localClasses: HashSet.fromIterable(compiler.localClasses),
     risks: compiler.risks,

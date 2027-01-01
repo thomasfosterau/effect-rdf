@@ -5,10 +5,10 @@
  */
 import * as Dataset from './Dataset.ts';
 import * as Term from './Term.ts';
+import { RowTable, TermIds } from './internal/quadIndex.ts';
 import { rdf, rdfs } from './Vocab.ts';
 import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
-import * as Option from 'effect/Option';
 import * as Xsd from './Xsd.ts';
 
 const transitiveClosure = (
@@ -175,9 +175,6 @@ export const closure = (
   );
 };
 
-const asSubject = (options: Term.Object): Option.Option<Term.Subject> =>
-  Term.isLiteral(options) ? Option.none() : Option.some(options);
-
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
 const iri = (curie: string): Term.NamedNode =>
@@ -293,90 +290,181 @@ const axiomQuads = (input: Dataset.Dataset, graph: Term.Graph): ReadonlyArray<Te
   return [...rdfsAxioms(graph), ...cmp, ...rdfs1];
 };
 
-/** What the terms of a quad are, whatever they are used for: rdf1, rdfs4a, rdfs4b and rdfs14. */
-const termTypes = (quad: Term.Quad): ReadonlyArray<readonly [Term.Subject, Term.NamedNode]> => [
-  [quad.predicate, rdf.Property],
-  ...[quad.subject, ...Option.toArray(asSubject(quad.object))].flatMap(
-    (term): ReadonlyArray<readonly [Term.Subject, Term.NamedNode]> =>
-      Term.isTriple(term)
-        ? [
-            [term, rdfs.Resource],
-            [term, rdfs.Proposition],
-          ]
-        : [[term, rdfs.Resource]],
-  ),
-];
+/** The predicates the rules look up, each in the quad that is a rule's second premise. */
+const schemaPredicates = [
+  rdfs.domain.value,
+  rdfs.range.value,
+  rdfs.subPropertyOf.value,
+  rdfs.subClassOf.value,
+] as const;
+
+/** A term, with its number. */
+interface Numbered<T extends Term.Term> {
+  readonly term: T;
+  readonly id: number;
+}
+
+/** The quads of one graph known so far, by term number, and the rules that add to them. */
+class Closure {
+  /** In the order added. A rule's conclusions are added while the quads before them are read. */
+  readonly quads: Array<Term.Quad> = [];
+  /** Whether a quad was added that the rules look up, so quads already read need reading again. */
+  hasNewSchema = false;
+  private readonly rows: RowTable;
+  private readonly ids = new TermIds();
+  /** The objects of each schema predicate, by subject. */
+  private readonly schema = new Map<number, Map<number, Array<Numbered<Term.Object>>>>();
+  private readonly graph: Term.Graph;
+  private readonly full: boolean;
+  private readonly type = this.number(rdf.type);
+  private readonly domain = this.number(rdfs.domain);
+  private readonly range = this.number(rdfs.range);
+  private readonly subPropertyOf = this.number(rdfs.subPropertyOf);
+  private readonly subClassOf = this.number(rdfs.subClassOf);
+  private readonly resource = this.number(rdfs.Resource);
+
+  constructor(given: ReadonlyArray<Term.Quad>, graph: Term.Graph, full: boolean) {
+    this.graph = graph;
+    this.full = full;
+    this.rows = new RowTable(given.length * 2);
+    for (const predicate of schemaPredicates) {
+      this.schema.set(this.ids.add(Term.namedNode(predicate)), new Map());
+    }
+    for (const quad of given) {
+      this.add(
+        this.number(quad.subject),
+        this.number(quad.predicate),
+        this.number(quad.object),
+        quad,
+      );
+    }
+  }
+
+  private number<T extends Term.Term>(term: T): Numbered<T> {
+    return { term, id: this.ids.add(term) };
+  }
+
+  /** Adds a quad (`known`, if it is made already) unless it is there. */
+  private add(
+    subject: Numbered<Term.Subject>,
+    predicate: Numbered<Term.Predicate>,
+    object: Numbered<Term.Object>,
+    known?: Term.Quad,
+  ): void {
+    if (!this.rows.add(subject.id, predicate.id, object.id, 0)) return;
+    this.quads.push(known ?? new Term.Quad(subject.term, predicate.term, object.term, this.graph));
+    const bySubject = this.schema.get(predicate.id);
+    if (bySubject === undefined) return;
+    // `x subClassOf x` and `x subPropertyOf x` lead to nothing new
+    if (
+      subject.id === object.id &&
+      predicate.id !== this.domain.id &&
+      predicate.id !== this.range.id
+    ) {
+      return;
+    }
+    const objects = bySubject.get(subject.id);
+    if (objects === undefined) bySubject.set(subject.id, [object]);
+    else objects.push(object);
+    this.hasNewSchema = true;
+  }
+
+  /** The objects of a schema predicate for a subject, as they are now. */
+  private objects(
+    subject: Numbered<Term.Term>,
+    predicate: Numbered<Term.NamedNode>,
+  ): ReadonlyArray<Numbered<Term.Object>> {
+    // Copied, as the rules add to what they read
+    return this.schema.get(predicate.id)?.get(subject.id)?.slice() ?? [];
+  }
+
+  /** Whether a quad is one the rules look up. */
+  isSchema(row: number): boolean {
+    return this.schema.has(this.rows.at(1, row));
+  }
+
+  /** Adds what follows from a quad, with the schema as it is. */
+  read(row: number): void {
+    const quad = this.quads[row];
+    if (quad === undefined) return;
+    const subject = { term: quad.subject, id: this.rows.at(0, row) };
+    const predicate = { term: quad.predicate, id: this.rows.at(1, row) };
+    const object = { term: quad.object, id: this.rows.at(2, row) };
+    if (this.full) this.addTermTypes(quad);
+    // rdfs2
+    for (const cls of this.objects(predicate, this.domain)) this.add(subject, this.type, cls);
+    // rdfs7
+    for (const { term, id } of this.objects(predicate, this.subPropertyOf)) {
+      if (Term.isNamedNode(term)) this.add(subject, { term, id }, object);
+    }
+    if (Term.isLiteral(quad.object)) return;
+    const resource = { term: quad.object, id: object.id };
+    // rdfs3
+    for (const cls of this.objects(predicate, this.range)) this.add(resource, this.type, cls);
+    this.readHierarchy(subject, predicate, resource);
+  }
+
+  /** Adds what follows from a class, a property or an instance of a class. */
+  private readHierarchy(
+    subject: Numbered<Term.Subject>,
+    predicate: Numbered<Term.NamedNode>,
+    resource: Numbered<Term.Subject>,
+  ): void {
+    if (predicate.id === this.subPropertyOf.id) {
+      // rdfs5
+      for (const property of this.objects(resource, this.subPropertyOf)) {
+        this.add(subject, this.subPropertyOf, property);
+      }
+    } else if (predicate.id === this.subClassOf.id) {
+      // rdfs11
+      for (const cls of this.objects(resource, this.subClassOf)) {
+        this.add(subject, this.subClassOf, cls);
+      }
+    } else if (predicate.id === this.type.id) {
+      // rdfs9
+      for (const cls of this.objects(resource, this.subClassOf)) this.add(subject, this.type, cls);
+      if (this.full) this.addAboutInstance(subject, resource.term);
+    }
+  }
+
+  /** What the terms of a quad are, whatever they are used for: rdf1, rdfs4a, rdfs4b and rdfs14. */
+  private addTermTypes({ subject, predicate, object }: Term.Quad): void {
+    this.add(this.number(predicate), this.type, this.number(rdf.Property));
+    for (const term of Term.isLiteral(object) ? [subject] : [subject, object]) {
+      const numbered = this.number(term);
+      this.add(numbered, this.type, this.resource);
+      if (Term.isTriple(term)) this.add(numbered, this.type, this.number(rdfs.Proposition));
+    }
+  }
+
+  /** What follows from a term being an instance of one of RDFS's own classes. */
+  private addAboutInstance(subject: Numbered<Term.Subject>, cls: Term.Subject): void {
+    if (!Term.isNamedNode(cls)) return;
+    if (cls.value === rdf.Property.value) {
+      this.add(subject, this.subPropertyOf, subject); // rdfs6
+    } else if (cls.value === rdfs.Class.value) {
+      this.add(subject, this.subClassOf, this.resource); // rdfs8
+      this.add(subject, this.subClassOf, subject); // rdfs10
+    } else if (cls.value === rdfs.ContainerMembershipProperty.value) {
+      this.add(subject, this.subPropertyOf, this.number(rdfs.member)); // rdfs12
+    } else if (cls.value === rdfs.Datatype.value) {
+      this.add(subject, this.subClassOf, this.number(rdfs.Literal)); // rdfs13
+    }
+  }
+}
 
 const closeGraph = (input: Dataset.Dataset, graph: Term.Graph, full: boolean): Dataset.Dataset => {
-  let ds = full ? Dataset.union(input, Dataset.fromIterable(axiomQuads(input, graph))) : input;
-  const callback = (subject: Term.Subject, predicate: Term.Predicate, options: Term.Object) =>
-    new Term.Quad(subject, predicate, options, graph);
-  // Apply the rules until a round adds nothing
-  for (;;) {
-    const before = ds.size;
-    ds = Dataset.mutate(ds, (builder) => {
-      const add = (subject: Term.Subject, predicate: Term.Predicate, options: Term.Object) => {
-        builder.add(callback(subject, predicate, options));
-      };
-      const addFrom = (
-        option: Option.Option<Term.Subject>,
-        predicate: Term.Predicate,
-        options: Term.Object,
-      ) => {
-        if (Option.isSome(option)) add(option.value, predicate, options);
-      };
-      const all = globalThis.Array.from(ds);
-      all.forEach((quad) => {
-        const { subject, predicate, object: options } = quad;
-        const os = asSubject(options);
-        if (full) termTypes(quad).forEach(([term, cls]) => add(term, rdf.type, cls));
-        // rdfs2 / rdfs3
-        Dataset.objectsOf(ds, predicate, rdfs.domain, graph).forEach((data) =>
-          add(subject, rdf.type, data),
-        );
-        Dataset.objectsOf(ds, predicate, rdfs.range, graph).forEach((result) =>
-          addFrom(os, rdf.type, result),
-        );
-        // rdfs7
-        Dataset.objectsOf(ds, predicate, rdfs.subPropertyOf, graph).forEach((sp) => {
-          if (Term.isNamedNode(sp)) add(subject, sp, options);
-        });
-        if (predicate.value === rdfs.subPropertyOf.value) {
-          // rdfs5
-          if (Option.isSome(os))
-            Dataset.objectsOf(ds, os.value, rdfs.subPropertyOf, graph).forEach((item) =>
-              add(subject, rdfs.subPropertyOf, item),
-            );
-        } else if (predicate.value === rdfs.subClassOf.value) {
-          // rdfs11
-          if (Option.isSome(os))
-            Dataset.objectsOf(ds, os.value, rdfs.subClassOf, graph).forEach((item) =>
-              add(subject, rdfs.subClassOf, item),
-            );
-        } else if (predicate.value === rdf.type.value) {
-          // rdfs9
-          if (Option.isSome(os))
-            Dataset.objectsOf(ds, os.value, rdfs.subClassOf, graph).forEach((item) =>
-              add(subject, rdf.type, item),
-            );
-          if (full) {
-            if (options.key === rdf.Property.key) {
-              // SAFETY: a subject is also a valid object.
-              add(subject, rdfs.subPropertyOf, subject); // rdfs6
-            }
-            if (options.key === rdfs.Class.key) {
-              add(subject, rdfs.subClassOf, rdfs.Resource); // rdfs8
-              // SAFETY: a subject is also a valid object.
-              add(subject, rdfs.subClassOf, subject); // rdfs10
-            }
-            if (options.key === rdfs.ContainerMembershipProperty.key)
-              add(subject, rdfs.subPropertyOf, rdfs.member); // rdfs12
-            if (options.key === rdfs.Datatype.key) add(subject, rdfs.subClassOf, rdfs.Literal); // rdfs13
-          }
-        }
-      });
-    });
-    if (ds.size === before) break;
+  const given = Dataset.toArray(input);
+  const found = new Closure(full ? [...given, ...axiomQuads(input, graph)] : given, graph, full);
+  // Every rule joins a quad with at most one schema quad. So the schema is settled first, and
+  // then reading each quad once, those added on the way included, is enough unless it grows.
+  for (const schemaOnly of [true, false]) {
+    do {
+      found.hasNewSchema = false;
+      for (let row = 0; row < found.quads.length; row++) {
+        if (!schemaOnly || found.isSchema(row)) found.read(row);
+      }
+    } while (found.hasNewSchema);
   }
-  return ds;
+  return Dataset.fromDistinct(found.quads);
 };

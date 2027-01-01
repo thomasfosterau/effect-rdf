@@ -101,6 +101,12 @@ export const DECIMAL = 1;
 export const FLOAT = 2;
 export const DOUBLE = 3;
 
+/** An `xsd:integer` of digits only, as nearly all are: nothing else needs checking. */
+const SHORT_INTEGER = /^\d{1,15}$/;
+
+export const isShortInteger = (term: Term.Literal): boolean =>
+  term.datatype.value === dt.integer.value && SHORT_INTEGER.test(term.value);
+
 /** The numeric value of each literal met, `None` for a non-numeric one. */
 const numCache = new WeakMap<Term.Literal, Option.Option<Num>>();
 
@@ -117,10 +123,16 @@ const numOfValue = (value: Xsd.Value): Option.Option<Num> =>
 
 /** The numeric value of a literal, `None` if it is not a valid numeric literal. */
 export const numeric = (term: Term.Term): Option.Option<Num> => {
-  if (!Term.isLiteral(term) || term.language !== '') return Option.none();
+  if (!Term.isLiteral(term) || term.language !== '' || term.datatype.value === Term.XSD_STRING) {
+    return Option.none();
+  }
+  // Quicker than looking in the cache
+  if (isShortInteger(term)) {
+    return Option.some({ kind: 0, v: BigInt(term.value) });
+  }
+  const value = term.datatype.value;
   const cached = numCache.get(term);
   if (cached !== undefined) return cached;
-  const value = term.datatype.value;
   const result =
     Xsd.isNumericDatatype(value) && Xsd.isValidLexical(value, term.value)
       ? numOfValue(Xsd.toValue(term))
@@ -165,20 +177,20 @@ export const requireNum = (term: Term.Term): Num => {
 const DIVISION_SCALE = 18;
 
 /** `op` on two values already promoted to the common `kind`. */
-const arithmeticAt = (kind: number, op: '+' | '-' | '*' | '/', px: Num, py: Num): Term.Literal => {
+const arithmeticAt = (kind: number, op: '+' | '-' | '*' | '/', px: Num, py: Num): Num => {
   if (px.kind === 0 && py.kind === 0) {
     const pxV = px.v;
     const pyV = py.v;
-    return numLiteral({ kind: 0, v: op === '+' ? pxV + pyV : op === '-' ? pxV - pyV : pxV * pyV });
+    return { kind: 0, v: op === '+' ? pxV + pyV : op === '-' ? pxV - pyV : pxV * pyV };
   }
   if (px.kind === 1 && py.kind === 1) {
     const pxV = px.v;
     const pyV = py.v;
     if (op === '/') {
       if (BigDecimal.isZero(pyV)) return fail('Division by zero');
-      return numLiteral({ kind: 1, v: divideDecimal(pxV, pyV) });
+      return { kind: 1, v: divideDecimal(pxV, pyV) };
     }
-    return numLiteral({
+    return {
       kind: 1,
       v:
         op === '+'
@@ -186,7 +198,7 @@ const arithmeticAt = (kind: number, op: '+' | '-' | '*' | '/', px: Num, py: Num)
           : op === '-'
             ? BigDecimal.subtract(pxV, pyV)
             : BigDecimal.multiply(pxV, pyV),
-    });
+    };
   }
   // The remaining kinds (float, double) carry a JS `number`.
   const firstNumber = toNumber(px);
@@ -199,22 +211,26 @@ const arithmeticAt = (kind: number, op: '+' | '-' | '*' | '/', px: Num, py: Num)
         : op === '*'
           ? firstNumber * secondNumber
           : firstNumber / secondNumber;
-  return numLiteral(kind === FLOAT ? { kind: 2, v: Math.fround(sum) } : { kind: 3, v: sum });
+  return kind === FLOAT ? { kind: 2, v: Math.fround(sum) } : { kind: 3, v: sum };
+};
+
+const compute = (op: '+' | '-' | '*' | '/', first: Num, second: Num): Num => {
+  const common = Math.max(first.kind, second.kind);
+  const kind = op === '/' && common === INTEGER ? DECIMAL : common;
+  return arithmeticAt(kind, op, promote(first, kind), promote(second, kind));
 };
 
 export const arithmetic = (
   op: '+' | '-' | '*' | '/',
   firstTerm: Term.Term,
   secondTerm: Term.Term,
-): Term.Literal => {
-  const firstNum = requireNum(firstTerm);
-  const secondNum = requireNum(secondTerm);
-  let kind = Math.max(firstNum.kind, secondNum.kind);
-  if (op === '/' && kind === INTEGER) kind = DECIMAL;
-  const px = promote(firstNum, kind);
-  const py = promote(secondNum, kind);
-  return arithmeticAt(kind, op, px, py);
-};
+): Term.Literal => numLiteral(compute(op, requireNum(firstTerm), requireNum(secondTerm)));
+
+/** The sum of numeric literals, `0` of none. */
+export const sum = (terms: ReadonlyArray<Term.Term>): Term.Literal =>
+  numLiteral(
+    terms.reduce<Num>((total, term) => compute('+', total, requireNum(term)), { kind: 0, v: 0n }),
+  );
 
 /** Decimal division with a fixed number of fractional digits (rounded half-even). */
 export const divideDecimal = (
@@ -464,6 +480,12 @@ export const compareLiterals = (left: Term.Term, right: Term.Term): number => {
   return fail('Incomparable values');
 };
 
+/** `compareLiterals`, quicker for two `xsd:integer`s, as in most filters. */
+export const compareOperands = (left: Term.Literal, right: Term.Literal): number =>
+  isShortInteger(left) && isShortInteger(right)
+    ? Math.sign(Number(left.value) - Number(right.value))
+    : compareLiterals(left, right);
+
 const isKnownLiteral = (literal: Term.Literal): boolean =>
   literal.language !== '' || Xsd.isKnownDatatype(literal.datatype.value);
 
@@ -480,12 +502,12 @@ export const equals = (left: Term.Term, right: Term.Term): boolean => {
     );
   }
   if (!Term.isLiteral(left) || !Term.isLiteral(right)) return left.key === right.key;
+  if (isSimpleString(left) && isSimpleString(right)) return left.value === right.value;
   const firstOption = numeric(left);
   const secondOption = numeric(right);
   if (Option.isSome(firstOption) && Option.isSome(secondOption))
     return compareNum(firstOption.value, secondOption.value) === 0;
   if (left.key === right.key) return true;
-  if (isSimpleString(left) && isSimpleString(right)) return left.value === right.value;
   if (isBooleanLiteral(left) && isBooleanLiteral(right))
     return booleanValue(left) === booleanValue(right);
   const da = dateValue(left);
@@ -528,6 +550,9 @@ const numEbv = (num: Num): boolean =>
       : !(num.v === 0 || Number.isNaN(num.v));
 
 export const ebv = (term: Term.Term): boolean => {
+  // What comparisons return
+  if (term === TRUE) return true;
+  if (term === FALSE) return false;
   if (!Term.isLiteral(term)) return fail('EBV of a non-literal');
   const value = term.datatype.value;
   if (value === `${XSD}boolean`) {
@@ -589,6 +614,12 @@ const literalClass = (literal: Term.Literal): number =>
  * cross-datatype value comparison never makes the order cyclic.
  */
 const compareLiteralOrder = (firstLiteral: Term.Literal, secondLiteral: Term.Literal): number => {
+  if (isShortInteger(firstLiteral) && isShortInteger(secondLiteral)) {
+    return (
+      Number(firstLiteral.value) - Number(secondLiteral.value) ||
+      compareLiteralSyntax(firstLiteral, secondLiteral)
+    );
+  }
   const ka = literalClass(firstLiteral);
   const kb = literalClass(secondLiteral);
   if (ka !== kb) return ka - kb;

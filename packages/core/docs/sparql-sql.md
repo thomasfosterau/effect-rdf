@@ -90,7 +90,12 @@ an `SqlStore.query` span carrying the SQL text.
 - Quads are indexed `spog` (primary key), `posg`, `ospg` and `gspo`.
 - Inserts are batched (terms with `INSERT … ON CONFLICT DO NOTHING
   RETURNING`, then quads), in one transaction; ids are cached in memory
-  outside transactions. Loading 100,000 triples into SQLite takes about 1.5 s.
+  outside transactions. Loading 100,000 triples takes about 1 s into SQLite and
+  2.5 s into PostgreSQL.
+- Each time the quads inserted have doubled, from 1,000, the store runs `ANALYZE`
+  (outside a transaction). Joins depend on it: with no statistics, SQLite can
+  take minutes over a query that needs milliseconds. Run `ANALYZE` yourself on a
+  database filled by other means, or by a version that did not do this.
 
 ## QuadStore
 
@@ -105,8 +110,9 @@ savepoints).
 The engine offers every algebra node top-down; the store returns a stream
 when the whole subtree is **exactly** translatable, otherwise the engine
 evaluates the node itself and offers its children again. Solutions are rows of
-term ids (`NULL` = unbound); the final `SELECT` joins the dictionary to decode
-them.
+term ids (`NULL` = unbound); a second statement reads the terms that are not in
+memory yet. SQLite joins the patterns of a BGP in the order the engine's
+optimizer chose, PostgreSQL in the order its own planner does.
 
 | algebra                          | SQL                                                                                  |
 | -------------------------------- | ------------------------------------------------------------------------------------ |
@@ -115,12 +121,13 @@ them.
 | `LeftJoin`                       | `LEFT JOIN (…) ON compatible AND filter` (the OPTIONAL filter is in the `ON` clause) |
 | `Union`                          | `UNION ALL` with `NULL` padding                                                      |
 | `Minus`, `[NOT] EXISTS`          | correlated `NOT EXISTS` / `EXISTS`                                                   |
-| `Filter`                         | `WHERE` (see expressions)                                                            |
+| `Filter`                         | `WHERE` (see expressions), with `rdf_terms` joined for each variable it reads        |
+| `Path` (`+`, `*`, `?`)           | `WITH RECURSIVE`, for a step of IRIs, `^`, `/`, `\|` and `!`, outside `GRAPH ?g`     |
 | `Graph` (IRI or variable)        | graph column constraints; `FROM` / `FROM NAMED` datasets, union default graph        |
 | `Extend`                         | term-valued expressions (variables, constants, `IF`, `COALESCE`, boolean results)    |
 | `Values`                         | `VALUES` lists (terms not in the store get query-local negative ids)                 |
 | `Project`, `Distinct`, `Reduced` | column selection, `SELECT DISTINCT`                                                  |
-| `Slice`                          | `LIMIT` / `OFFSET`                                                                   |
+| `Slice`                          | `LIMIT` / `OFFSET`, with an `ORDER BY` of counts                                     |
 | `Group`                          | `GROUP BY` variables with `COUNT(*)`, `COUNT([DISTINCT] ?x)`, `SAMPLE(?x)`; `HAVING` |
 
 Expressions: `&&`, `||`, `!` (SPARQL's error semantics coincide with SQL's
@@ -141,8 +148,9 @@ checks which comparison classes the data contains and hands the node back to
 the engine when such a combination can occur.
 
 Evaluated by the engine (with their translatable children in SQL): `ORDER BY`
-(SPARQL's ordering is not a total order SQL can reproduce), property paths,
-`SERVICE`, `REGEX`, arithmetic, casts, string-building and date/time
+of terms (SPARQL's ordering is not a total order SQL can reproduce), repeated
+paths nested in one another or joined to other patterns by two variables (one
+statement for each start), `SERVICE`, `REGEX`, arithmetic, casts, string-building and date/time
 functions, `SUM`/`AVG`/`MIN`/`MAX`/`GROUP_CONCAT`, group keys that are
 expressions, and `LIMIT`/`GROUP BY` inside `GRAPH ?g`. Results are fetched
 with one statement per translated subtree (SQLite has no cursors in
@@ -161,8 +169,9 @@ the `SqlClient`. Implement:
   `castInt`) for databases that type `NULL` and parameters strictly;
 - `binary(text)` — code point collation; `startsWith`, `endsWith`,
   `contains`, `length` (in characters) and `hasNonZeroDigit`;
-- `limitOffset`, `maxParameters`.
+- `limitOffset`, `maxParameters`;
+- optionally `analyze(tables)` — the statements that refresh the statistics.
 
 The database must support `INSERT … ON CONFLICT DO NOTHING RETURNING`, row
-value comparisons, `VALUES` lists and correlated subqueries. Pass the dialect
+value comparisons, `VALUES` lists, recursive queries and correlated subqueries. Pass the dialect
 as `SqlStore.layer({ dialect })` (or extend `Dialect.fromClient`).

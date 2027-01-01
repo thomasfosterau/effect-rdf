@@ -82,6 +82,14 @@ describe('Turtle parser', () => {
   );
 });
 
+/** A document about two blank nodes with the given labels, parsed and written. */
+const writeTwo = (first: string, second: string) =>
+  Turtle.parse(
+    `@prefix ex: <http://example.org/> .
+     ex:a ex:p _:${first}, _:${second} . _:${first} ex:n "x" . _:${second} ex:n "y" .
+     ex:b ex:p _:${first}, _:${second} .`,
+  ).pipe(Effect.flatMap(({ dataset }) => Turtle.serialize(dataset, { prefixes })));
+
 describe('Turtle serializer', () => {
   it.effect('writes idiomatic Turtle', () =>
     Effect.gen(function* () {
@@ -105,6 +113,24 @@ describe('Turtle serializer', () => {
       );
       const again = yield* Turtle.parse(text);
       expect(Isomorphism.isomorphic(again.dataset, dataset)).toBe(true);
+    }),
+  );
+
+  it.effect('writes numbers and strings in the same order however the statements are given', () =>
+    Effect.gen(function* () {
+      const { dataset } = yield* Turtle.parse(
+        '@prefix ex: <http://example.org/> . ex:a ex:p 20000123, "3456", 39, 9, "John", "5" .',
+      );
+      const quads = Array.from(dataset);
+      const forwards = yield* Turtle.serialize(quads, { prefixes });
+      expect(forwards).toContain('ex:p 9, 39, 20000123, "3456", "5", "John" .');
+      expect(yield* Turtle.serialize(quads.toReversed(), { prefixes })).toBe(forwards);
+    }),
+  );
+
+  it.effect('orders blank nodes by what they describe, not by their labels', () =>
+    Effect.gen(function* () {
+      expect(yield* writeTwo('m', 'n')).toBe(yield* writeTwo('n', 'm'));
     }),
   );
 

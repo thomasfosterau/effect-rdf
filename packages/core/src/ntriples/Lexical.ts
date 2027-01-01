@@ -102,6 +102,8 @@ export const isIriChar = (code: number): boolean =>
 
 // Hoisted: a regex literal makes a new `RegExp` each time it is evaluated, and this runs per IRI.
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+// A scheme, then only characters `isIriChar` accepts (those `Term.escapeIri` leaves as they are)
+const WRITABLE_IRI = /^[A-Za-z][A-Za-z0-9+.-]*:[^\u0000- <>"{}|^`\\]*$/;
 
 /**
  * Whether a string is an absolute IRI reference (starts with a scheme).
@@ -118,12 +120,13 @@ export const isAbsoluteIri = (iri: string): boolean => SCHEME.test(iri);
  * @since 0.1.0
  * @category validation
  */
-export const isWritableIri = (iri: string): boolean =>
-  // `escapeIri` changes exactly the characters `isIriChar` rejects
-  isAbsoluteIri(iri) && Term.escapeIri(iri) === iri;
+export const isWritableIri = (iri: string): boolean => WRITABLE_IRI.test(iri);
 
 /** The code point of a one-code-point string (as `Array.from` splits a string). */
 const codePointOf = (ch: string): number => ch.codePointAt(0) ?? 0;
+
+/** A label of ASCII characters only, as nearly all are: no code point needs looking up. */
+const ASCII_LABEL = /^[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$/;
 
 const HEX_DIGITS = /^[0-9A-Fa-f]*$/;
 
@@ -134,6 +137,7 @@ const HEX_DIGITS = /^[0-9A-Fa-f]*$/;
  * @category validation
  */
 export const isBlankNodeLabel = (label: string): boolean => {
+  if (ASCII_LABEL.test(label)) return true;
   if (label === '') return false;
   const codePoints = Array.from(label, codePointOf);
   return (
@@ -348,22 +352,6 @@ export const formatLiteral = (literal: Term.Literal): string => {
   return `${lexical}^^${formatIri(literal.datatype.value)}`;
 };
 
-// Built once: `formatTerm` runs for every term a serializer writes.
-const formatTermMatch = Match.type<Term.Term>().pipe(
-  // `NamedNode.key` is `formatIri(value)`, computed once per term.
-  Match.tag('NamedNode', (term) => Option.some(term.key)),
-  Match.tag('BlankNode', (term) => Option.some(`_:${blankNodeLabel(term.value)}`)),
-  Match.tag('Literal', (term) => Option.some(formatLiteral(term))),
-  Match.tag('Triple', (term) =>
-    Option.zipWith(
-      formatTerm(term.subject),
-      formatTerm(term.object),
-      (text, output) => `<<( ${text} ${formatIri(term.predicate.value)} ${output} )>>`,
-    ),
-  ),
-  Match.orElse(() => Option.none<string>()),
-);
-
 /**
  * Formats a ground term (IRI, blank node, literal or triple term) in
  * canonical N-Triples form. Returns `None` for variables and the
@@ -372,4 +360,16 @@ const formatTermMatch = Match.type<Term.Term>().pipe(
  * @since 0.1.0
  * @category formatting
  */
-export const formatTerm = (term: Term.Term): Option.Option<string> => formatTermMatch(term);
+export const formatTerm = (term: Term.Term): Option.Option<string> => {
+  // Plain guards rather than a `Match`: this runs for every term a serializer writes.
+  // `NamedNode.key` is `formatIri(value)`, computed once per term.
+  if (Term.isNamedNode(term)) return Option.some(term.key);
+  if (Term.isBlankNode(term)) return Option.some(`_:${blankNodeLabel(term.value)}`);
+  if (Term.isLiteral(term)) return Option.some(formatLiteral(term));
+  if (!Term.isTriple(term)) return Option.none();
+  return Option.zipWith(
+    formatTerm(term.subject),
+    formatTerm(term.object),
+    (text, output) => `<<( ${text} ${formatIri(term.predicate.value)} ${output} )>>`,
+  );
+};

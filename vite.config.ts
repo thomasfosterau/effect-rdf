@@ -37,6 +37,8 @@ export default defineConfig({
       '**/node_modules/**',
       '**/test/fixtures/**',
       '.test-suites/**',
+      // Plain JavaScript over packages installed only there
+      'comparison/**',
     ],
     extends: [recommended, effect.configs.recommended],
     plugins: ['eslint', 'typescript', 'unicorn', 'oxc', 'import', 'promise', 'jsdoc'],
@@ -157,10 +159,24 @@ export default defineConfig({
           'packages/core/src/sparql/Expression.ts',
           'packages/core/src/sparql/Functions.ts',
           'packages/core/src/sparql/Store.ts',
+          'packages/core/src/sparql/internal/patternJoin.ts',
+          'packages/core/src/sparql/internal/row.ts',
           'packages/core/src/sparql/sql/Dialect.ts',
           'packages/core/src/sparql/sql/Translation.ts',
         ],
         rules: { 'effect/prefer-option-over-null': 'off' },
+      },
+      // The dataset's index and the parts of it not built yet: read for every
+      // pattern matched and, in the index, compared for every quad.
+      {
+        files: ['packages/core/src/Dataset.ts', 'packages/core/src/internal/quadIndex.ts'],
+        rules: { 'effect/prefer-option-over-null': 'off' },
+      },
+      // The term guards take `unknown`, and the functions beside them call the
+      // guards with terms.
+      {
+        files: ['packages/core/src/Term.ts'],
+        rules: { 'effect/no-known-value-widening': 'off' },
       },
       // Build/test configs are evaluated by Vite and Vitest in bare Node,
       // before any Effect runtime exists — there is no `Config` provider to
@@ -299,7 +315,10 @@ export default defineConfig({
       // `effect/sql` types rows as `unknown`, and pg returns strings where
       // SQLite returns numbers.
       {
-        files: ['packages/core/src/sparql/sql/SqlStore.ts'],
+        files: [
+          'packages/core/src/sparql/sql/SqlStore.ts',
+          'packages/core/src/sparql/sql/internal/decode.ts',
+        ],
         rules: { 'effect/no-unknown-parameters': 'off' },
       },
       // The SPARQL server's Node runtime boundary: the `bin/` launcher picks
@@ -370,6 +389,7 @@ export default defineConfig({
           'packages/core/src/canonicalization/internal/codePoints.ts',
           'packages/core/src/canonicalization/internal/rdfc10.ts',
           'packages/core/src/internal/hash.ts',
+          'packages/core/src/internal/quadIndex.ts',
           'packages/core/src/internal/regex.ts',
           'packages/core/src/n3/Isomorphism.ts',
           'packages/core/src/n3/Mapping.ts',
@@ -387,11 +407,15 @@ export default defineConfig({
           'packages/core/src/rdfxml/internal/builder.ts',
           'packages/core/src/rif/internal/**',
           'packages/core/src/sparql/Optimizer.ts',
+          'packages/core/src/sparql/internal/direct.ts',
           'packages/core/src/sparql/internal/evaluator.ts',
+          'packages/core/src/sparql/internal/patternJoin.ts',
           'packages/core/src/sparql/internal/patterns.ts',
+          'packages/core/src/sparql/internal/row.ts',
           'packages/core/src/sparql/internal/lexer.ts',
           'packages/core/src/sparql/internal/parser.ts',
           'packages/core/src/sparql/internal/values.ts',
+          'packages/core/src/sparql/sql/internal/decode.ts',
           'packages/core/src/turtle/internal/parser.ts',
           'packages/core/src/turtle/internal/writer.ts',
         ],
@@ -413,12 +437,20 @@ export default defineConfig({
       // String- and number-keyed maps on hot paths (SPARQL solution mappings,
       // hash joins and indexes; the N3 parser, writer, reasoner and
       // isomorphism; the JSON-LD active context; the RDFa list and label maps; the
-      // OWL tableau and the names it answers with; the RIF facts and their indexes; the canonicalisation state) are native `Map`s: these keys
+      // OWL tableau and the names it answers with; the RIF facts and their indexes; the canonicalisation state; RDFS closure; the dataset's term
+      // numbers and batches of updates; blank node labels; the names the N-Triples and Turtle parsers
+      // have read and the Turtle writer's plan) are native `Map`s: these keys
       // need no hashing, and a `MutableHashMap` lookup costs a `dual` call and
       // an `Option` each.
       {
         files: [
+          'packages/core/src/Dataset.ts',
+          'packages/core/src/Isomorphism.ts',
+          'packages/core/src/Rdfs.ts',
           'packages/core/src/canonicalization/internal/rdfc10.ts',
+          'packages/core/src/internal/nodeCache.ts',
+          'packages/core/src/internal/quadIndex.ts',
+          'packages/core/src/internal/regex.ts',
           'packages/core/src/jsonld/JsonLd.ts',
           'packages/core/src/jsonld/internal/compact.ts',
           'packages/core/src/jsonld/internal/context.ts',
@@ -428,14 +460,17 @@ export default defineConfig({
           'packages/core/src/n3/internal/lists.ts',
           'packages/core/src/n3/internal/parser.ts',
           'packages/core/src/n3/internal/writer.ts',
+          'packages/core/src/ntriples/internal/**',
           'packages/core/src/owl/**',
           'packages/core/src/rdfa/internal/processor.ts',
           'packages/core/src/rdfa/internal/writer.ts',
           'packages/core/src/rdfa/internal/xml.ts',
           'packages/core/src/structured/internal/microdata.ts',
+          'packages/core/src/turtle/internal/**',
           'packages/core/src/rif/**',
           'packages/core/src/sparql/internal/stringMap.ts',
           'packages/core/src/sparql/owl/internal/**',
+          'packages/core/src/sparql/sql/internal/decode.ts',
           'packages/core/test/owl/support/**',
         ],
         rules: { 'effect/avoid-native-object-helpers': 'off' },
@@ -475,10 +510,13 @@ export default defineConfig({
           'effect/casting-awareness': 'off',
         },
       },
-      // The rule engine's generators are plain ones that pause long work; no
-      // `Effect` is run in their loops.
+      // The rule engine's generators are plain ones that pause long work, and the
+      // SPARQL engine's enumerate solutions; no `Effect` is run in their loops.
       {
-        files: ['packages/core/src/rif/internal/engine.ts'],
+        files: [
+          'packages/core/src/rif/internal/engine.ts',
+          'packages/core/src/sparql/internal/direct.ts',
+        ],
         rules: { 'effect/yield-in-for-loop': 'off' },
       },
       // These patterns name the C0 controls because the grammars they
@@ -490,6 +528,7 @@ export default defineConfig({
           'packages/core/src/Term.ts',
           'packages/core/src/n3/internal/parser.ts',
           'packages/core/src/n3/internal/writer.ts',
+          'packages/core/src/ntriples/Lexical.ts',
           'packages/core/src/sparql/internal/lexer.ts',
           'packages/core/src/sparql/sql/Translation.ts',
         ],

@@ -24,6 +24,7 @@ import * as Token from '@thomasfosterau/effect-parse/Token';
 import * as Iri from '../../Iri.ts';
 import * as Term from '../../Term.ts';
 import { rdf, xsd } from '../../Vocab.ts';
+import { NodeCache } from '../../internal/nodeCache.ts';
 import * as Lexical from '../../ntriples/Lexical.ts';
 import * as Array from 'effect/Array';
 import * as MutableHashMap from 'effect/MutableHashMap';
@@ -114,6 +115,9 @@ class Builder {
   readonly prefixes = MutableHashMap.empty<string, string>();
   base: Option.Option<string>;
   out: Array<Term.Quad> = [];
+  /** Prefixed names as written, and the IRIs of `<…>` references, under the current prefixes and base. */
+  readonly names = new NodeCache();
+  readonly references = new NodeCache();
   readonly labels = MutableHashMap.empty<string, Term.BlankNode>();
   counter = 0;
   graph: Term.Graph;
@@ -188,7 +192,7 @@ class Builder {
     this.counter = this.runCounter;
     this.graph = this.runGraph;
     this.inGraph = this.runInGraph;
-    this.base = this.runBase;
+    this.setBase(this.runBase);
     Array.forEach(Array.reverse(this.runPrefixes), (binding) => this.restorePrefix(binding));
     this.runPrefixes.length = 0;
   }
@@ -196,6 +200,7 @@ class Builder {
   private restorePrefix([prefix, previous]: PrefixBinding): void {
     if (Option.isSome(previous)) MutableHashMap.set(this.prefixes, prefix, previous.value);
     else MutableHashMap.remove(this.prefixes, prefix);
+    this.names.clear();
   }
 
   frame(): Frame {
@@ -237,7 +242,7 @@ class Builder {
     this.counter = this.snapCounter;
     this.graph = this.snapGraph;
     this.inGraph = this.snapInGraph;
-    this.base = this.snapBase;
+    this.setBase(this.snapBase);
     if (Option.isSome(this.snapPrefix)) {
       this.restorePrefix(this.snapPrefix.value);
       this.snapPrefix = Option.none();
@@ -245,11 +250,18 @@ class Builder {
     this.depth = -1;
   }
 
+  setBase(base: Option.Option<string>): void {
+    if (base === this.base) return;
+    this.base = base;
+    this.references.clear();
+  }
+
   setPrefix(prefix: string, iri: string): void {
     const binding: PrefixBinding = [prefix, MutableHashMap.get(this.prefixes, prefix)];
     if (Option.isNone(this.snapPrefix)) this.snapPrefix = Option.some(binding);
     this.runPrefixes.push(binding);
     MutableHashMap.set(this.prefixes, prefix, iri);
+    this.names.clear();
   }
 
   openGraph(graph: Term.Graph): void {
@@ -410,13 +422,15 @@ const iri: P<Term.NamedNode> = Parser.preceded(
       const error = iriError(other.input, start, other.iriEnd);
       if (Option.isSome(error)) throw error.value;
     }
+    const known = other.references.get(value);
+    if (known !== undefined) return known;
     if (Option.isNone(other.base)) {
       if (!Lexical.isAbsoluteIri(value)) {
         throw new Stop(`Relative IRI <${value}> cannot be resolved without a base IRI`, start);
       }
-      return new Term.NamedNode(value);
+      return other.references.add(value, new Term.NamedNode(value));
     }
-    return new Term.NamedNode(Iri.resolve(value, other.base.value));
+    return other.references.add(value, new Term.NamedNode(Iri.resolve(value, other.base.value)));
   }),
 );
 
@@ -450,30 +464,61 @@ const localTail: P<void> = Parser.make<void>((state) => {
   return undefined;
 });
 
-const prefixedName: P<Term.NamedNode> = Parser.preceded(
-  Parser.seq(
-    act((pos) => {
-      other.nameStart = pos;
-    }),
-    Parser.tap(prefixLabel, (prefix) => {
-      other.prefix = prefix;
-    }),
-  ),
-  Parser.alt(
-    Parser.preceded(
-      lit(':'),
-      Parser.terminated(Parser.alt(Grammar.pnLocal, Parser.succeed('')), localTail),
-    ).pipe(
-      Parser.map((local) => {
-        const ns = MutableHashMap.get(other.prefixes, other.prefix);
-        if (Option.isNone(ns))
-          throw new Stop(`Undefined prefix "${other.prefix}:"`, other.nameStart);
-        return new Term.NamedNode(ns.value + local);
+/**
+ * A prefixed name of plain ASCII characters, up to a character that ends any name (sticky). Most
+ * names are of this form, whatever the grammar says about dots, escapes and the end of the input.
+ */
+const PLAIN_NAME = /(?:[A-Za-z][A-Za-z0-9_-]*)?:[A-Za-z0-9_][A-Za-z0-9_-]*(?=[ \t\r\n;,])/y;
+
+/** A `PLAIN_NAME` with a known prefix. */
+const plainName: P<Term.NamedNode> = Parser.make<Term.NamedNode>((state) => {
+  const { input, pos } = state;
+  PLAIN_NAME.lastIndex = pos;
+  if (PLAIN_NAME.test(input)) {
+    const end = PLAIN_NAME.lastIndex;
+    const text = input.slice(pos, end);
+    const known = other.names.get(text);
+    if (known !== undefined) {
+      state.pos = end;
+      return known;
+    }
+    const colon = text.indexOf(':');
+    const ns = MutableHashMap.get(other.prefixes, text.slice(0, colon));
+    if (Option.isSome(ns)) {
+      state.pos = end;
+      return other.names.add(text, new Term.NamedNode(ns.value + text.slice(colon + 1)));
+    }
+  }
+  return state.backtrack('Token', ['a prefixed name']);
+});
+
+const prefixedName: P<Term.NamedNode> = Parser.alt(
+  plainName,
+  Parser.preceded(
+    Parser.seq(
+      act((pos) => {
+        other.nameStart = pos;
+      }),
+      Parser.tap(prefixLabel, (prefix) => {
+        other.prefix = prefix;
       }),
     ),
-    Parser.make<Term.NamedNode>(() => {
-      throw new Stop('Expected a prefixed name', other.nameStart);
-    }),
+    Parser.alt(
+      Parser.preceded(
+        lit(':'),
+        Parser.terminated(Parser.alt(Grammar.pnLocal, Parser.succeed('')), localTail),
+      ).pipe(
+        Parser.map((local) => {
+          const ns = MutableHashMap.get(other.prefixes, other.prefix);
+          if (Option.isNone(ns))
+            throw new Stop(`Undefined prefix "${other.prefix}:"`, other.nameStart);
+          return new Term.NamedNode(ns.value + local);
+        }),
+      ),
+      Parser.make<Term.NamedNode>(() => {
+        throw new Stop('Expected a prefixed name', other.nameStart);
+      }),
+    ),
   ),
 );
 
@@ -914,7 +959,7 @@ const baseDirective = (turtle: boolean): P<unknown> =>
     turtle ? Parser.preceded(skip, expectDot("'.' after @base")) : Parser.succeed(undefined),
   ).pipe(
     Parser.tap(([ref]) => {
-      other.base = Option.some(ref.value);
+      other.setBase(Option.some(ref.value));
     }),
   );
 

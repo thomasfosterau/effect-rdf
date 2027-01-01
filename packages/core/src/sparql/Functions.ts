@@ -14,6 +14,7 @@ import * as BigDecimal from 'effect/BigDecimal';
 import * as Equal from 'effect/Equal';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
+import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as Iri from '../Iri.ts';
@@ -123,7 +124,11 @@ const compatible = (left: Term.Literal, right: Term.Literal): boolean =>
   right.language === '' ||
   (left.language === right.language && Equal.equals(left.direction, right.direction));
 
-const codepoints = (text: string): Array<string> => globalThis.Array.from(text);
+const SURROGATE = /[\ud800-\udfff]/;
+
+/** The characters of a text by position: the text itself when each is one code unit. */
+const characters = (text: string): string | ReadonlyArray<string> =>
+  SURROGATE.test(text) ? globalThis.Array.from(text) : text;
 
 const intLiteral = (count: number | bigint): Term.Literal =>
   new Term.Literal(BigInt(count).toString(), V.dt.integer);
@@ -349,16 +354,16 @@ export const builtIns: Partial<Record<Ast.BuiltInName, BuiltIn>> = {
   },
   SUBSTR: ([groundTerm, start, len]) => {
     const str = stringArg(groundTerm);
-    const chars = codepoints(str.value);
+    const chars = characters(str.value);
     const st = V.toNumber(numArg(start));
     const from = xpathRound(st);
     let to = Infinity;
     if (len !== undefined) to = from + xpathRound(V.toNumber(numArg(len)));
     if (Number.isNaN(from) || Number.isNaN(to)) return V.stringLike('', str);
-    const out = chars.filter((_, index) => index + 1 >= from && index + 1 < to).join('');
-    return V.stringLike(out, str);
+    const out = chars.slice(Math.max(from - 1, 0), Math.max(to - 1, 0));
+    return V.stringLike(Predicate.isString(out) ? out : out.join(''), str);
   },
-  STRLEN: ([groundTerm]) => intLiteral(codepoints(stringArg(groundTerm).value).length),
+  STRLEN: ([groundTerm]) => intLiteral(characters(stringArg(groundTerm).value).length),
   REPLACE: (args) => {
     const [groundTerm, pattern, replacement] = args;
     const str = stringArg(groundTerm);

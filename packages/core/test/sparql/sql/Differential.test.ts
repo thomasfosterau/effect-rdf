@@ -212,6 +212,19 @@ class QueryGen {
       );
   }
 
+  path(): string {
+    const result = this.r;
+    const property = () => result.pick(predicates).toString();
+    const step = Match.value(result.int(6)).pipe(
+      Match.when(Match.is(0, 1), property),
+      Match.when(2, () => `(${property()}/${property()})`),
+      Match.when(3, () => `(${property()}|^${property()})`),
+      Match.when(4, () => `!(${property()}|^${property()})`),
+      Match.orElse(() => `^${property()}`),
+    );
+    return `(${step})${result.pick(['+', '*', '?'])}`;
+  }
+
   triple(): string {
     const result = this.r;
     const firstPickText = result.chance(0.75)
@@ -219,9 +232,11 @@ class QueryGen {
       : result.chance(0.9)
         ? result.pick(resources).toString()
         : `<<( ${tripleTerm.subject.toString()} ${tripleTerm.predicate.toString()} ?d )>>`;
-    const secondPickText = result.chance(0.7)
-      ? result.pick(predicates).toString()
-      : result.pick(VARS);
+    const secondPickText = result.chance(0.1)
+      ? this.path()
+      : result.chance(0.7)
+        ? result.pick(predicates).toString()
+        : result.pick(VARS);
     const thirdPickText = result.chance(0.7) ? result.pick(VARS) : this.constant();
     return `${firstPickText} ${secondPickText} ${thirdPickText} .`;
   }

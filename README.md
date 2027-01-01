@@ -36,6 +36,7 @@ const program = Effect.gen(function* () {
 ## More
 
 - [Guide](docs/guide.md): a tour, tracing and the architecture; each subpath's guide is in [`packages/core/docs/`](packages/core/docs/).
+- [Comparison](comparison/README.md): how fast it is beside N3.js, Comunica, Oxigraph, jsonld.js and others.
 - [Contributing](docs/CONTRIBUTING.md), [publishing](docs/PUBLISHING.md), [security](docs/SECURITY.md).
 
 ## License

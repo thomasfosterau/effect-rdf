@@ -40,6 +40,9 @@ import type * as Algebra from '../Algebra.ts';
 import * as B from '../Bindings.ts';
 import * as Store from '../Store.ts';
 import * as Dialect from './Dialect.ts';
+import * as StringMap from '../internal/stringMap.ts';
+import * as Decode from './internal/decode.ts';
+import { num, str } from './internal/decode.ts';
 import * as Enc from './internal/encoding.ts';
 import * as Translation from './Translation.ts';
 
@@ -147,22 +150,15 @@ const chunks = <A>(items: ReadonlyArray<A>, size: number): Array<ReadonlyArray<A
 const distinct = <A extends string | number>(items: Iterable<A>): Array<A> =>
   Array.fromIterable(MutableHashSet.fromIterable(items));
 
-const num = (value: unknown): number => (Predicate.isNumber(value) ? value : Number(value));
-// The text columns come back as strings; a count or other numeric cell as a number (or a bigint);
-// a missing cell is nullish and reads as the empty string.
-const str = (value: unknown): string =>
-  Predicate.isString(value)
-    ? value
-    : Predicate.isNumber(value) || Predicate.isBigInt(value) || Predicate.isBoolean(value)
-      ? `${value}`
-      : '';
-
 const depth = (groundTerm: Term.GroundTerm): number =>
   Term.isTriple(groundTerm)
     ? 1 + Math.max(depth(groundTerm.subject), depth(groundTerm.predicate), depth(groundTerm.object))
     : 0;
 
 const CACHE_LIMIT = 200_000;
+
+/** How many terms one statement reads. */
+const TERMS_AT_ONCE = 5000;
 
 const DEFAULT_DATASET: Store.DatasetSpec = { defaultGraph: 'default', namedGraphs: 'all' };
 
@@ -206,55 +202,10 @@ export const migrate = (
 // Constructor
 // -----------------------------------------------------------------------------
 
-interface DecodeState {
-  readonly known: MutableHashMap.MutableHashMap<number, Term.GroundTerm>;
-  readonly triples: MutableHashMap.MutableHashMap<number, Enc.ComponentIds>;
-}
-
 /** Term ids by term key. */
-type Ids = MutableHashMap.MutableHashMap<string, number>;
+type Ids = Map<string, number>;
 
-/**
- * The term with id `id` of a decode state that `complete` has filled: every
- * id is known, so a missing one is a defect.
- */
-const termOf = (state: DecodeState, id: number): Term.GroundTerm => {
-  const known = MutableHashMap.get(state.known, id);
-  if (Option.isSome(known)) return known.value;
-  const comps = MutableHashMap.get(state.triples, id);
-  if (Option.isNone(comps)) throw new Store.StoreError({ message: `Unknown term id ${id}` });
-  const [start, position, offset] = comps.value;
-  const triple = Term.triple(
-    termAs(state, start, isSubject, 'subject'),
-    termAs(state, position, Term.isNamedNode, 'predicate'),
-    termOf(state, offset),
-  );
-  MutableHashMap.set(state.known, id, triple);
-  return triple;
-};
-
-/**
- * The term with id `id`, which the store only ever wrote in a position of
- * kind `T` (so another kind is a defect).
- */
-const termAs = <T extends Term.GroundTerm>(
-  state: DecodeState,
-  id: number,
-  is: Predicate.Refinement<Term.GroundTerm, T>,
-  position: string,
-): T => {
-  const groundTerm = termOf(state, id);
-  if (is(groundTerm)) return groundTerm;
-  throw new Store.StoreError({ message: `Term id ${id} cannot be a ${position}` });
-};
-
-// A ground term is a subject unless it is a literal, and a graph name unless it is also not a
-// triple term (the fewest checks, as these run for every decoded quad).
-const isSubject = (groundTerm: Term.GroundTerm): groundTerm is Term.Subject =>
-  !Term.isLiteral(groundTerm);
-
-const isGraphName = (groundTerm: Term.GroundTerm): groundTerm is Term.NamedNode | Term.BlankNode =>
-  !Term.isLiteral(groundTerm) && !Term.isTriple(groundTerm);
+const idAt = (ids: Ids, key: string): Option.Option<number> => Option.fromUndefinedOr(ids.get(key));
 
 /** The dictionary key of a `id, kind, value, datatype, lang, dir` result row. */
 const rowKeyOf = (result: ReadonlyArray<unknown>) =>
@@ -295,9 +246,9 @@ const encodeLevel = (
 ): Array<Encoded> =>
   Array.filterMap(MutableHashMap.values(level), (value): Result.Result<Encoded, void> => {
     if (!Term.isTriple(value)) return Result.succeed(withKey(value, Enc.encode(value)));
-    const firstOption = MutableHashMap.get(ids, value.subject.key);
-    const secondOption = MutableHashMap.get(ids, value.predicate.key);
-    const thirdOption = MutableHashMap.get(ids, value.object.key);
+    const firstOption = idAt(ids, value.subject.key);
+    const secondOption = idAt(ids, value.predicate.key);
+    const thirdOption = idAt(ids, value.object.key);
     return Option.isSome(firstOption) && Option.isSome(secondOption) && Option.isSome(thirdOption)
       ? Result.succeed(
           withKey(
@@ -308,27 +259,18 @@ const encodeLevel = (
       : Result.failVoid;
   });
 
-const newState = (): DecodeState => ({
-  known: MutableHashMap.empty(),
-  triples: MutableHashMap.empty(),
-});
-
-const isResolved = (state: DecodeState, code: number) =>
-  Option.isSome(MutableHashMap.get(state.known, code)) ||
-  Option.isSome(MutableHashMap.get(state.triples, code));
-
 /** The id of a term or graph (`0` for the default graph), if it has one. */
 const idIn = (ids: Ids, target: Term.GroundTerm | Term.DefaultGraph): Option.Option<number> =>
-  Term.isDefaultGraph(target) ? Option.some(0) : MutableHashMap.get(ids, target.key);
+  Term.isDefaultGraph(target) ? Option.some(0) : idAt(ids, target.key);
 
 /** The `s, p, o, g` ids of a quad, if all its terms have one. */
 const quadRow = (
   ids: Ids,
   quad: Term.Quad,
 ): Result.Result<readonly [number, number, number, number], void> => {
-  const firstOption = MutableHashMap.get(ids, quad.subject.key);
-  const secondOption = MutableHashMap.get(ids, quad.predicate.key);
-  const thirdOption = MutableHashMap.get(ids, quad.object.key);
+  const firstOption = idAt(ids, quad.subject.key);
+  const secondOption = idAt(ids, quad.predicate.key);
+  const thirdOption = idAt(ids, quad.object.key);
   const fourthOption = idIn(ids, quad.graph);
   return Option.isSome(firstOption) &&
     Option.isSome(secondOption) &&
@@ -370,17 +312,11 @@ const indexFor = (bound: MutableHashSet.MutableHashSet<string>): ReadonlyArray<s
   }).best;
 };
 
-/** Where an output column of a compiled query starts in its result rows. */
-interface ColumnAt {
-  readonly column: Translation.OutputColumn;
-  readonly at: number;
-}
+/** How many patterns' estimates are kept. */
+const ESTIMATE_LIMIT = 1000;
 
-const columnLayout = (columns: ReadonlyArray<Translation.OutputColumn>): ReadonlyArray<ColumnAt> =>
-  Array.mapAccum(columns, 0, (at, column) => [
-    at + (column.type === 'int' ? 1 : 6),
-    { column, at },
-  ])[1];
+/** The number of quads from which the database's statistics are kept. */
+const ANALYZE_FROM = 1000;
 
 /**
  * Creates a SQL store over the `SqlClient` service.
@@ -412,8 +348,8 @@ export const make = (
     const ph = dialect.placeholder;
 
     // Caches of the (append-only) dictionary, only filled outside transactions.
-    const idCache: Ids = MutableHashMap.empty();
-    const termCache = MutableHashMap.empty<number, Term.GroundTerm>();
+    const idCache: Ids = StringMap.empty();
+    const termCache = Decode.emptyTerms();
 
     const inTransaction = Effect.map(Effect.serviceOption(sql.transactionService), Option.isSome);
 
@@ -425,7 +361,7 @@ export const make = (
     // --- term dictionary ------------------------------------------------------
 
     const lookupRows = (rows: ReadonlyArray<Encoded>) => {
-      const found: Ids = MutableHashMap.empty();
+      const found: Ids = StringMap.empty();
       const values = distinct(rows.map((row) => row.row.value));
       return Effect.as(
         Effect.forEach(
@@ -441,7 +377,7 @@ export const make = (
               ),
               (result) =>
                 result.forEach((inputs) => {
-                  MutableHashMap.set(found, rowKeyOf(inputs), num(inputs[0]));
+                  found.set(rowKeyOf(inputs), num(inputs[0]));
                 }),
             );
           },
@@ -454,7 +390,7 @@ export const make = (
     /** Inserts dictionary rows; returns the ids of the rows that were new. */
     const insertRows = (rows: ReadonlyArray<Encoded>) =>
       Effect.gen(function* () {
-        const inserted: Ids = MutableHashMap.empty();
+        const inserted: Ids = StringMap.empty();
         yield* Effect.forEach(
           chunks(rows, 500),
           Effect.fnUntraced(function* (chunk) {
@@ -488,7 +424,7 @@ export const make = (
               params,
             );
             result.forEach((inputs) => {
-              MutableHashMap.set(inserted, rowKeyOf(inputs), num(inputs[0]));
+              inserted.set(rowKeyOf(inputs), num(inputs[0]));
             });
           }),
           { concurrency: 1, discard: true },
@@ -514,13 +450,13 @@ export const make = (
           const found = yield* lookupRows(rows);
           return rows.map((encoded): Found => ({
             encoded,
-            id: MutableHashMap.get(found, encoded.key),
+            id: idAt(found, encoded.key),
           }));
         }
         const inserted = yield* insertRows(rows);
         const first = rows.map((encoded): Found => ({
           encoded,
-          id: MutableHashMap.get(inserted, encoded.key),
+          id: idAt(inserted, encoded.key),
         }));
         const existing = first.filter(({ id }) => Option.isNone(id)).map(({ encoded }) => encoded);
         if (Array.isReadonlyArrayEmpty(existing)) return first;
@@ -529,18 +465,23 @@ export const make = (
         return first.map((found): Found =>
           Option.isSome(found.id)
             ? found
-            : { encoded: found.encoded, id: MutableHashMap.get(more, found.encoded.key) },
+            : { encoded: found.encoded, id: idAt(more, found.encoded.key) },
         );
       });
 
     /**
      * The dictionary ids of terms (by key). With `create`, missing terms are
-     * interned; otherwise they are absent from the result.
+     * interned; otherwise they are absent from the result. The result is `seen`, with the ids
+     * that were found before, if there is one.
      */
-    const resolveTerms = (terms: Iterable<Term.GroundTerm>, create: boolean) =>
+    const resolveTerms = (
+      terms: Iterable<Term.GroundTerm>,
+      create: boolean,
+      seen: Ids = StringMap.empty(),
+    ) =>
       Effect.gen(function* () {
         const cacheable = !(yield* inTransaction);
-        const result: Ids = MutableHashMap.empty();
+        const result = seen;
         // The terms to look up by depth (components before the triple terms using them).
         const levels = MutableHashMap.empty<
           number,
@@ -554,10 +495,10 @@ export const make = (
           return level;
         };
         const add = (groundTerm: Term.GroundTerm): void => {
-          if (Option.isSome(MutableHashMap.get(result, groundTerm.key))) return;
-          const cached = MutableHashMap.get(idCache, groundTerm.key);
+          if (result.has(groundTerm.key)) return;
+          const cached = idAt(idCache, groundTerm.key);
           if (Option.isSome(cached)) {
-            MutableHashMap.set(result, groundTerm.key, cached.value);
+            result.set(groundTerm.key, cached.value);
             return;
           }
           const level = levelAt(depth(groundTerm));
@@ -579,10 +520,10 @@ export const make = (
             const found = yield* findIds(rows, create);
             found.forEach(({ encoded: { term }, id }) => {
               if (Option.isNone(id)) return;
-              MutableHashMap.set(result, term.key, id.value);
+              result.set(term.key, id.value);
               if (cacheable) {
-                if (MutableHashMap.size(idCache) >= CACHE_LIMIT) MutableHashMap.clear(idCache);
-                MutableHashMap.set(idCache, term.key, id.value);
+                if (idCache.size >= CACHE_LIMIT) idCache.clear();
+                idCache.set(term.key, id.value);
               }
             });
           }),
@@ -594,91 +535,77 @@ export const make = (
 
     // --- decoding -------------------------------------------------------------
 
-    /**
-     * Records the term with id `id` whose `kind, value, datatype, lang, dir`
-     * columns start at `row[at]` (`kind` is SQL `NULL` for an id with no term
-     * row).
-     */
-    const addRow = (state: DecodeState, id: number, row: ReadonlyArray<unknown>, at: number) => {
-      if (isResolved(state, id)) return;
-      const cached = MutableHashMap.get(termCache, id);
-      if (Option.isSome(cached)) {
-        MutableHashMap.set(state.known, id, cached.value);
-        return;
-      }
-      const kind = row[at];
-      if (Predicate.isNullish(kind)) return;
-      const decoded = Enc.decode(
-        num(kind),
-        str(row[at + 1]),
-        str(row[at + 2]),
-        str(row[at + 3]),
-        str(row[at + 4]),
-      );
-      if (Enc.isComponentIds(decoded)) MutableHashMap.set(state.triples, id, decoded);
-      else MutableHashMap.set(state.known, id, decoded);
-    };
-
-    /** Reads the dictionary rows of `ids` (one chunk) into a decode state. */
-    const fetchTerms = (state: DecodeState, ids: ReadonlyArray<number>) =>
+    /** Reads the dictionary rows of `ids` into a decode state. */
+    const fetchTerms = (state: Decode.DecodeState, ids: ReadonlyArray<number>) =>
       Effect.map(
-        run(
+        // Unprepared: the ids are in the text, which no other query has.
+        sql.unsafe(
           `SELECT id, kind, value, datatype, lang, dir FROM ${tablesTerms} WHERE id IN (${ids.join(', ')})`,
-        ),
+        ).valuesUnprepared,
         (rows) =>
           rows.forEach((row) => {
-            addRow(state, num(row[0]), row, 1);
+            const id = num(row[0]);
+            const decoded = Enc.decode(
+              num(row[1]),
+              str(row[2]),
+              str(row[3]),
+              str(row[4]),
+              str(row[5]),
+            );
+            if (Enc.isComponentIds(decoded)) state.triples.set(id, decoded);
+            else state.known.set(id, decoded);
           }),
       );
 
-    /** Fetches the components of the triple terms of a decode state, until none is missing. */
+    /** Reads terms, and the components of the triple terms among them, until none is missing. */
     const complete = (
-      state: DecodeState,
+      state: Decode.DecodeState,
+      ids: Iterable<number>,
     ): Effect.Effect<void, Store.StoreError | SqlError.SqlError> =>
       Effect.suspend(() => {
-        const missing = MutableHashSet.empty<number>();
-        MutableHashMap.forEach(state.triples, (comps) =>
-          comps.forEach((comp) => {
-            if (!isResolved(state, comp)) MutableHashSet.add(missing, comp);
-          }),
-        );
-        // The cached terms need no query.
-        const unknown = Array.filter(Array.fromIterable(missing), (code) =>
-          Option.match(MutableHashMap.get(termCache, code), {
-            onNone: () => true,
-            onSome: (cached) => {
-              MutableHashMap.set(state.known, code, cached);
-              return false;
-            },
-          }),
-        );
-        if (Array.isReadonlyArrayEmpty(unknown)) return Effect.void;
+        const missing = Decode.unresolved(state, ids, termCache);
+        if (Array.isReadonlyArrayEmpty(missing)) return Effect.void;
         return Effect.forEach(
-          chunks(unknown, 500),
+          chunks(missing, TERMS_AT_ONCE),
           (chunk) =>
             Effect.flatMap(fetchTerms(state, chunk), () =>
               Option.match(
-                Array.findFirst(chunk, (code) => !isResolved(state, code)),
+                Array.findFirst(chunk, (id) => !Decode.isResolved(state, id)),
                 {
                   onNone: () => Effect.void,
-                  onSome: (code) =>
-                    Effect.fail(new Store.StoreError({ message: `Unknown term id ${code}` })),
+                  onSome: (id) =>
+                    Effect.fail(new Store.StoreError({ message: `Unknown term id ${id}` })),
                 },
               ),
             ),
           { concurrency: 1, discard: true },
-        ).pipe(Effect.flatMap(() => complete(state)));
+        ).pipe(
+          Effect.flatMap(() =>
+            complete(
+              state,
+              missing.flatMap((id) => state.triples.get(id) ?? []),
+            ),
+          ),
+        );
       });
 
-    const remember = (state: DecodeState) =>
+    const remember = (state: Decode.DecodeState) =>
       Effect.map(inTransaction, (inTx) => {
         if (inTx) return;
-        if (MutableHashMap.size(termCache) + MutableHashMap.size(state.known) > CACHE_LIMIT) {
-          MutableHashMap.clear(termCache);
-        }
-        MutableHashMap.forEach(state.known, (groundTerm, id) => {
-          MutableHashMap.set(termCache, id, groundTerm);
+        if (termCache.size + state.known.size > CACHE_LIMIT) termCache.clear();
+        state.known.forEach((groundTerm, id) => {
+          termCache.set(id, groundTerm);
         });
+      });
+
+    /** The terms with the given ids. */
+    const readTerms = (ids: Iterable<number>) =>
+      Effect.gen(function* () {
+        const state = Decode.newState();
+        yield* complete(state, ids);
+        yield* remember(state);
+
+        return state;
       });
 
     // --- quads ------------------------------------------------------------------
@@ -711,28 +638,23 @@ export const make = (
 
     const decodeQuads = (rows: ReadonlyArray<ReadonlyArray<unknown>>) =>
       Effect.gen(function* () {
-        const state = newState();
-        rows.forEach((row) => {
-          addRow(state, num(row[0]), row, 4);
-          addRow(state, num(row[1]), row, 9);
-          addRow(state, num(row[2]), row, 14);
-          const numValue = num(row[3]);
-          if (numValue !== 0) addRow(state, numValue, row, 19);
-        });
-        yield* complete(state);
-        yield* remember(state);
+        const quads = rows.map((row) => row.map(num));
+        // The default graph (`0`) is no term.
+        const state = yield* readTerms(quads.flatMap((ids) => ids.filter((id) => id !== 0)));
 
         // The store only inserts quads, so each column decodes to its position's kind and a
         // non-zero graph to an IRI or blank node.
-        return rows.map((row) => {
-          const numValue = num(row[3]);
-          return new Term.Quad(
-            termAs(state, num(row[0]), isSubject, 'subject'),
-            termAs(state, num(row[1]), Term.isNamedNode, 'predicate'),
-            termOf(state, num(row[2])),
-            numValue === 0 ? Term.defaultGraph : termAs(state, numValue, isGraphName, 'graph name'),
-          );
-        });
+        return quads.map(
+          ([subject = 0, predicate = 0, object = 0, graph = 0]) =>
+            new Term.Quad(
+              Decode.termAs(state, subject, Decode.isSubject, 'subject'),
+              Decode.termAs(state, predicate, Term.isNamedNode, 'predicate'),
+              Decode.termOf(state, object),
+              graph === 0
+                ? Term.defaultGraph
+                : Decode.termAs(state, graph, Decode.isGraphName, 'graph name'),
+            ),
+        );
       });
 
     const match = (pattern: Store.QuadPattern): Stream.Stream<Term.Quad, Store.StoreError> =>
@@ -744,24 +666,12 @@ export const make = (
           const bound = MutableHashSet.fromIterable(conds.value.map(([character]) => character));
           const order = indexFor(bound);
           const where = conds.value.map(([character, id]) => `${character} = ${id}`);
-          const attrs = ['s', 'p', 'o', 'g']
-            .map(
-              (character) =>
-                `m${character}.kind, m${character}.value, m${character}.datatype, m${character}.lang, m${character}.dir`,
-            )
-            .join(', ');
-          const joins = ['s', 'p', 'o', 'g']
-            .map(
-              (character) =>
-                ` LEFT JOIN ${tablesTerms} m${character} ON m${character}.id = q.${character}`,
-            )
-            .join('');
           const page = (after: Option.Option<ReadonlyArray<number>>) => {
             const weights = Option.match(after, {
               onNone: () => where,
               onSome: (cursor) => [...where, `(${order.join(', ')}) > (${cursor.join(', ')})`],
             });
-            return `SELECT q.s, q.p, q.o, q.g, ${attrs} FROM (SELECT s, p, o, g FROM ${Qt}${Array.isReadonlyArrayNonEmpty(weights) ? ` WHERE ${weights.join(' AND ')}` : ''} ORDER BY ${order.join(', ')} LIMIT ${pageSize}) q${joins}`;
+            return `SELECT s, p, o, g FROM ${Qt}${Array.isReadonlyArrayNonEmpty(weights) ? ` WHERE ${weights.join(' AND ')}` : ''} ORDER BY ${order.join(', ')} LIMIT ${pageSize}`;
           };
           // The first page has no cursor.
           return Stream.paginate(Option.none<ReadonlyArray<number>>(), (after) =>
@@ -802,15 +712,35 @@ export const make = (
         return num(rows[0]?.[0] ?? 0);
       }).pipe(Effect.mapError(storeError('count failed')));
 
-    const quadIds = (quads: Iterable<Term.Quad>, create: boolean) =>
+    // Every query estimates each of its patterns, and a hint may be out of date. Writes of this
+    // store clear it, as they can change which order is best.
+    const estimates = MutableHashMap.empty<string, number>();
+
+    const estimate = (pattern: Store.QuadPattern) => {
+      const key = [pattern.subject, pattern.predicate, pattern.object, pattern.graph]
+        .map((term) => term?.key ?? '')
+        .join('\u0001');
+      return Option.match(MutableHashMap.get(estimates, key), {
+        onSome: Effect.succeed,
+        onNone: () =>
+          Effect.map(countWhere(pattern, Option.some(10_000)), (count) => {
+            if (MutableHashMap.size(estimates) >= ESTIMATE_LIMIT) MutableHashMap.clear(estimates);
+            MutableHashMap.set(estimates, key, count);
+            return count;
+          }),
+      });
+    };
+
+    const quadIds = (quads: Iterable<Term.Quad>, create: boolean, seen?: Ids) =>
       Effect.gen(function* () {
+        MutableHashMap.clear(estimates);
         const list = Array.fromIterable(quads);
         const terms: Array<Term.GroundTerm> = [];
         list.forEach((quad) => {
           terms.push(quad.subject, quad.predicate, quad.object);
           if (!Term.isDefaultGraph(quad.graph)) terms.push(quad.graph);
         });
-        const ids = yield* resolveTerms(terms, create);
+        const ids = yield* resolveTerms(terms, create, seen);
 
         return Array.filterMap(list, (quad) => quadRow(ids, quad));
       });
@@ -841,15 +771,38 @@ export const make = (
         { concurrency: 1, discard: true },
       );
 
+    // Quads given to `insert`, in all and when the statistics were last refreshed.
+    let inserted = 0;
+    let analyzed = 0;
+
+    /** Refreshes the statistics once the store has doubled, outside a transaction. */
+    const refreshStatistics = Effect.suspend(() => {
+      if (inserted < Math.max(ANALYZE_FROM, analyzed * 2)) return Effect.void;
+      return Effect.flatMap(inTransaction, (inside) => {
+        if (inside) return Effect.void;
+        analyzed = inserted;
+        // They only make queries faster, so a database that refuses is no failure.
+        return Effect.ignore(
+          Effect.forEach(dialect.analyze?.(tables) ?? [], (statement) => exec(statement), {
+            concurrency: 1,
+            discard: true,
+          }),
+        );
+      });
+    });
+
     const insert = (quads: Iterable<Term.Quad>) =>
       sql
         .withTransaction(
           Effect.gen(function* () {
             const list = globalThis.Array.from(quads);
+            inserted += list.length;
+            // The batches share most of their terms, which a transaction cannot put in the cache.
+            const seen: Ids = StringMap.empty();
             yield* Effect.forEach(
               chunks(list, batchSize * 4),
               (batch) =>
-                Effect.flatMap(quadIds(batch, true), (rows) =>
+                Effect.flatMap(quadIds(batch, true, seen), (rows) =>
                   execBatches(
                     rows,
                     (text) =>
@@ -860,7 +813,10 @@ export const make = (
             );
           }),
         )
-        .pipe(Effect.mapError(storeError('insert failed')));
+        .pipe(
+          Effect.mapError(storeError('insert failed')),
+          Effect.tap(() => refreshStatistics),
+        );
 
     const del = (quads: Iterable<Term.Quad>) =>
       sql
@@ -876,19 +832,11 @@ export const make = (
         .pipe(Effect.mapError(storeError('delete failed')));
 
     const decodeIds = (ids: ReadonlyArray<number>) =>
-      Effect.gen(function* () {
-        const state = newState();
-        yield* Effect.forEach(chunks(ids, 500), (chunk) => fetchTerms(state, chunk), {
-          concurrency: 1,
-          discard: true,
-        });
-        yield* complete(state);
-        yield* remember(state);
-
-        // The ids come from the graph table and the quads' graph column, so they decode to IRIs
-        // or blank nodes.
-        return ids.map((id) => termAs(state, id, isGraphName, 'graph name'));
-      });
+      // The ids come from the graph table and the quads' graph column, so they decode to IRIs
+      // or blank nodes.
+      Effect.map(readTerms(ids), (state) =>
+        ids.map((id) => Decode.termAs(state, id, Decode.isGraphName, 'graph name')),
+      );
 
     const graphs: Stream.Stream<Term.NamedNode | Term.BlankNode, Store.StoreError> = Stream.unwrap(
       Effect.gen(function* () {
@@ -901,7 +849,7 @@ export const make = (
     ).pipe(Stream.mapError(storeError('graphs failed')));
 
     const graphIdOf = (graph: Term.NamedNode | Term.BlankNode, create: boolean) =>
-      Effect.map(resolveTerms([graph], create), (ids) => MutableHashMap.get(ids, graph.key));
+      Effect.map(resolveTerms([graph], create), (ids) => idAt(ids, graph.key));
 
     const hasGraph = (graph: Term.NamedNode | Term.BlankNode) =>
       Effect.gen(function* () {
@@ -932,6 +880,7 @@ export const make = (
           Effect.gen(function* () {
             const id = yield* graphIdOf(graph, false);
             if (Option.isNone(id)) return;
+            MutableHashMap.clear(estimates);
             yield* exec(`DELETE FROM ${Qt} WHERE g = ${id.value}`);
             yield* exec(`DELETE FROM ${Gt} WHERE id = ${id.value}`);
           }),
@@ -942,6 +891,7 @@ export const make = (
       Effect.gen(function* () {
         const id = Term.isDefaultGraph(graph) ? Option.some(0) : yield* graphIdOf(graph, false);
         if (Option.isNone(id)) return;
+        MutableHashMap.clear(estimates);
         yield* exec(`DELETE FROM ${Qt} WHERE g = ${id.value}`);
       }).pipe(Effect.mapError(storeError('clear failed')));
 
@@ -953,6 +903,7 @@ export const make = (
           // SAFETY: `withTransaction` adds only `SqlError` to `E`, and that case was handled.
           SqlError.isSqlError(entry) ? storeError('transaction failed')(entry) : entry,
         ),
+        Effect.tap(() => refreshStatistics),
       );
 
     // --- SPARQL to SQL ------------------------------------------------------------
@@ -983,43 +934,14 @@ export const make = (
       rows: ReadonlyArray<ReadonlyArray<unknown>>,
     ) =>
       Effect.gen(function* () {
-        const layout = columnLayout(compiled.columns);
-        const terms = layout.filter(({ column }) => column.type === 'id');
-        const state = newState();
-        HashMap.forEach(compiled.locals, (local, id) => {
-          MutableHashMap.set(state.known, id, local);
-        });
-        rows.forEach((row) =>
-          terms.forEach(({ at }) => {
-            // An unbound variable is SQL `NULL`.
-            const value = row[at];
-            if (Predicate.isNullish(value)) return;
-            const id = num(value);
-            if (id > 0) addRow(state, id, row, at + 1);
-          }),
+        const { solutions, holes } = Decode.solutionsOf(compiled.columns, rows, (id) =>
+          id < 0 ? HashMap.get(compiled.locals, id) : Option.fromUndefinedOr(termCache.get(id)),
         );
-        yield* complete(state);
-        HashMap.forEach(compiled.locals, (_, id) => {
-          MutableHashMap.remove(state.known, id);
-        });
-        yield* remember(state);
+        if (Array.isReadonlyArrayNonEmpty(holes)) {
+          Decode.fill(holes, yield* readTerms(holes.map(({ id }) => id)));
+        }
 
-        HashMap.forEach(compiled.locals, (local, id) => {
-          MutableHashMap.set(state.known, id, local);
-        });
-        return rows.map((row) =>
-          B.fromEntries(
-            Array.filterMap(layout, ({ column, at }) => {
-              const value = row[at];
-              if (Predicate.isNullish(value)) return Result.failVoid;
-              const term =
-                column.type === 'int'
-                  ? new Term.Literal(str(value), INTEGER)
-                  : termOf(state, num(value));
-              return Result.succeed([column.variable, term] as const);
-            }),
-          ),
-        );
+        return solutions;
       });
 
     const declined = new WeakSet<Algebra.Operation>();
@@ -1086,7 +1008,7 @@ export const make = (
       compile,
       termCount,
       match,
-      estimate: (pattern) => countWhere(pattern, Option.some(10_000)),
+      estimate,
       count: (pattern) => countWhere(pattern, Option.none()),
       graphs,
       hasGraph,
@@ -1102,10 +1024,7 @@ export const make = (
   });
 
 /** The `resolve` of `Translation.compile` over resolved term ids. */
-const resolveIn = (ids: Ids) => (groundTerm: Term.GroundTerm) =>
-  Option.getOrUndefined(MutableHashMap.get(ids, groundTerm.key));
-
-const INTEGER = Term.namedNode('http://www.w3.org/2001/XMLSchema#integer');
+const resolveIn = (ids: Ids) => (groundTerm: Term.GroundTerm) => ids.get(groundTerm.key);
 
 // -----------------------------------------------------------------------------
 // Layers

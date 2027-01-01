@@ -1,9 +1,9 @@
 /**
  * Immutable, indexed RDF datasets.
  *
- * A `Dataset` is a persistent set of quads backed by Effect `HashMap`s, with
- * per-position indexes so that pattern matching only scans the most
- * selective index. Datasets implement `Equal` (set equality — use
+ * A `Dataset` is a persistent set of quads. Pattern matching reads sorted
+ * indexes, built the first time a dataset is matched, and an update shares
+ * them with the dataset it came from. Datasets implement `Equal` (set equality — use
  * `Isomorphism.isomorphic` for blank-node-aware comparison), `Hash`,
  * `Iterable<Quad>` and `Pipeable`.
  *
@@ -27,7 +27,7 @@ import * as Schema from 'effect/Schema';
 import * as SchemaTransformation from 'effect/SchemaTransformation';
 import { MAX_DATASET_SIZE } from './internal/arbitrary.ts';
 import * as Term from './Term.ts';
-import { pendingQuads } from './internal/pending.ts';
+import { QuadIndex, type GroundPattern, type Position } from './internal/quadIndex.ts';
 import { rdf } from './Vocab.ts';
 
 /**
@@ -44,6 +44,31 @@ export type TypeId = typeof TypeId;
 
 type Index = HashMap.HashMap<string, HashMap.HashMap<string, Term.Quad>>;
 
+type Spog = readonly [Index, Index, Index, Index];
+
+/** Quads added to and removed from a dataset's base since it was built. */
+interface Changes {
+  readonly added: HashMap.HashMap<string, Term.Quad>;
+  /** The added quads by the term at each position, built on first use. */
+  index: Spog | undefined;
+  /** The rows of the base that are removed. */
+  readonly removed: HashMap.HashMap<number, true>;
+}
+
+/**
+ * How a dataset holds its quads: a base that never changes, and the changes
+ * made to it. Every part is worked out on first use, so parsing a document
+ * and serializing it never pays for an index. What a dataset contains is
+ * fixed; only the form it is held in is replaced.
+ */
+interface State {
+  /** The quads of the base: as given, then (once needed) without duplicates. */
+  quads: ReadonlyArray<Term.Quad>;
+  isDistinct: boolean;
+  index: QuadIndex | undefined;
+  changes: Changes | undefined;
+}
+
 /**
  * @since 0.1.0
  * @category models
@@ -52,7 +77,7 @@ export interface Dataset extends Iterable<Term.Quad>, Equal.Equal, Pipeable, Ins
   readonly [TypeId]: TypeId;
   readonly size: number;
   /** @internal */
-  readonly quads: HashMap.HashMap<string, Term.Quad>;
+  readonly state: State;
 }
 
 /**
@@ -72,32 +97,6 @@ export interface Pattern {
 /** `isDataset` for a value already known to be an object. */
 const hasDatasetTypeId = (input: Equal.Equal | Iterable<Term.Quad>): input is Dataset =>
   TypeId in input;
-
-type Spog = readonly [Index, Index, Index, Index];
-
-/**
- * The indexes of the datasets that have been matched against, built on
- * first use: parsing a document and serializing it never pays for them. A
- * `WeakMap` rather than a field, so a dataset's own properties do not depend
- * on whether it has been matched.
- */
-const indexes = new WeakMap<Dataset, Spog>();
-
-/**
- * A parser's dataset is often only iterated or serialized once, or not at
- * all, so `fromIterable` keeps its quads (`pendingQuads`) and the persistent
- * map is built the first time it is needed (a lookup, a match or an update),
- * with the same contents.
- */
-const pending = pendingQuads;
-
-/**
- * The distinct quads of the datasets made by `fromIterable`, in the order
- * first given: what such a dataset iterates (before and after its quad set
- * is built), so that iterating, counting or serializing it never builds the
- * persistent map.
- */
-const ordered = new WeakMap<Dataset, ReadonlyArray<Term.Quad>>();
 
 /** Combines two hashes (a multiply-rotate step); `distinct` finishes them with `avalanche`. */
 const mix = (left: number, right: number): number =>
@@ -168,79 +167,124 @@ const distinct = (quads: ReadonlyArray<Term.Quad>): ReadonlyArray<Term.Quad> => 
   return out.length === quadsLength ? quads : out;
 };
 
-/** The distinct quads, in order, of a dataset made by `fromIterable` (none for any other). */
-const orderedOf = (self: Dataset): Option.Option<ReadonlyArray<Term.Quad>> => {
-  const known = ordered.get(self);
-  if (known !== undefined) return Option.some(known);
-  const given = pending.get(self);
-  if (given === undefined) return Option.none();
-  const quads = distinct(given);
-  ordered.set(self, quads);
-  return Option.some(quads);
+/** The distinct quads of the base, in the order first given. */
+const baseQuads = (state: State): ReadonlyArray<Term.Quad> => {
+  if (!state.isDistinct) {
+    state.quads = distinct(state.quads);
+    state.isDistinct = true;
+  }
+  return state.quads;
 };
 
-/** Builds a pending dataset's quad set, making it like any other dataset. */
-const materialize = (self: Dataset): HashMap.HashMap<string, Term.Quad> => {
-  const quads = buildQuads(Option.getOrElse(orderedOf(self), () => []));
-  pending.delete(self);
-  Object.defineProperty(self, 'quads', { value: quads, enumerable: true });
-  return quads;
+/** The index of the base, built the first time it is needed. */
+const baseIndex = (state: State): QuadIndex => {
+  if (state.index === undefined) {
+    // Removes any duplicates itself
+    state.index = new QuadIndex(state.quads);
+    state.quads = state.index.quads;
+    state.isDistinct = true;
+  }
+  return state.index;
 };
 
-const Proto: Omit<Dataset, 'size' | 'quads'> & Pick<Dataset, 'size' | 'quads'> = {
-  [TypeId]: TypeId,
-  // Only a pending dataset reaches these: any other has its own `quads` and `size`
-  get quads(): HashMap.HashMap<string, Term.Quad> {
-    // SAFETY: the getter is only ever called on a dataset made from this prototype.
-    return materialize(this);
-  },
+/** Every quad: those of the base in order, then those added to it. */
+const allQuads = (state: State): ReadonlyArray<Term.Quad> => {
+  const quads = baseQuads(state);
+  const { changes } = state;
+  if (changes === undefined) return quads;
+  const kept =
+    HashMap.size(changes.removed) === 0
+      ? quads.slice()
+      : quads.filter((_quad, row) => !HashMap.has(changes.removed, row));
+  HashMap.forEach(changes.added, (quad) => {
+    kept.push(quad);
+  });
+  return kept;
+};
+
+const sizeOf = (state: State): number => {
+  const { changes } = state;
+  const size = baseQuads(state).length;
+  return changes === undefined
+    ? size
+    : size + HashMap.size(changes.added) - HashMap.size(changes.removed);
+};
+
+const contains = (state: State, quad: Term.Quad): boolean => {
+  const { changes } = state;
+  if (changes !== undefined && HashMap.has(changes.added, quad.key)) return true;
+  if (Array.isReadonlyArrayEmpty(state.quads)) return false;
+  const row = baseIndex(state).rowOf(quad);
+  return row >= 0 && (changes === undefined || !HashMap.has(changes.removed, row));
+};
+
+class DatasetImpl implements Dataset {
+  readonly #state: State;
+  constructor(state: State) {
+    this.#state = state;
+  }
+  get [TypeId](): TypeId {
+    return TypeId;
+  }
+  // Getters, so that a dataset's own properties do not depend on how it holds its quads
+  get state(): State {
+    return this.#state;
+  }
   get size(): number {
-    // SAFETY: as for `quads`.
-    const size = Option.getOrElse(orderedOf(this), () => []).length;
-    Object.defineProperty(this, 'size', { value: size, enumerable: true });
-    return size;
-  },
-  [Symbol.iterator](this: Dataset): Iterator<Term.Quad> {
-    // A dataset made by `fromIterable` iterates its quads in the order first given
-    return Option.getOrElse(orderedOf(this), () => HashMap.values(this.quads))[Symbol.iterator]();
-  },
-  [Equal.symbol](this: Dataset, that: Equal.Equal): boolean {
+    return sizeOf(this.#state);
+  }
+  [Symbol.iterator](): Iterator<Term.Quad> {
+    return allQuads(this.#state)[Symbol.iterator]();
+  }
+  [Equal.symbol](that: Equal.Equal): boolean {
     if (!hasDatasetTypeId(that) || that.size !== this.size) return false;
-    const theirs = that.quads;
-    return HashMap.every(this.quads, (_quad, key) => HashMap.has(theirs, key));
-  },
-  [Hash.symbol](this: Dataset): number {
+    const theirs = that.state;
+    return allQuads(this.#state).every((quad) => contains(theirs, quad));
+  }
+  [Hash.symbol](): number {
     return Hash.optimize(Iterable.reduce(this, 0, (h, quad) => (h + Hash.hash(quad)) | 0));
-  },
+  }
   pipe() {
     return pipeArguments(this, arguments);
-  },
-  toString(this: Dataset) {
+  }
+  toString() {
     return toNQuads(this);
-  },
-  toJSON(this: Dataset) {
+  }
+  toJSON() {
     return {
       _id: 'Dataset',
       size: this.size,
       quads: globalThis.Array.from(this, (quad) => quad.toString()),
     };
-  },
-  [NodeInspectSymbol](this: Dataset) {
+  }
+  [NodeInspectSymbol]() {
     return this.toJSON();
-  },
-};
+  }
+}
 
-const makeDataset = (quads: HashMap.HashMap<string, Term.Quad>): Dataset => {
-  // Own data properties, which shadow the prototype's getters for pending datasets
-  return Object.create(Proto, {
-    quads: { value: quads, enumerable: true },
-    size: { value: HashMap.size(quads), enumerable: true },
-  });
-};
+const makeDataset = (
+  quads: ReadonlyArray<Term.Quad>,
+  isDistinct: boolean,
+  index?: QuadIndex,
+  changes?: Changes,
+): Dataset => new DatasetImpl({ quads, isDistinct, index, changes });
 
 const emptyIndex: Index = HashMap.empty();
 
-const emptySpog: Spog = [emptyIndex, emptyIndex, emptyIndex, emptyIndex];
+const noChanges: Changes = {
+  added: HashMap.empty(),
+  index: undefined,
+  removed: HashMap.empty(),
+};
+
+const addedIndex = (changes: Changes): Spog => {
+  if (changes.index === undefined) {
+    const batch = indexBatch([emptyIndex, emptyIndex, emptyIndex, emptyIndex]);
+    HashMap.forEach(changes.added, batch.add);
+    changes.index = batch.finish();
+  }
+  return changes.index;
+};
 
 /**
  * @since 0.1.0
@@ -252,7 +296,7 @@ export const isDataset = (input: unknown): input is Dataset => Predicate.hasProp
  * @since 0.1.0
  * @category constructors
  */
-export const empty: Dataset = makeDataset(HashMap.empty());
+export const empty: Dataset = makeDataset([], true);
 
 // -----------------------------------------------------------------------------
 // Mutation (internal builder)
@@ -359,15 +403,70 @@ const indexBatch = (spog: Spog): IndexBatch => {
   };
 };
 
-/** The indexes of a dataset, built the first time they are needed. */
-const indexesOf = (self: Dataset): Spog => {
-  const built = indexes.get(self);
-  if (built !== undefined) return built;
-  const batch = indexBatch(emptySpog);
-  HashMap.forEach(self.quads, (quad, key) => batch.add(quad, key));
-  const spog = batch.finish();
-  indexes.set(self, spog);
-  return spog;
+/**
+ * How many changes a base of `size` quads takes before it is built again
+ * with them. In proportion to the base, so that a run of updates costs a
+ * constant number of rebuilds of each quad.
+ */
+const maxChanges = (size: number): number => 256 + size / 2;
+
+const countChanges = (changes: Changes): number =>
+  HashMap.size(changes.added) + HashMap.size(changes.removed);
+
+/** The changes a dataset has, after making them its base if there are too many to add to. */
+const settledChanges = (state: State): Changes => {
+  const { changes } = state;
+  if (changes === undefined) return noChanges;
+  if (countChanges(changes) <= maxChanges(state.quads.length)) return changes;
+  state.quads = allQuads(state);
+  state.isDistinct = true;
+  state.index = undefined;
+  state.changes = undefined;
+  return noChanges;
+};
+
+/** The dataset `state` holds, with `added` (none of which it has) and without `removed` (all of which it has). */
+const change = (
+  state: State,
+  added: ReadonlyMap<string, Term.Quad>,
+  removed: ReadonlyMap<string, Term.Quad>,
+): Dataset => {
+  const changes = settledChanges(state);
+  if (added.size + removed.size > maxChanges(state.quads.length)) {
+    const kept =
+      removed.size === 0
+        ? allQuads(state).slice()
+        : allQuads(state).filter((quad) => !removed.has(quad.key));
+    added.forEach((quad) => kept.push(quad));
+    return makeDataset(kept, true);
+  }
+  const index = baseIndex(state);
+  const batch = changes.index === undefined ? undefined : indexBatch(changes.index);
+  let quads = HashMap.beginMutation(changes.added);
+  let rows = HashMap.beginMutation(changes.removed);
+  removed.forEach((quad, key) => {
+    if (HashMap.has(quads, key)) {
+      quads = HashMap.remove(quads, key);
+      batch?.remove(quad, key);
+    } else {
+      rows = HashMap.set(rows, index.rowOf(quad), true);
+    }
+  });
+  added.forEach((quad, key) => {
+    // A removed quad of the base is put back in its place
+    const row = index.rowOf(quad);
+    if (row >= 0) {
+      rows = HashMap.remove(rows, row);
+    } else {
+      quads = HashMap.set(quads, key, quad);
+      batch?.add(quad, key);
+    }
+  });
+  return makeDataset(index.quads, true, index, {
+    added: HashMap.endMutation(quads),
+    index: batch?.finish(),
+    removed: HashMap.endMutation(rows),
+  });
 };
 
 /**
@@ -380,18 +479,14 @@ export const mutate: {
   (f: (builder: Builder) => void): (self: Dataset) => Dataset;
   (self: Dataset, f: (builder: Builder) => void): Dataset;
 } = dual(2, (self: Dataset, transform: (builder: Builder) => void): Dataset => {
-  let quads = HashMap.beginMutation(self.quads);
-  // Indexes already built are kept up to date; otherwise the result builds its own when matched
-  const spog = indexes.get(self);
-  const batch = spog === undefined ? undefined : indexBatch(spog);
+  const { state } = self;
+  // The net changes: `added` holds no quad of `self`, and `removed` nothing else
+  const added = new Map<string, Term.Quad>();
+  const removed = new Map<string, Term.Quad>();
   const builder: Builder = {
     add(quad) {
       const key = quad.key;
-      // One lookup: `set` on the mutable map grows it only if the quad is new. A duplicate
-      // replaces the stored quad with an equal one.
-      const before = HashMap.size(quads);
-      quads = HashMap.set(quads, key, quad);
-      if (HashMap.size(quads) !== before) batch?.add(quad, key);
+      if (!removed.delete(key) && !added.has(key) && !contains(state, quad)) added.set(key, quad);
       return builder;
     },
     addAll(iterable) {
@@ -402,18 +497,14 @@ export const mutate: {
     },
     remove(quad) {
       const key = quad.key;
-      if (!HashMap.has(quads, key)) return builder;
-      quads = HashMap.remove(quads, key);
-      batch?.remove(quad, key);
+      if (!added.delete(key) && contains(state, quad)) removed.set(key, quad);
       return builder;
     },
-    has: (quad) => HashMap.has(quads, quad.key),
-    size: () => HashMap.size(quads),
+    has: (quad) => added.has(quad.key) || (!removed.has(quad.key) && contains(state, quad)),
+    size: () => self.size + added.size - removed.size,
   };
   transform(builder);
-  const result = makeDataset(HashMap.endMutation(quads));
-  if (batch !== undefined) indexes.set(result, batch.finish());
-  return result;
+  return added.size + removed.size === 0 ? self : change(state, added, removed);
 });
 
 // -----------------------------------------------------------------------------
@@ -424,16 +515,8 @@ export const mutate: {
  * @since 0.1.0
  * @category constructors
  */
-export const fromIterable = (quads: Iterable<Term.Quad>): Dataset => {
-  if (hasDatasetTypeId(quads)) return quads;
-  const self: Dataset = Object.create(Proto);
-  pending.set(self, globalThis.Array.from(quads));
-  return self;
-};
-
-/** The quad set of `quads`, deduplicated by key (the first of equal quads is kept). */
-const buildQuads = (quads: ReadonlyArray<Term.Quad>): HashMap.HashMap<string, Term.Quad> =>
-  mutate(empty, (builder) => builder.addAll(quads)).quads;
+export const fromIterable = (quads: Iterable<Term.Quad>): Dataset =>
+  hasDatasetTypeId(quads) ? quads : makeDataset(globalThis.Array.from(quads), false);
 
 /**
  * @since 0.1.0
@@ -452,11 +535,12 @@ export const fromTriples = (
   triples: Iterable<Term.Triple>,
   graph: Term.Graph = Term.defaultGraph,
 ): Dataset =>
-  mutate(empty, (builder) => {
-    Iterable.forEach(triples, (triple) => {
-      builder.add(new Term.Quad(triple.subject, triple.predicate, triple.object, graph));
-    });
-  });
+  fromIterable(
+    globalThis.Array.from(
+      triples,
+      (triple) => new Term.Quad(triple.subject, triple.predicate, triple.object, graph),
+    ),
+  );
 
 // -----------------------------------------------------------------------------
 // Updates
@@ -470,7 +554,7 @@ export const add: {
   (quad: Term.Quad): (self: Dataset) => Dataset;
   (self: Dataset, quad: Term.Quad): Dataset;
 } = dual(2, (self: Dataset, quad: Term.Quad): Dataset =>
-  HashMap.has(self.quads, quad.key) ? self : mutate(self, (builder) => builder.add(quad)),
+  mutate(self, (builder) => builder.add(quad)),
 );
 
 /**
@@ -492,7 +576,7 @@ export const remove: {
   (quad: Term.Quad): (self: Dataset) => Dataset;
   (self: Dataset, quad: Term.Quad): Dataset;
 } = dual(2, (self: Dataset, quad: Term.Quad): Dataset =>
-  HashMap.has(self.quads, quad.key) ? mutate(self, (builder) => builder.remove(quad)) : self,
+  mutate(self, (builder) => builder.remove(quad)),
 );
 
 /**
@@ -522,7 +606,7 @@ export const removeMatches: {
 export const has: {
   (quad: Term.Quad): (self: Dataset) => boolean;
   (self: Dataset, quad: Term.Quad): boolean;
-} = dual(2, (self: Dataset, quad: Term.Quad): boolean => HashMap.has(self.quads, quad.key));
+} = dual(2, (self: Dataset, quad: Term.Quad): boolean => contains(self.state, quad));
 
 /**
  * @since 0.1.0
@@ -530,8 +614,13 @@ export const has: {
  */
 export const isEmpty = (self: Dataset): boolean => self.size === 0;
 
-/** A position of a quad: subject, predicate, object or graph (the index of its `Spog` index). */
-type Position = 0 | 1 | 2 | 3;
+/** The bound terms of a pattern: omitted positions and variables match any term. */
+const groundPattern = ({ subject, predicate, object, graph }: Pattern): GroundPattern => ({
+  ...(subject !== undefined && !Term.isVariable(subject) && { subject }),
+  ...(predicate !== undefined && !Term.isVariable(predicate) && { predicate }),
+  ...(object !== undefined && !Term.isVariable(object) && { object }),
+  ...(graph !== undefined && !Term.isVariable(graph) && { graph }),
+});
 
 /** A bound position of a pattern, with the key its term must have. */
 interface Check {
@@ -539,57 +628,37 @@ interface Check {
   readonly key: string;
 }
 
-/** The bound positions of a pattern (omitted positions and variables match any term). */
-const checksOf = (pattern: Pattern): ReadonlyArray<Check> => {
+const checksOf = (pattern: GroundPattern): ReadonlyArray<Check> => {
   const checks: Array<Check> = [];
-  const at = (position: Position, target: Pattern[keyof Pattern]): void => {
-    if (target !== undefined && !Term.isVariable(target))
-      checks.push({ position, key: target.key });
+  const check = (position: Position, term?: Term.Term): void => {
+    if (term !== undefined) checks.push({ position, key: term.key });
   };
-  at(0, pattern.subject);
-  at(1, pattern.predicate);
-  at(2, pattern.object);
-  at(3, pattern.graph);
+  check(0, pattern.subject);
+  check(1, pattern.predicate);
+  check(2, pattern.object);
+  check(3, pattern.graph);
   return checks;
 };
 
-/** Where a pattern's matches are: a source map, and the checks its quads must still pass. */
-interface Matching {
+/** Where a pattern's matches among the added quads are: a map, and the checks its quads must still pass. */
+interface AddedMatches {
   readonly source: HashMap.HashMap<string, Term.Quad>;
   readonly checks: ReadonlyArray<Check>;
 }
 
-const NO_MATCH: Option.Option<Matching> = Option.none();
-
-/**
- * The smallest inner map of the pattern's bound positions, and the checks
- * left to make against it; `None` when a bound term is in no quad. A check
- * whose inner map holds every quad (the default graph of a dataset with
- * only default-graph quads, say) passes for every quad, so it is dropped.
- * One pass without intermediate arrays: a join runs it once per solution and pattern.
- */
-const matching = (self: Dataset, pattern: Pattern): Option.Option<Matching> => {
-  const spog = indexesOf(self);
-  const selective: Array<Check> = [];
-  let source = self.quads;
-  let smallest = self.size;
-  let best = -1;
-  const known = checksOf(pattern).every((check) => {
-    const inner = HashMap.get(spog[check.position], check.key);
+/** The smallest inner map of the pattern's bound positions; `None` when a bound term is in no added quad. */
+const matchingAdded = (changes: Changes, pattern: GroundPattern): Option.Option<AddedMatches> => {
+  const checks = checksOf(pattern);
+  if (Array.isReadonlyArrayEmpty(checks)) return Option.some({ source: changes.added, checks });
+  const index = addedIndex(changes);
+  let source = changes.added;
+  const known = checks.every((check) => {
+    const inner = HashMap.get(index[check.position], check.key);
     if (Option.isNone(inner)) return false;
-    const size = HashMap.size(inner.value);
-    if (size >= self.size) return true;
-    if (size < smallest) {
-      source = inner.value;
-      smallest = size;
-      best = selective.length;
-    }
-    selective.push(check);
+    if (HashMap.size(inner.value) < HashMap.size(source)) source = inner.value;
     return true;
   });
-  if (!known) return NO_MATCH;
-  if (best >= 0) selective.splice(best, 1);
-  return Option.some({ source, checks: selective });
+  return known ? Option.some({ source, checks }) : Option.none();
 };
 
 /** The key of a quad's term at a position, without building the other positions' keys. */
@@ -602,6 +671,35 @@ const keyAt = (quad: Term.Quad, position: Position): string => {
 const passes = (checks: ReadonlyArray<Check>) => (quad: Term.Quad) =>
   checks.every(({ position, key }) => keyAt(quad, position) === key);
 
+/** The matches of a pattern in the base, read one by one from its index. */
+const matchBase = (state: State, pattern: GroundPattern): Iterable<Term.Quad> => {
+  const index = baseIndex(state);
+  const { quads } = index;
+  const found = index.find(pattern);
+  const removed = state.changes?.removed;
+  return {
+    [Symbol.iterator]: () => {
+      let next = found.low;
+      return {
+        next: (): IteratorResult<Term.Quad> => {
+          while (next < found.high) {
+            const row = found.ordering[next++] ?? 0;
+            const quad = quads[row];
+            if (
+              quad !== undefined &&
+              index.accepts(found, row) &&
+              (removed === undefined || !HashMap.has(removed, row))
+            ) {
+              return { done: false, value: quad };
+            }
+          }
+          return { done: true, value: undefined };
+        },
+      };
+    },
+  };
+};
+
 /**
  * The quads matching a pattern, read lazily from the most selective index:
  * the dataset is immutable, so the iteration sees exactly what `match` would.
@@ -609,26 +707,36 @@ const passes = (checks: ReadonlyArray<Check>) => (quad: Term.Quad) =>
  * @internal
  */
 export const matchLazy = (self: Dataset, pattern: Pattern): Iterable<Term.Quad> => {
-  const found = matching(self, pattern);
-  if (Option.isNone(found)) return [];
-  const { source, checks } = found.value;
-  return Array.isReadonlyArrayEmpty(checks)
-    ? HashMap.values(source)
-    : Iterable.filter(HashMap.values(source), passes(checks));
+  const { state } = self;
+  const bound = groundPattern(pattern);
+  const base = matchBase(state, bound);
+  if (state.changes === undefined) return base;
+  const added = matchingAdded(state.changes, bound);
+  return Option.isNone(added)
+    ? base
+    : Iterable.appendAll(
+        base,
+        Iterable.filter(HashMap.values(added.value.source), passes(added.value.checks)),
+      );
 };
 
 /**
  * An upper bound of the number of quads matching a pattern: the size of its
- * most selective index, read without scanning a quad. It is exact when at
- * most one bound position is selective.
+ * most selective index, read without scanning a quad. For a dataset that was
+ * not updated it is exact unless the pattern names a graph and another term.
  *
  * @internal
  */
-export const estimate = (self: Dataset, pattern: Pattern): number =>
-  Option.match(matching(self, pattern), {
-    onNone: () => 0,
-    onSome: ({ source }) => HashMap.size(source),
+export const estimate = (self: Dataset, pattern: Pattern): number => {
+  const { state } = self;
+  const bound = groundPattern(pattern);
+  const { low, high } = baseIndex(state).find(bound);
+  if (state.changes === undefined) return high - low;
+  return Option.match(matchingAdded(state.changes, bound), {
+    onNone: () => high - low,
+    onSome: ({ source }) => high - low + HashMap.size(source),
   });
+};
 
 /**
  * Returns all quads matching a pattern, using the most selective index.
@@ -640,12 +748,13 @@ export const match: {
   (pattern: Pattern): (self: Dataset) => ReadonlyArray<Term.Quad>;
   (self: Dataset, pattern: Pattern): ReadonlyArray<Term.Quad>;
 } = dual(2, (self: Dataset, pattern: Pattern): ReadonlyArray<Term.Quad> =>
-  Array.fromIterable(matchLazy(self, pattern)),
+  globalThis.Array.from(matchLazy(self, pattern)),
 );
 
 /**
- * Counts the quads matching a pattern, without collecting them: a pattern
- * with at most one selective bound position is counted from the index size.
+ * Counts the quads matching a pattern, without collecting them: for a
+ * dataset that was not updated, a pattern that names no graph is counted
+ * without reading a quad.
  *
  * @since 0.1.0
  * @category queries
@@ -653,17 +762,14 @@ export const match: {
 export const count: {
   (pattern: Pattern): (self: Dataset) => number;
   (self: Dataset, pattern: Pattern): number;
-} = dual(2, (self: Dataset, pattern: Pattern): number =>
-  Option.match(matching(self, pattern), {
-    onNone: () => 0,
-    onSome: ({ source, checks }) =>
-      Array.isReadonlyArrayEmpty(checks)
-        ? HashMap.size(source)
-        : Iterable.reduce(HashMap.values(source), 0, (total, value) =>
-            passes(checks)(value) ? total + 1 : total,
-          ),
-  }),
-);
+} = dual(2, (self: Dataset, pattern: Pattern): number => {
+  const { state } = self;
+  if (state.changes === undefined) {
+    const found = baseIndex(state).find(groundPattern(pattern));
+    if (found.exact) return found.high - found.low;
+  }
+  return Iterable.size(matchLazy(self, pattern));
+});
 
 /**
  * Returns a dataset containing only the quads matching a pattern.
@@ -748,11 +854,26 @@ const termsAt = <T extends Term.Term>(
   self: Dataset,
   position: Position,
   pick: (q: Term.Quad) => T,
-): ReadonlyArray<T> =>
+): ReadonlyArray<T> => {
+  const { state } = self;
+  const index = baseIndex(state);
+  const { changes } = state;
+  const removed = changes?.removed;
+  const out: Array<T> = [];
+  for (const row of index.representatives(
+    position,
+    (candidate) => removed === undefined || !HashMap.has(removed, candidate),
+  )) {
+    const quad = index.quads[row];
+    if (quad !== undefined) out.push(pick(quad));
+  }
+  if (changes === undefined) return out;
   // An inner map is removed from the index when its last quad goes, so each holds one
-  Array.flatMap(Array.fromIterable(HashMap.values(indexesOf(self)[position])), (inner) =>
-    Array.fromOption(Option.map(Iterable.head(HashMap.values(inner)), pick)),
-  );
+  HashMap.forEach(addedIndex(changes)[position], (inner) => {
+    Option.map(Iterable.head(HashMap.values(inner)), (quad) => out.push(pick(quad)));
+  });
+  return uniqueTerms(out);
+};
 
 /**
  * All distinct subjects.
@@ -922,11 +1043,10 @@ export const filter: {
   (predicate: (quad: Term.Quad) => boolean): (self: Dataset) => Dataset;
   (self: Dataset, predicate: (quad: Term.Quad) => boolean): Dataset;
 } = dual(2, (self: Dataset, predicate: (quad: Term.Quad) => boolean): Dataset =>
-  mutate(empty, (builder) => {
-    Iterable.forEach(self, (quad) => {
-      if (predicate(quad)) builder.add(quad);
-    });
-  }),
+  makeDataset(
+    allQuads(self.state).filter((quad) => predicate(quad)),
+    true,
+  ),
 );
 
 /**
@@ -937,12 +1057,27 @@ export const map: {
   (f: (quad: Term.Quad) => Term.Quad): (self: Dataset) => Dataset;
   (self: Dataset, f: (quad: Term.Quad) => Term.Quad): Dataset;
 } = dual(2, (self: Dataset, transform: (quad: Term.Quad) => Term.Quad): Dataset =>
-  mutate(empty, (builder) => {
-    Iterable.forEach(self, (quad) => {
-      builder.add(transform(quad));
-    });
-  }),
+  fromIterable(allQuads(self.state).map((quad) => transform(quad))),
 );
+
+/**
+ * `map` for a function that keeps different quads different, so that no
+ * duplicates are looked for.
+ *
+ * @internal
+ */
+export const mapInjective = (self: Dataset, transform: (quad: Term.Quad) => Term.Quad): Dataset =>
+  makeDataset(
+    allQuads(self.state).map((quad) => transform(quad)),
+    true,
+  );
+
+/**
+ * A dataset of quads known to be distinct, which it does not check.
+ *
+ * @internal
+ */
+export const fromDistinct = (quads: ReadonlyArray<Term.Quad>): Dataset => makeDataset(quads, true);
 
 /**
  * @since 0.1.0
@@ -952,11 +1087,7 @@ export const flatMap: {
   (f: (quad: Term.Quad) => Iterable<Term.Quad>): (self: Dataset) => Dataset;
   (self: Dataset, f: (quad: Term.Quad) => Iterable<Term.Quad>): Dataset;
 } = dual(2, (self: Dataset, transform: (quad: Term.Quad) => Iterable<Term.Quad>): Dataset =>
-  mutate(empty, (builder) => {
-    Iterable.forEach(self, (quad) => {
-      builder.addAll(transform(quad));
-    });
-  }),
+  fromIterable(allQuads(self.state).flatMap((quad) => globalThis.Array.from(transform(quad)))),
 );
 
 /**

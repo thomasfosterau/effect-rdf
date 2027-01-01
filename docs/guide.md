@@ -132,8 +132,8 @@ effect-sparql-node ── NodeSparqlServer · Cli · SparqlApi (HttpApi) ── 
 language tags and base directions), `Triple` (triple terms), `DefaultGraph`
 and SPARQL `Variable`s, plus `Quad`. Terms are immutable values implementing
 Effect's `Equal` and `Hash`; each carries a canonical `key` (its N-Triples
-form). `Dataset` is a persistent, indexed set of quads (Effect `HashMap`s
-with per-position indexes) with pattern matching, set operations, RDF list
+form). `Dataset` is a persistent, indexed set of quads (sorted arrays of
+term numbers built on first use, and the changes since) with pattern matching, set operations, RDF list
 helpers and a `Schema`. `Isomorphism.isomorphic` compares datasets up to
 blank node renaming; `Rdfs` provides class/property reasoning and
 the RDFS closure; `Entailment` decides whether a graph follows from another; `Iri`, `PrefixMap`, `Namespace`, `Vocab` and `Xsd` cover IRIs,
