@@ -104,7 +104,7 @@ export const DOUBLE = 3;
 /** An `xsd:integer` of digits only, as nearly all are: nothing else needs checking. */
 const SHORT_INTEGER = /^\d{1,15}$/;
 
-const isShortInteger = (term: Term.Literal): boolean =>
+export const isShortInteger = (term: Term.Literal): boolean =>
   term.datatype.value === dt.integer.value && SHORT_INTEGER.test(term.value);
 
 /** The numeric value of each literal met, `None` for a non-numeric one. */
@@ -614,6 +614,12 @@ const literalClass = (literal: Term.Literal): number =>
  * cross-datatype value comparison never makes the order cyclic.
  */
 const compareLiteralOrder = (firstLiteral: Term.Literal, secondLiteral: Term.Literal): number => {
+  if (isShortInteger(firstLiteral) && isShortInteger(secondLiteral)) {
+    return (
+      Number(firstLiteral.value) - Number(secondLiteral.value) ||
+      compareLiteralSyntax(firstLiteral, secondLiteral)
+    );
+  }
   const ka = literalClass(firstLiteral);
   const kb = literalClass(secondLiteral);
   if (ka !== kb) return ka - kb;

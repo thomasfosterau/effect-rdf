@@ -115,6 +115,17 @@ describe('SQL execution', () => {
       ['substr', 'lower('],
     ],
     ['triple terms', 'SELECT ?s WHERE { ?s ex:p <<( ex:a ex:b ?o )>> }', ['kind = 4']],
+    [
+      'a repeated path from a node',
+      'SELECT ?p WHERE { ex:alice ex:knows+ ?q . ?q ex:name ?p }',
+      ['WITH RECURSIVE', 'JOIN rdf_quads'],
+    ],
+    ['a repeated path between variables', 'SELECT * WHERE { ?p (ex:knows|^ex:knows)* ?q }', ['OR']],
+    [
+      'the top counts',
+      'SELECT ?q (COUNT(?p) AS ?c) WHERE { ?p ex:knows ?q } GROUP BY ?q ORDER BY DESC(?c) LIMIT 1',
+      [/^SELECT [^(]* FROM \(.*ORDER BY .* DESC LIMIT 1$/],
+    ],
     ['ASK', 'ASK { ?p ex:age ?a FILTER(?a = 25) }', ['num']],
   ];
 
@@ -148,6 +159,29 @@ describe('SQL execution', () => {
       const values = yield* run('SELECT ?x WHERE { VALUES ?x { "new" ex:alice } }');
       expect(values.rows).toEqual(['{ ?x → "new" }', '{ ?x → <http://example.org/alice> }']);
     }),
+  );
+
+  it.effect('keeps the order of the top counts', () =>
+    Effect.gen(function* () {
+      const store = yield* SqlStore.SqlStore;
+      yield* store.insert(
+        globalThis.Array.from({ length: 5 }, (_, liked) =>
+          globalThis.Array.from({ length: liked + 1 }, (__, fan) =>
+            Term.quad(ex(`fan${fan}`), ex('likes'), ex(`thing${liked}`)),
+          ),
+        ).flat(),
+      );
+      const top = yield* Engine.make(store)
+        .select(
+          `${PREFIX}SELECT ?t WHERE { ?f ex:likes ?t } GROUP BY ?t ORDER BY DESC(COUNT(*)) LIMIT 3`,
+        )
+        .pipe(Effect.flatMap(({ bindings }) => Stream.runCollect(bindings)));
+      expect(top.map((solution) => solution.toString())).toEqual([
+        '{ ?t → <http://example.org/thing4> }',
+        '{ ?t → <http://example.org/thing3> }',
+        '{ ?t → <http://example.org/thing2> }',
+      ]);
+    }).pipe(withLayer(layerSqlite({ filename: ':memory:' }))),
   );
 
   it.effect('leaves untranslatable nodes to the engine, translating their children', () =>
@@ -243,7 +277,7 @@ describe('PostgreSQL SQL generation', () => {
   });
 
   it('reports untranslatable algebra', () => {
-    const result = compilePostgres('SELECT ?s WHERE { ?s ex:p+ ?o }');
+    const result = compilePostgres('SELECT ?s WHERE { ?s ex:p+ ?s }');
     expect(Result.isFailure(result)).toBe(true);
   });
 });

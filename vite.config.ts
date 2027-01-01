@@ -315,7 +315,10 @@ export default defineConfig({
       // `effect/sql` types rows as `unknown`, and pg returns strings where
       // SQLite returns numbers.
       {
-        files: ['packages/core/src/sparql/sql/SqlStore.ts'],
+        files: [
+          'packages/core/src/sparql/sql/SqlStore.ts',
+          'packages/core/src/sparql/sql/internal/decode.ts',
+        ],
         rules: { 'effect/no-unknown-parameters': 'off' },
       },
       // The SPARQL server's Node runtime boundary: the `bin/` launcher picks
@@ -412,6 +415,7 @@ export default defineConfig({
           'packages/core/src/sparql/internal/lexer.ts',
           'packages/core/src/sparql/internal/parser.ts',
           'packages/core/src/sparql/internal/values.ts',
+          'packages/core/src/sparql/sql/internal/decode.ts',
           'packages/core/src/turtle/internal/parser.ts',
           'packages/core/src/turtle/internal/writer.ts',
         ],
@@ -466,6 +470,7 @@ export default defineConfig({
           'packages/core/src/rif/**',
           'packages/core/src/sparql/internal/stringMap.ts',
           'packages/core/src/sparql/owl/internal/**',
+          'packages/core/src/sparql/sql/internal/decode.ts',
           'packages/core/test/owl/support/**',
         ],
         rules: { 'effect/avoid-native-object-helpers': 'off' },

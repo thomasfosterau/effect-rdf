@@ -411,6 +411,42 @@ export const test = (
   );
 
 /**
+ * `test` for many solutions, quicker for a comparison of a variable with an integer.
+ *
+ * @internal
+ */
+export const tester = (
+  expression: Algebra.Expression,
+  context: Context,
+): ((solution: Bindings) => boolean) => {
+  const slow = (solution: Bindings) => test(expression, solution, context);
+  if (!Predicate.isTagged(expression, 'Operation')) return slow;
+  const { args, operator } = expression;
+  const [variable, limit] = args;
+  if (!Term.isVariable(variable) || !Term.isLiteral(limit) || !V.isShortInteger(limit)) return slow;
+  const compare = COMPARISONS[operator];
+  if (compare === undefined) return slow;
+  const right = Number(limit.value);
+  return (solution) => {
+    const term = solution.map.get(variable.value);
+    return Term.isLiteral(term) && V.isShortInteger(term)
+      ? compare(Number(term.value), right)
+      : slow(solution);
+  };
+};
+
+const COMPARISONS: Readonly<
+  Partial<Record<Algebra.OperationExpression['operator'], (left: number, right: number) => boolean>>
+> = {
+  '<': (left, right) => left < right,
+  '>': (left, right) => left > right,
+  '<=': (left, right) => left <= right,
+  '>=': (left, right) => left >= right,
+  '=': (left, right) => left === right,
+  '!=': (left, right) => left !== right,
+};
+
+/**
  * The effective boolean value of a term (SPARQL 1.1 §17.2.2).
  *
  * @since 0.1.0

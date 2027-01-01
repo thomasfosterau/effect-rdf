@@ -16,7 +16,7 @@ import type * as Algebra from '../Algebra.ts';
 import * as B from '../Bindings.ts';
 import * as Expression from '../Expression.ts';
 import { isUnit } from './bindJoin.ts';
-import { PAUSE, PatternJoin, type Snapshot } from './patternJoin.ts';
+import { PAUSE, PatternJoin, pick, type Snapshot } from './patternJoin.ts';
 import { namesOf, NO_NAMES, Row, termsOf } from './row.ts';
 
 type Bindings = B.Bindings;
@@ -74,8 +74,9 @@ function* filter(
   context: Expression.Context,
   snapshot: Snapshot,
 ): Generator<Bindings> {
+  const test = Expression.tester(expression, context);
   for (const solution of solutions) {
-    if (solution === PAUSE || Expression.test(expression, solution, context)) yield solution;
+    if (solution === PAUSE || test(solution)) yield solution;
     else if (snapshot.isPauseDue) yield PAUSE;
   }
 }
@@ -139,15 +140,6 @@ export const projection = (
       ? solution
       : new B.Bindings(new Row(names, pick(map.terms, slots)));
   };
-};
-
-const pick = <A>(values: ReadonlyArray<A>, indices: ReadonlyArray<number>): ReadonlyArray<A> => {
-  const out: Array<A> = [];
-  for (const index of indices) {
-    const value = values[index];
-    if (value !== undefined) out.push(value);
-  }
-  return out;
 };
 
 /** Binds a variable that solutions don't bind yet to the value of an expression, if it has one. */
@@ -236,6 +228,28 @@ const extended = (op: Algebra.Extend, scope: Scope): Option.Option<Solve> =>
         ),
   );
 
+/** A projection, done while joining if it is right over the patterns: most of a query's rows are. */
+const projected = (op: Algebra.Project, scope: Scope): Option.Option<Solve> => {
+  const { input, variables } = op;
+  if (Predicate.isTagged(input, 'Bgp') && Array.isReadonlyArrayNonEmpty(input.patterns)) {
+    const wanted = Array.dedupe(variables.map((variable) => variable.value));
+    // Joins of triple terms with variables keep them all
+    const keep = projection(variables);
+    const patterns = new PatternJoin(input.patterns, scope.graph, wanted);
+    return Option.some((snapshot) =>
+      patterns.isFlat
+        ? patterns.solutions(snapshot, B.empty)
+        : mapped(patterns.solutions(snapshot, B.empty), keep),
+    );
+  }
+  return Option.map(
+    directly(input, scope),
+    (solve): Solve =>
+      (snapshot, context) =>
+        mapped(solve(snapshot, context), projection(variables)),
+  );
+};
+
 /**
  * How to evaluate an operator directly, or `None` for one that needs all of its solutions, a
  * property path or another service.
@@ -272,14 +286,7 @@ export const directly = (op: Algebra.Operation, scope: Scope): Option.Option<Sol
           union(left(snapshot, context), () => right(snapshot, context)),
     );
   }
-  if (Predicate.isTagged(op, 'Project')) {
-    return Option.map(
-      directly(op.input, scope),
-      (input): Solve =>
-        (snapshot, context) =>
-          mapped(input(snapshot, context), projection(op.variables)),
-    );
-  }
+  if (Predicate.isTagged(op, 'Project')) return projected(op, scope);
   return Option.none();
 };
 

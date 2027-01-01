@@ -1,0 +1,4 @@
+pyoxigraph==0.5.14
+rdflib==7.6.0
+rdflib-sqlalchemy==0.5.4
+setuptools<81

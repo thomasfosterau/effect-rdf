@@ -23,7 +23,7 @@ import { bindable, isUnit } from './bindJoin.ts';
 import { directly, projection, streamed } from './direct.ts';
 import { PatternJoin, Snapshot } from './patternJoin.ts';
 import { bindQuad, ground, groundPattern, unify } from './patterns.ts';
-import { Row } from './row.ts';
+import { namesOf, NO_NAMES, Row, termsOf } from './row.ts';
 import * as StringMap from './stringMap.ts';
 import * as V from './values.ts';
 
@@ -342,6 +342,51 @@ const step = (
 };
 
 const closure = (
+  env: Env,
+  path: Ast.Path,
+  start: Term.GroundTerm,
+  forward: boolean,
+  includeStart: boolean,
+): E<ReadonlyArray<Term.GroundTerm>> =>
+  Option.getOrElse(nativeClosure(env, path, start, forward, includeStart), () =>
+    walk(env, path, start, forward, includeStart),
+  );
+
+const START = Term.variable('start');
+const END = Term.variable('end');
+
+/** A closure as one operation of the store, if it can run it. */
+const nativeClosure = (
+  env: Env,
+  path: Ast.Path,
+  start: Term.GroundTerm,
+  forward: boolean,
+  includeStart: boolean,
+): Option.Option<E<ReadonlyArray<Term.GroundTerm>>> => {
+  const capability = env.store.query;
+  if (capability === undefined) return Option.none();
+  const evaluated = capability.evaluate(
+    {
+      _tag: 'Path',
+      subject: forward ? start : START,
+      path: { _tag: includeStart ? 'PathZeroOrMore' : 'PathOneOrMore', path },
+      object: forward ? END : start,
+    },
+    {
+      dataset: env.dataset,
+      activeGraph: env.graph,
+      evaluate: (operation) => evaluateGeneric(operation, { ...env, context: B.empty }),
+    },
+  );
+  const end = forward ? END.value : START.value;
+  return Option.map(evaluated, (solutions) =>
+    Effect.map(Stream.runCollect(solutions), (rows) =>
+      Array.getSomes(rows.map((row) => Option.fromNullishOr(row.map.get(end)))),
+    ),
+  );
+};
+
+const walk = (
   env: Env,
   path: Ast.Path,
   start: Term.GroundTerm,
@@ -952,32 +997,60 @@ const evalGroup = (op: Algebra.Group, env: Env): S =>
     onSome: (variable) => evalCount(variable, op.input, env),
   });
 
+/** Adds solutions to the groups of their values of one expression, as most queries have. */
+const groupByOne = (
+  groups: Map<string, Group>,
+  solutions: ReadonlyArray<Bindings>,
+  expression: Algebra.Expression,
+  env: Env,
+): void => {
+  for (const solution of solutions) {
+    const key = Expression.evaluateOrUndefined(expression, solution, env.expr);
+    const id = key === undefined ? '' : key.key;
+    const group = groups.get(id);
+    if (group === undefined) {
+      groups.set(id, { keys: [Option.fromUndefinedOr(key)], members: [solution] });
+    } else group.members.push(solution);
+  }
+};
+
+/** The solution of each group: its keys and aggregates. */
+const solutionsOf = (
+  op: Algebra.Group,
+  groups: ReadonlyMap<string, Group>,
+  env: Env,
+): ReadonlyArray<Bindings> => {
+  const names = [
+    ...op.keys.map((key) => key.variable.value),
+    ...op.aggregates.map((aggregate) => aggregate.variable.value),
+  ];
+  return globalThis.Array.from(groups.values(), (group) =>
+    solutionOf(names, [
+      ...group.keys,
+      ...op.aggregates.map(({ aggregate }) => aggregateValue(aggregate, group.members, env)),
+    ]),
+  );
+};
+
 const evalGroups = (op: Algebra.Group, env: Env): S =>
   Stream.fromIterableEffect(
     Effect.map(materialize(op.input, env), (solutions) => {
       const groups = StringMap.empty<Group>();
+      const [onlyKey, ...otherKeys] = op.keys;
+      if (onlyKey !== undefined && Array.isReadonlyArrayEmpty(otherKeys)) {
+        groupByOne(groups, solutions, onlyKey.expression, env);
+        return solutionsOf(op, groups, env);
+      }
       solutions.forEach((solution) => {
         const keys = op.keys.map((key) => evaluateOption(key.expression, solution, env.expr));
-        const [only, ...others] = keys.map((key) => (Option.isNone(key) ? '' : key.value.key));
-        const id = Array.isReadonlyArrayEmpty(others)
-          ? (only ?? '')
-          : [only, ...others].join('\u0001');
+        const id = keys.map((key) => (Option.isNone(key) ? '' : key.value.key)).join('\u0001');
         const group = groups.get(id);
         if (group === undefined) groups.set(id, { keys, members: [solution] });
         else group.members.push(solution);
       });
       if (groups.size === 0 && Array.isReadonlyArrayEmpty(op.keys))
         groups.set('', { keys: [], members: [] });
-      const names = [
-        ...op.keys.map((key) => key.variable.value),
-        ...op.aggregates.map((aggregate) => aggregate.variable.value),
-      ];
-      return globalThis.Array.from(groups.values(), (group) =>
-        solutionOf(names, [
-          ...group.keys,
-          ...op.aggregates.map(({ aggregate }) => aggregateValue(aggregate, group.members, env)),
-        ]),
-      );
+      return solutionsOf(op, groups, env);
     }),
   );
 
@@ -1055,14 +1128,18 @@ const evalOrderBy = (op: Algebra.OrderBy, env: Env, limit?: number): S =>
 
 const evalExtend = (op: Algebra.Extend, env: Env): S => {
   const name = op.variable.value;
-  const ctxFor = prepare(op.expression, env);
   const input = isUnit(op.input) ? Stream.succeed(env.context) : evaluate(op.input, env);
+  const extend = (bindings: Bindings, ctx: Expression.Context) => {
+    if (bindings.map.has(name)) return bindings;
+    const groundTerm = Expression.evaluateOrUndefined(op.expression, bindings, ctx);
+    return groundTerm === undefined ? bindings : B.set(bindings, name, groundTerm);
+  };
+  if (!Algebra_containsExists(op.expression)) {
+    return Stream.map(input, (bindings) => extend(bindings, env.expr));
+  }
+  const ctxFor = prepare(op.expression, env);
   return Stream.mapEffect(input, (bindings) =>
-    Effect.map(ctxFor(bindings), (ctx) => {
-      if (bindings.map.has(name)) return bindings;
-      const groundTerm = Expression.evaluateOrUndefined(op.expression, bindings, ctx);
-      return groundTerm === undefined ? bindings : B.set(bindings, name, groundTerm);
-    }),
+    Effect.map(ctxFor(bindings), (ctx) => extend(bindings, ctx)),
   );
 };
 
@@ -1134,16 +1211,36 @@ export const evaluate = (op: Algebra.Operation, env: Env): S => {
   return evaluateGeneric(op, env);
 };
 
+/** Adds a key, and whether it wasn't there yet. */
+const isNew = (known: Map<string, true>, key: string): boolean => {
+  const before = known.size;
+  known.set(key, true);
+  return known.size > before;
+};
+
+/** Whether each solution is the first of its kind. */
+const firsts = (): ((solution: Bindings) => boolean) => {
+  const seen = StringMap.emptySet();
+  // The terms of solutions that bind one variable, by its name: a key for each would cost more
+  const byName = StringMap.empty<Map<string, true>>();
+  let names = NO_NAMES;
+  let terms = seen;
+  return (solution) => {
+    const { map } = solution;
+    if (map.size !== 1) return isNew(seen, solution.key);
+    const current = namesOf(map);
+    if (current !== names) {
+      names = current;
+      const [name = ''] = current;
+      terms = byName.get(name) ?? StringMap.emptySet();
+      byName.set(name, terms);
+    }
+    return isNew(terms, termsOf(map)[0]?.key ?? '');
+  };
+};
+
 const evalDistinct = (op: Algebra.Distinct | Algebra.Reduced, env: Env): S =>
-  Stream.suspend(() => {
-    const seen = StringMap.emptySet();
-    return Stream.filter(evaluate(op.input, env), (bindings) => {
-      const key = bindings.key;
-      if (seen.has(key)) return false;
-      seen.set(key, true);
-      return true;
-    });
-  });
+  Stream.suspend(() => Stream.filter(evaluate(op.input, env), firsts()));
 
 /**
  * The input of a `LIMIT`, with an `ORDER BY` directly under it (or under a

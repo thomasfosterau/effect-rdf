@@ -81,6 +81,12 @@ export interface Dialect {
   /** The schema: idempotent DDL statements. */
   readonly schema: (tables: Tables) => ReadonlyArray<string>;
   /**
+   * Statements that refresh the statistics the database plans queries with,
+   * run after the store has grown. Without them it plans as if every index
+   * were equally selective.
+   */
+  readonly analyze?: (tables: Tables) => ReadonlyArray<string>;
+  /**
    * The SQL expression of the dictionary key on the `value` column, used by
    * lookups (it must match the unique index of the term table).
    */
@@ -157,6 +163,8 @@ export const sqlite: Dialect = {
 ) WITHOUT ROWID`,
     ...ddlCommon(target, 'INTEGER'),
   ],
+  // Without an `analysis_limit`: a sample makes the one value of `g` look selective.
+  analyze: (target) => [`ANALYZE ${target.quads}`, `ANALYZE ${target.terms}`],
   valueKey: (value) => value,
   nullId: 'NULL',
   castId: (sql) => sql,
@@ -213,6 +221,7 @@ export const postgres: Dialect = {
 )`,
     ...ddlCommon(target, 'BIGINT'),
   ],
+  analyze: (target) => [`ANALYZE ${target.quads}, ${target.terms}`],
   valueKey: (value) => `md5(${value})`,
   nullId: 'CAST(NULL AS BIGINT)',
   castId: (sql) => `CAST(${sql} AS BIGINT)`,

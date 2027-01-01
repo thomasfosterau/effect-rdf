@@ -44,6 +44,19 @@ export class Snapshot {
   }
 }
 
+/** The values at `indices`. */
+export const pick = <A>(
+  values: ReadonlyArray<A>,
+  indices: ReadonlyArray<number>,
+): ReadonlyArray<A> => {
+  const out: Array<A> = [];
+  for (const index of indices) {
+    const value = values[index];
+    if (value !== undefined) out.push(value);
+  }
+  return out;
+};
+
 /** What a position of a triple pattern asks of a quad. */
 type Position =
   /** A term, or a variable an earlier pattern binds: part of the lookup. */
@@ -65,6 +78,8 @@ interface Plan {
   readonly from: ReadonlyArray<string>;
   readonly names: ReadonlyArray<string>;
   readonly steps: ReadonlyArray<Step>;
+  /** The slots a solution keeps, if not all, and their names. */
+  readonly kept?: { readonly names: ReadonlyArray<string>; readonly slots: ReadonlyArray<number> };
 }
 
 type PatternTerm = Ast.TermPattern | Term.Variable | Term.NamedNode;
@@ -74,7 +89,11 @@ const isGround = (term: PatternTerm): boolean =>
     ? isGround(term.subject) && isGround(term.predicate) && isGround(term.object)
     : !Term.isVariable(term);
 
-const planOf = (patterns: ReadonlyArray<Ast.TriplePattern>, from: ReadonlyArray<string>): Plan => {
+const planOf = (
+  patterns: ReadonlyArray<Ast.TriplePattern>,
+  from: ReadonlyArray<string>,
+  wanted: ReadonlyArray<string> | undefined,
+): Plan => {
   const names = from.slice();
   const steps = patterns.map((pattern): Step => {
     const before = names.length;
@@ -90,7 +109,10 @@ const planOf = (patterns: ReadonlyArray<Ast.TriplePattern>, from: ReadonlyArray<
       object: position(pattern.object),
     };
   });
-  return { from, names, steps };
+  const plan = { from, names, steps };
+  if (wanted === undefined || names.every((name) => wanted.includes(name))) return plan;
+  const kept = wanted.filter((name) => names.includes(name));
+  return { ...plan, kept: { names: kept, slots: kept.map((name) => names.indexOf(name)) } };
 };
 
 /** The solutions of a plan from one solution, enumerated lazily and depth first. */
@@ -132,11 +154,18 @@ class Joined implements Iterator<Bindings>, Iterable<Bindings> {
         continue;
       }
       if (this.depth === this.plan.steps.length - 1) {
-        return { done: false, value: new Bindings(new Row(this.plan.names, this.terms.slice())) };
+        return { done: false, value: new Bindings(this.row()) };
       }
       this.depth++;
       this.start();
     }
+  }
+
+  private row(): Row {
+    const { kept, names } = this.plan;
+    return kept === undefined
+      ? new Row(names, this.terms.slice())
+      : new Row(kept.names, pick(this.terms, kept.slots));
   }
 
   /** Looks up the quads of the pattern at `depth`. */
@@ -181,11 +210,18 @@ export class PatternJoin {
   private readonly patterns: Array.NonEmptyReadonlyArray<Ast.TriplePattern>;
   private readonly graph: Term.Graph;
   /** Whether no triple term has a variable in it. */
-  private readonly isFlat: boolean;
+  readonly isFlat: boolean;
+  /** The distinct variables that solutions keep, in order, if not all. */
+  private readonly wanted: ReadonlyArray<string> | undefined;
 
-  constructor(patterns: Array.NonEmptyReadonlyArray<Ast.TriplePattern>, graph: Term.Graph) {
+  constructor(
+    patterns: Array.NonEmptyReadonlyArray<Ast.TriplePattern>,
+    graph: Term.Graph,
+    wanted?: ReadonlyArray<string>,
+  ) {
     this.patterns = patterns;
     this.graph = graph;
+    this.wanted = wanted;
     this.isFlat = patterns.every(({ subject, predicate, object }) =>
       [subject, predicate, object].every((term) => !Term.isTriple(term) || isGround(term)),
     );
@@ -195,7 +231,7 @@ export class PatternJoin {
   solutions(snapshot: Snapshot, initial: Bindings): Iterable<Bindings> {
     if (!this.isFlat) return joinSnapshot(snapshot.match, this.graph, this.patterns, initial);
     const from = namesOf(initial.map);
-    if (this.plan.from !== from) this.plan = planOf(this.patterns, from);
+    if (this.plan.from !== from) this.plan = planOf(this.patterns, from, this.wanted);
     return new Joined(snapshot, this.graph, this.plan, termsOf(initial.map).slice());
   }
 }
