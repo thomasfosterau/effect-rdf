@@ -95,6 +95,7 @@ Flags (environment variable in brackets; a flag wins over the environment):
       --compress             gzip responses for clients that accept it [SPARQL_SERVER_COMPRESS]
       --union-default-graph  query the union of all graphs by default [SPARQL_SERVER_UNION_DEFAULT_GRAPH]
       --graph-per-file       load each file into a named graph (its file URL) [SPARQL_SERVER_GRAPH_PER_FILE]
+      --workers <n>          worker threads to run queries on, each with a copy of the data (default 0) [SPARQL_SERVER_WORKERS]
       --base-url <url>       public origin of the server [SPARQL_SERVER_BASE_URL]
   -h, --help                 show the full help
 `;
@@ -110,6 +111,8 @@ export interface Arguments {
   readonly files: ReadonlyArray<string>;
   readonly graphPerFile: boolean;
   readonly unionDefaultGraph: boolean;
+  /** @since 0.10.0 */
+  readonly workers: number;
   readonly serve: NodeSparqlServer.ServeOptions;
 }
 
@@ -161,6 +164,10 @@ export const config = {
   compress: booleanFlag('compress', 'gzip responses for clients that accept it'),
   unionDefaultGraph: booleanFlag('union-default-graph', 'query the union of all graphs by default'),
   graphPerFile: booleanFlag('graph-per-file', 'load each file into a named graph (its file URL)'),
+  workers: intFlag(
+    'workers',
+    'worker threads to run queries on, each with a copy of the data (default 0: none)',
+  ),
   baseUrl: stringFlag('base-url', 'public origin of the server'),
   files: Argument.String('files').pipe(
     Argument.withDescription('RDF files to load, in any syntax the server reads'),
@@ -268,6 +275,7 @@ export const toArguments = (flags: Flags): Effect.Effect<Arguments, CliError> =>
       files: flags.files,
       graphPerFile: flags.graphPerFile,
       unionDefaultGraph: flags.unionDefaultGraph,
+      workers: Option.getOrElse(yield* nonNegative('workers', flags.workers), () => 0),
       serve: {
         ...options,
         port: Option.getOrElse(yield* nonNegative('port', flags.port), () => 3030),
@@ -310,6 +318,7 @@ export const parse = (argv: ReadonlyArray<string>): Effect.Effect<Arguments, Cli
         files: [],
         graphPerFile: false,
         unionDefaultGraph: false,
+        workers: 0,
         serve: { port: 3030 },
       })
     : Effect.gen(function* () {
@@ -401,6 +410,7 @@ export const command = Command.make('effect-sparql-server', config, (flags) =>
     const server = NodeSparqlServer.layerMemory({
       ...args.serve,
       data,
+      workers: args.workers,
       engine: { unionDefaultGraph: args.unionDefaultGraph },
     });
     return yield* Layer.launch(server);

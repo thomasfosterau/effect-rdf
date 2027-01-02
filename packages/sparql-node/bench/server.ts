@@ -3,9 +3,11 @@
  * process, so the client doesn't compete with it for the event loop.
  *
  *   node --experimental-strip-types bench/server.ts [--people 10000] [--seconds 1]
- *     [--concurrency 16] [--only <part of a workload's name>]
+ *     [--concurrency 16] [--workers 0] [--only <part of a workload's name>]
  *
- * Each workload runs from one connection, then from `--concurrency` of them.
+ * First a light query alone, then beside clients that send a heavy one. Then
+ * each workload from one connection, and from `--concurrency` of them.
+ * `--workers` gives the server a pool of worker threads.
  */
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
@@ -15,7 +17,7 @@ import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as HttpServer from 'effect/http/HttpServer';
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
-import { fork } from 'node:child_process';
+import { type ChildProcess, fork } from 'node:child_process';
 import * as http from 'node:http';
 import { parseArgs } from 'node:util';
 import * as Dataset from '@thomasfosterau/effect-rdf/Dataset';
@@ -27,6 +29,7 @@ const { values: flags } = parseArgs({
     people: { type: 'string', default: '10000' },
     seconds: { type: 'string', default: '1' },
     concurrency: { type: 'string', default: '16' },
+    workers: { type: 'string', default: '0' },
     only: { type: 'string', default: '' },
     serve: { type: 'boolean', default: false },
   },
@@ -34,6 +37,7 @@ const { values: flags } = parseArgs({
 const people = Number(flags.people);
 const seconds = Number(flags.seconds);
 const concurrency = Number(flags.concurrency);
+const workers = Number(flags.workers);
 
 // -----------------------------------------------------------------------------
 // The server process
@@ -66,7 +70,11 @@ const dataset = () =>
 const serve = Layer.launch(
   Layer.effectDiscard(
     HttpServer.addressFormattedWith((address) =>
-      Effect.sync(() => process.send?.(new URL(address).port)),
+      Effect.sync(() => {
+        // Any message asks for the memory in use, in MB.
+        process.on('message', () => process.send?.(process.memoryUsage().rss / 1e6));
+        process.send?.(new URL(address).port);
+      }),
     ),
   ).pipe(
     Layer.provide(
@@ -76,6 +84,7 @@ const serve = Layer.launch(
           host: '127.0.0.1',
           logging: false,
           data: dataset(),
+          workers,
         }),
       ),
     ),
@@ -129,6 +138,12 @@ const uploaded = Array.makeBy(
   1000,
   (index) => `<${EX}u${index}> <${EX}name> "Uploaded ${index}" .\n`,
 ).join('');
+
+const light = query('light', (index) => `SELECT * { :p${index % people} ?p ?o }`);
+const heavy = query(
+  'heavy',
+  'SELECT ?city (AVG(?age) AS ?a) { ?s :city ?city ; :age ?age } GROUP BY ?city',
+);
 
 const workloads: ReadonlyArray<Workload> = [
   query('ask', (index) => `ASK { :p${index % people} :knows ?o }`),
@@ -265,9 +280,9 @@ const server = Effect.acquireRelease(
   (child) => Effect.sync(() => child.kill()),
 ).pipe(
   Effect.flatMap((child) =>
-    Effect.callback<string, BenchmarkError>((resume) => {
+    Effect.callback<{ child: ChildProcess; port: string }, BenchmarkError>((resume) => {
       child.once('message', (port) => {
-        if (Predicate.isString(port)) resume(Effect.succeed(port));
+        if (Predicate.isString(port)) resume(Effect.succeed({ child, port }));
       });
       child.once('exit', () =>
         resume(Effect.fail(new BenchmarkError({ message: 'The server exited' }))),
@@ -279,12 +294,47 @@ const server = Effect.acquireRelease(
 const row = (name: string, cells: ReadonlyArray<string>) =>
   console.log(name.padEnd(24) + cells.map((cell) => cell.padStart(12)).join(''));
 
+/** The memory the server process uses, its workers included. */
+const memory = (child: ChildProcess) =>
+  Effect.callback<number>((resume) => {
+    child.once('message', (megabytes) => resume(Effect.succeed(Number(megabytes))));
+    child.send('memory');
+  });
+
+/** A light query from one client, alone and beside clients that keep sending a heavy one. */
+const beside = (port: string) =>
+  Effect.gen(function* () {
+    row('light beside heavy', ['heavy/s', 'light/s', 'p50 ms', 'p99 ms']);
+    yield* Effect.forEach(
+      [0, 1, concurrency],
+      (clients) =>
+        Effect.gen(function* () {
+          const [heavies, lights] = yield* Effect.all(
+            [
+              clients === 0 ? Effect.succeed({ rate: 0 }) : measure(port, heavy, clients),
+              measure(port, light, 1),
+            ],
+            { concurrency: 'unbounded' },
+          );
+          row(`  ${clients} heavy clients`, [
+            heavies.rate.toFixed(1),
+            lights.rate.toFixed(1),
+            lights.p50.toFixed(2),
+            lights.p99.toFixed(2),
+          ]);
+        }),
+      { concurrency: 1, discard: true },
+    );
+  });
+
 const benchmark = Effect.gen(function* () {
-  const port = yield* server;
+  const { child, port } = yield* server;
   // The first match builds the dataset's indexes.
   const start = performance.now();
   yield* send(http.globalAgent, port, query('', 'ASK { ?s :name "x" }').request(0));
   console.log(`${people} people; first query ${(performance.now() - start).toFixed(0)} ms`);
+  if ('light beside heavy'.includes(flags.only)) yield* beside(port);
+  console.log(`${(yield* memory(child)).toFixed(0)} MB with ${workers} workers`);
   row('', ['req/s', 'p50 ms', 'p99 ms', 'kB', `req/s x${concurrency}`, `p99 ms x${concurrency}`]);
   yield* Effect.forEach(
     workloads.filter(({ name }) => name.includes(flags.only)),

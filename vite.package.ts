@@ -15,6 +15,8 @@ export interface PackageConfigOptions {
   readonly testTimeout?: number;
   /** Nested subpaths (`src/<name>/*.ts`) built beside the flat `src/*.ts` entries. */
   readonly subpaths?: ReadonlyArray<string>;
+  /** Files that are built although nothing imports them: the code of worker threads. */
+  readonly workers?: ReadonlyArray<string>;
   /** Extra uncached tasks (benchmarks). */
   readonly tasks?: Readonly<Record<string, { readonly command: string }>>;
 }
@@ -72,6 +74,7 @@ const requireSuites = (): void => {
 export const packageConfig = ({
   testTimeout = 60_000,
   subpaths = [],
+  workers = [],
   tasks = {},
 }: PackageConfigOptions = {}) => {
   const maxWorkers = process.env.VITEST_MAX_WORKERS;
@@ -99,7 +102,7 @@ export const packageConfig = ({
       },
     },
     pack: {
-      entry: ['src/*.ts', ...subpaths.map((name) => `src/${name}/*.ts`)],
+      entry: ['src/*.ts', ...subpaths.map((name) => `src/${name}/*.ts`), ...workers],
       dts: true,
       format: ['esm'],
       sourcemap: true,
