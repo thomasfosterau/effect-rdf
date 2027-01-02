@@ -1,5 +1,12 @@
 # @thomasfosterau/effect-rdf-domain
 
+## 0.10.0
+
+### Patch Changes
+
+- Updated dependencies [[`28cb2af`](https://github.com/thomasfosterau/effect-rdf/commit/28cb2afda720c0544f9aaa8e4dd82733035854e3), [`fe65cea`](https://github.com/thomasfosterau/effect-rdf/commit/fe65ceab4e6067cd7ef63b38e7def610535d643b), [`f0b0c2a`](https://github.com/thomasfosterau/effect-rdf/commit/f0b0c2a3e3d962aff73715af4732c7d23ab7fb73), [`7322bc2`](https://github.com/thomasfosterau/effect-rdf/commit/7322bc2070936955abd4469f147bc29243bc53c5), [`17c73e0`](https://github.com/thomasfosterau/effect-rdf/commit/17c73e02331a7fede9d3f5f829ccdc88b9b335c2)]:
+  - @thomasfosterau/effect-rdf@0.10.0
+
 ## 0.9.0
 
 ### Patch Changes

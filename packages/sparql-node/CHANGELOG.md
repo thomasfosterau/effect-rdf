@@ -1,5 +1,16 @@
 # @thomasfosterau/effect-sparql-node
 
+## 0.10.0
+
+### Minor Changes
+
+- [#341](https://github.com/thomasfosterau/effect-rdf/pull/341) [`dda9c0b`](https://github.com/thomasfosterau/effect-rdf/commit/dda9c0b5d4a35b2ebcfa63b4cf67c99d87433d9a) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `NodeSparqlServer.layerMemory` takes `workers`, and `effect-sparql-server` takes `--workers` (`SPARQL_SERVER_WORKERS`): the number of worker threads to run queries on, so that heavy queries run in parallel and light ones don't wait behind them. Each worker holds a copy of the data, and sees every update before the update is answered. The default, `0`, changes nothing.
+
+### Patch Changes
+
+- Updated dependencies [[`28cb2af`](https://github.com/thomasfosterau/effect-rdf/commit/28cb2afda720c0544f9aaa8e4dd82733035854e3), [`fe65cea`](https://github.com/thomasfosterau/effect-rdf/commit/fe65ceab4e6067cd7ef63b38e7def610535d643b), [`f0b0c2a`](https://github.com/thomasfosterau/effect-rdf/commit/f0b0c2a3e3d962aff73715af4732c7d23ab7fb73), [`7322bc2`](https://github.com/thomasfosterau/effect-rdf/commit/7322bc2070936955abd4469f147bc29243bc53c5), [`17c73e0`](https://github.com/thomasfosterau/effect-rdf/commit/17c73e02331a7fede9d3f5f829ccdc88b9b335c2)]:
+  - @thomasfosterau/effect-rdf@0.10.0
+
 ## 0.9.0
 
 ### Patch Changes
