@@ -30,7 +30,7 @@ negative syntax and evaluation tests. Every positive test is additionally
 round-tripped through the serializer (and, where RDF-compatible, through a
 core dataset). See the test file for the documented skip list.
 
-**JSON-LD** (`/jsonld`): The W3C JSON-LD 1.1 expand, compact, flatten, toRdf, fromRdf, remote-doc and framing suites pass (`test/jsonld/`); the only tests skipped are JSON-LD 1.0-only ones and the ones that need generalized RDF. Of the 50 tests of the HTML script extraction manifest, 42 pass; the 8 skipped are listed in the test file: four need an HTML `<base>` element resolved against the `base` option, three need a single flattened node kept in `@graph`, and `tr006` contradicts `te006`.
+**JSON-LD** (`/jsonld`): The W3C JSON-LD 1.1 expand, compact, flatten, toRdf, fromRdf, remote-doc and framing suites pass (`test/jsonld/`); the only tests skipped are JSON-LD 1.0-only ones and the ones that need generalized RDF. Of the 50 tests of the HTML script extraction manifest, 46 pass; the 4 skipped are listed in the test file: three need a single flattened node kept in `@graph`, and `tr006` contradicts `te006`.
 
 **RDF/XML** (`/rdfxml`): Every test of the W3C RDF 1.1 and RDF 1.2 RDF/XML suites passes (`test/rdfxml/Conformance.test.ts`), including `rdf:version`, base direction via `its:dir`, triple terms and annotations.
 
