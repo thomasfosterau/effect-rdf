@@ -901,11 +901,7 @@ const aggregates: Readonly<
 > = {
   COUNT: (defined) => Option.some(integerLiteral(defined.length)),
   SUM: (defined, isComplete) => (isComplete ? Option.some(V.sum(defined)) : Option.none()),
-  AVG: (defined, isComplete) => {
-    if (!isComplete) return Option.none();
-    if (Array.isReadonlyArrayEmpty(defined)) return Option.some(integerLiteral(0));
-    return Option.some(V.arithmetic('/', V.sum(defined), integerLiteral(defined.length)));
-  },
+  AVG: (defined, isComplete) => (isComplete ? Option.some(V.mean(defined)) : Option.none()),
   MIN: (defined) => extreme(defined, -1),
   MAX: (defined) => extreme(defined, 1),
   SAMPLE: (defined) => Array.head(defined),
