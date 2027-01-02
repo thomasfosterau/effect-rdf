@@ -1,5 +1,21 @@
 # @thomasfosterau/effect-rdf
 
+## 0.10.0
+
+### Minor Changes
+
+- [#339](https://github.com/thomasfosterau/effect-rdf/pull/339) [`7322bc2`](https://github.com/thomasfosterau/effect-rdf/commit/7322bc2070936955abd4469f147bc29243bc53c5) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `JsonLd.flatten` with a context always keeps the nodes in `@graph`, as the W3C tests and jsonld.js do. Before, a document that flattened to a single node had that node at the top level, and an empty one had no `@graph`: read the node from `@graph[0]` instead.
+
+### Patch Changes
+
+- [#342](https://github.com/thomasfosterau/effect-rdf/pull/342) [`28cb2af`](https://github.com/thomasfosterau/effect-rdf/commit/28cb2afda720c0544f9aaa8e4dd82733035854e3) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `SparqlServer`: with `compress` on, a gzipped error message no longer carries the `Content-Length` of the uncompressed text, which made clients such as `fetch` fail instead of reading the message.
+
+- [#337](https://github.com/thomasfosterau/effect-rdf/pull/337) [`fe65cea`](https://github.com/thomasfosterau/effect-rdf/commit/fe65ceab4e6067cd7ef63b38e7def610535d643b) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Large SPARQL results are faster: a `CONSTRUCT` of 10,000 triples takes about half the time, and a `SELECT` of 10,000 rows about a quarter less.
+
+- [#336](https://github.com/thomasfosterau/effect-rdf/pull/336) [`f0b0c2a`](https://github.com/thomasfosterau/effect-rdf/commit/f0b0c2a3e3d962aff73715af4732c7d23ab7fb73) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `SUM` and `AVG` add up integers, decimals and doubles about twice as fast, with the same results.
+
+- [#333](https://github.com/thomasfosterau/effect-rdf/pull/333) [`17c73e0`](https://github.com/thomasfosterau/effect-rdf/commit/17c73e02331a7fede9d3f5f829ccdc88b9b335c2) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `JsonLd`: the `<base>` element of an HTML document is resolved against the `base` option instead of being replaced by it. `DocumentLoader.RemoteDocument` has a new optional `htmlBase` that carries the element's `href`.
+
 ## 0.9.0
 
 ### Minor Changes
