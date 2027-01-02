@@ -380,11 +380,19 @@ const compactionBase = (
     compactToRelative ? input.documentUrl : Option.none(),
   );
 
+/** `compacted` with `context` as its `@context`, unless the context is empty. */
+const withContext = (context: Json, compacted: JsonObject): JsonObject =>
+  context === null || context === undefined || isEmptyContext(context)
+    ? compacted
+    : { '@context': context, ...compacted };
+
+/** Compacts `expanded`; with `keepGraph` the nodes stay in `@graph`, even when there are none or one. */
 const compactSync = (
   env: Env,
   expanded: Json,
   context: Json,
   input: ResolvedInput,
+  keepGraph: boolean,
   options?: Options,
 ): JsonObject => {
   if (isObject(context) && '@context' in context) context = context['@context'];
@@ -401,16 +409,14 @@ const compactSync = (
     compactToRelative,
   };
   let compacted = compactElement(env, active, Option.none(), expanded, compactOptions);
+  if (keepGraph && isObject(compacted)) compacted = [compacted];
   if (globalThis.Array.isArray(compacted)) {
-    compacted = Array.isReadonlyArrayEmpty(compacted)
-      ? {}
-      : { [compactIri(env, active, '@graph', null, true, false, compactOptions)]: compacted };
+    compacted =
+      Array.isReadonlyArrayEmpty(compacted) && !keepGraph
+        ? {}
+        : { [compactIri(env, active, '@graph', null, true, false, compactOptions)]: compacted };
   }
-  if (compacted === null || compacted === undefined) compacted = {};
-  if (context !== null && context !== undefined && !isEmptyContext(context)) {
-    compacted = { '@context': context, ...compacted };
-  }
-  return compacted;
+  return withContext(context, compacted ?? {});
 };
 
 // -----------------------------------------------------------------------------
@@ -447,13 +453,14 @@ export const compact = (
   Effect.flatMap(resolveInput(input, options), (resolved) =>
     run((env) => {
       const expanded = expandSync(env, resolved, false, { ...options, ordered: false });
-      return compactSync(env, expanded, context, resolved, options);
+      return compactSync(env, expanded, context, resolved, false, options);
     }, options),
   ).pipe(Effect.withSpan('JsonLd.compact'));
 
 /**
  * Flattens a JSON-LD document (JSON-LD 1.1 API, Flattening Algorithm),
- * optionally compacting the result.
+ * optionally compacting the result. The compacted nodes are always in
+ * `@graph`, however many there are.
  *
  * @since 0.1.0
  * @category algorithms
@@ -468,8 +475,7 @@ export const flatten = (
       const expanded = expandSync(env, resolved, false, options);
       const flattened = flattenExpanded(expanded, options?.ordered ?? false);
       if (context === undefined || context === null) return flattened;
-      const compacted = compactSync(env, flattened, context, resolved, options);
-      return compacted;
+      return compactSync(env, flattened, context, resolved, true, options);
     }, options),
   ).pipe(Effect.withSpan('JsonLd.flatten'));
 
@@ -545,11 +551,7 @@ const frameSync = (
     const graphKey = compactIri(env, active, '@graph', null, true, false, compactOptions);
     compacted = { [graphKey]: compacted };
   }
-  if (compacted === null || compacted === undefined) compacted = {};
-  if (context !== null && !isEmptyContext(context)) {
-    compacted = { '@context': context, ...compacted };
-  }
-  return cleanupNull(compacted);
+  return cleanupNull(withContext(context, compacted ?? {}));
 };
 
 /**

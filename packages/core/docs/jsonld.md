@@ -41,6 +41,9 @@ const program = Effect.gen(function* () {
 Every algorithm returns an `Effect` that fails with a `JsonLdError`. The error's `code` is one of
 the JSON-LD error codes, such as `"invalid @id value"` or `"loading remote context failed"`.
 
+`flatten` returns an array of expanded nodes, or, when given a context, one compacted object whose
+nodes are always in `@graph`, even when there is only one.
+
 ## Remote documents and contexts
 
 Remote contexts and documents (a string input is treated as a URL) are loaded through the

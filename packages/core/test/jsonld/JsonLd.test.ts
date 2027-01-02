@@ -90,6 +90,29 @@ describe('JsonLd', () => {
     }),
   );
 
+  it.effect('keeps @graph when flattening with a context, however many nodes there are', () =>
+    Effect.gen(function* () {
+      const context = { '@vocab': 'http://example.org/', graph: '@graph' };
+      const node = { '@id': 'http://example.org/a', name: 'A' };
+      const flattened = (input: JsonLd.Input) => JsonLd.flatten(input, context);
+      expect(yield* flattened({ '@context': context })).toEqual({
+        '@context': context,
+        graph: [],
+      });
+      expect(yield* flattened({ '@context': context, ...node })).toEqual({
+        '@context': context,
+        graph: [node],
+      });
+      // A node that is a named graph keeps its own `@graph`, where compaction unwraps one node.
+      expect(
+        yield* flattened({ '@context': context, '@id': 'http://example.org/g', graph: [node] }),
+      ).toEqual({
+        '@context': context,
+        graph: [{ '@id': 'http://example.org/g', graph: node }],
+      });
+    }),
+  );
+
   it.effect('frames a document', () =>
     Effect.gen(function* () {
       const framed = yield* JsonLd.frame(
