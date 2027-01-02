@@ -23,6 +23,7 @@ import type * as Types from 'effect/Types';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
+import * as Iri from '../Iri.ts';
 import * as DocumentLoader from './DocumentLoader.ts';
 import * as JsonLdError from './JsonLdError.ts';
 import { compactElement, compactIri } from './internal/compact.ts';
@@ -79,7 +80,8 @@ export type Input = JsonValue | DocumentLoader.RemoteDocument | object;
 export interface Options {
   /**
    * The base IRI. Defaults to the URL of the input document, if any;
-   * `Option.none()` means no base IRI.
+   * `Option.none()` means no base IRI. The `<base>` element of an HTML
+   * document is resolved against it.
    */
   readonly base?: Option.Option<string>;
   /** `json-ld-1.1` (default) or `json-ld-1.0`. */
@@ -268,12 +270,21 @@ interface ResolvedInput {
   readonly document: Json;
   /** The URL of the document, which is the base IRI unless one is given. */
   readonly documentUrl: Option.Option<string>;
+  /** The `href` of the `<base>` element of an HTML document. */
+  readonly htmlBase: Option.Option<string>;
   /** A context referenced by an HTTP `Link` header. */
   readonly contextUrl: Option.Option<string>;
 }
 
 const isRemoteDocument = (input: unknown): input is DocumentLoader.RemoteDocument =>
   isObject(input) && Predicate.isString(input['documentUrl']) && 'document' in input;
+
+const resolvedRemote = (doc: DocumentLoader.RemoteDocument): ResolvedInput => ({
+  document: doc.document,
+  documentUrl: Option.some(doc.documentUrl),
+  htmlBase: Option.fromUndefinedOr(doc.htmlBase),
+  contextUrl: Option.fromUndefinedOr(doc.contextUrl),
+});
 
 /** Resolves an input (an `Input`, or a frame, which is any JSON-LD input). */
 const resolveInput = (
@@ -294,22 +305,30 @@ const resolveInput = (
               : JsonLdError.make('loading document failed', error.message),
           ),
         );
-      return {
-        document: doc.document,
-        documentUrl: Option.some(doc.documentUrl),
-        contextUrl: Option.fromUndefinedOr(doc.contextUrl),
-      };
+      return resolvedRemote(doc);
     }
 
-    if (isRemoteDocument(input)) {
-      return {
-        document: input.document,
-        documentUrl: Option.some(input.documentUrl),
-        contextUrl: Option.fromUndefinedOr(input.contextUrl),
-      };
-    }
-    return { document: input, documentUrl: Option.none(), contextUrl: Option.none() };
+    if (isRemoteDocument(input)) return resolvedRemote(input);
+    return {
+      document: input,
+      documentUrl: Option.none(),
+      htmlBase: Option.none(),
+      contextUrl: Option.none(),
+    };
   });
+
+/** The `base` option for `input`: an HTML `<base>` element is resolved against it. */
+const baseOption = (input: ResolvedInput, base: Option.Option<string>): Option.Option<string> =>
+  Option.map(base, (iri) =>
+    Option.match(input.htmlBase, {
+      onNone: () => iri,
+      onSome: (href) => Iri.resolve(href, iri),
+    }),
+  );
+
+/** The base IRI of `input`: the `base` option when given, else the document URL. */
+const baseOf = (input: ResolvedInput, options?: Options): Option.Option<string> =>
+  options?.base === undefined ? input.documentUrl : baseOption(input, options.base);
 
 const expandSync = (
   env: Env,
@@ -317,7 +336,7 @@ const expandSync = (
   frameExpansion: boolean,
   options?: Options,
 ): Array<JsonObject> => {
-  const base = options?.base ?? input.documentUrl;
+  const base = baseOf(input, options);
   let active: ActiveContext = initialContext(base);
   if (options?.expandContext !== undefined && options.expandContext !== null) {
     // `expandContext` is a JSON value supplied by the caller.
@@ -353,27 +372,27 @@ const expandSync = (
  * the document URL when `compactToRelative`.
  */
 const compactionBase = (
-  documentUrl: Option.Option<string>,
+  input: ResolvedInput,
   compactToRelative: boolean,
   options?: Options,
 ): Option.Option<string> =>
-  Option.orElse(options?.base ?? Option.none(), () =>
-    compactToRelative ? documentUrl : Option.none(),
+  Option.orElse(baseOption(input, options?.base ?? Option.none()), () =>
+    compactToRelative ? input.documentUrl : Option.none(),
   );
 
 const compactSync = (
   env: Env,
   expanded: Json,
   context: Json,
-  documentUrl: Option.Option<string>,
+  input: ResolvedInput,
   options?: Options,
 ): JsonObject => {
   if (isObject(context) && '@context' in context) context = context['@context'];
   const compactToRelative = options?.compactToRelative ?? true;
-  const base = compactionBase(documentUrl, compactToRelative, options);
+  const base = compactionBase(input, compactToRelative, options);
   const contextBase = isString(context)
     ? Option.some(context)
-    : compactionBase(documentUrl, true, options);
+    : compactionBase(input, true, options);
   let active = initialContext(base);
   active = processContext(env, active, context ?? null, contextBase);
   const compactOptions = {
@@ -428,7 +447,7 @@ export const compact = (
   Effect.flatMap(resolveInput(input, options), (resolved) =>
     run((env) => {
       const expanded = expandSync(env, resolved, false, { ...options, ordered: false });
-      return compactSync(env, expanded, context, resolved.documentUrl, options);
+      return compactSync(env, expanded, context, resolved, options);
     }, options),
   ).pipe(Effect.withSpan('JsonLd.compact'));
 
@@ -449,7 +468,7 @@ export const flatten = (
       const expanded = expandSync(env, resolved, false, options);
       const flattened = flattenExpanded(expanded, options?.ordered ?? false);
       if (context === undefined || context === null) return flattened;
-      const compacted = compactSync(env, flattened, context, resolved.documentUrl, options);
+      const compacted = compactSync(env, flattened, context, resolved, options);
       return compacted;
     }, options),
   ).pipe(Effect.withSpan('JsonLd.flatten'));
@@ -486,7 +505,7 @@ const frameSync = (
     return fail('invalid frame', 'a frame must be a JSON object');
   }
   const context: Json = isObject(frameDocument) ? contextOf(frameDocument) : null;
-  const base = options?.base ?? resolved.documentUrl;
+  const base = baseOf(resolved, options);
   const frameBase = Option.orElse(resolvedFrame.documentUrl, () => base);
   const frameContext = processContext(env, initialContext(frameBase), context, frameBase);
   const merged = !(
@@ -508,7 +527,7 @@ const frameSync = (
     is11,
   });
   const compactToRelative = options?.compactToRelative ?? true;
-  let active = initialContext(compactionBase(resolved.documentUrl, compactToRelative, options));
+  let active = initialContext(compactionBase(resolved, compactToRelative, options));
   active = processContext(env, active, context, frameBase);
   const compactOptions = {
     compactArrays: options?.compactArrays ?? true,

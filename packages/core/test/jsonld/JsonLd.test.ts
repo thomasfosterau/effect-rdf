@@ -5,6 +5,7 @@ import { describe, expect, it, layer } from '@effect/vitest';
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
@@ -21,6 +22,13 @@ const doc = {
   name: 'Alice',
   knows: 'http://example.org/bob',
 };
+
+/** An HTML page at `http://example.org/page` whose `<base>` is `href` and whose node is `x`. */
+const loadHtml = (href: string) =>
+  DocumentLoader.extractHtml(
+    `<base href="${href}"><script type="application/ld+json">{"@id": "x", "http://example.org/p": "v"}</script>`,
+    'http://example.org/page',
+  );
 
 const isJsonArray = (value: JsonLd.JsonValue): value is JsonLd.JsonArray =>
   globalThis.Array.isArray(value);
@@ -294,6 +302,39 @@ describe('DocumentLoader', () => {
       });
     }),
   );
+
+  describe('with an HTML <base> element', () => {
+    it.effect.each([
+      ['no base option', 'dir/', {}, 'http://example.org/dir/x'],
+      [
+        'a base option',
+        'dir/',
+        { base: Option.some('http://other.example/a/b') },
+        'http://other.example/a/dir/x',
+      ],
+      [
+        'an absolute <base>',
+        'http://abs.example/',
+        { base: Option.some('http://other.example/') },
+        'http://abs.example/x',
+      ],
+      ['an explicit absence of base', 'http://abs.example/', { base: Option.none() }, 'x'],
+    ] as const)('expands against it, given %s', ([_, href, options, id]) =>
+      Effect.gen(function* () {
+        const expanded = yield* JsonLd.expand(yield* loadHtml(href), options);
+        expect(expanded[0]?.['@id']).toBe(id);
+      }),
+    );
+
+    it.effect('compacts and frames relative to it', () =>
+      Effect.gen(function* () {
+        const input = yield* loadHtml('dir/');
+        const options = { base: Option.some('http://other.example/a/b') };
+        expect((yield* JsonLd.compact(input, {}, options))['@id']).toBe('x');
+        expect((yield* JsonLd.frame(input, {}, options))['@id']).toBe('x');
+      }),
+    );
+  });
 
   it.effect('extracts JSON-LD from HTML', () =>
     Effect.gen(function* () {

@@ -26,15 +26,10 @@ const DIR = path.join(SUITES, 'json-ld-api', 'tests');
 const BASE = 'https://w3c.github.io/json-ld-api/tests/';
 const exists = fs.existsSync(path.join(DIR, 'expand-manifest.jsonld'));
 
-const HTML_BASE = 'the `base` option replaces the HTML <base> element instead of resolving it';
 const SINGLE_NODE_GRAPH = 'flattening to a single node compacts without the expected @graph';
 
 /** Tests deliberately skipped, with the reason. */
 const SKIP: globalThis.Record<string, string> = {
-  'html#te020': HTML_BASE,
-  'html#te021': HTML_BASE,
-  'html#tr020': HTML_BASE,
-  'html#tr021': HTML_BASE,
   'html#tf001': SINGLE_NODE_GRAPH,
   'html#tf002': SINGLE_NODE_GRAPH,
   'html#tf004': SINGLE_NODE_GRAPH,

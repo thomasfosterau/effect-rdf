@@ -40,8 +40,16 @@ import * as Predicate from 'effect/Predicate';
  * @category models
  */
 export interface RemoteDocument {
-  /** The final URL of the document, after redirects. */
+  /**
+   * The final URL of the document, after redirects; for HTML with a
+   * `<base href>`, that element resolved against it.
+   */
   readonly documentUrl: string;
+  /**
+   * The `href` of an HTML document's `<base>` element, as written. The `base`
+   * option of the JSON-LD algorithms resolves it in place of the URL.
+   */
+  readonly htmlBase?: string;
   /** The parsed JSON document. */
   readonly document: unknown;
   /** The media type of the response, without parameters. */
@@ -332,14 +340,13 @@ export const extractHtml = (
   options?: LoadOptions,
 ): Effect.Effect<RemoteDocument, JsonLdError.JsonLdError> =>
   Effect.suspend(() => {
-    const base = /<base\s[^>]*>/i.exec(html);
-    const documentUrl = Option.getOrElse(
-      Option.map(
-        Option.flatMap(Option.fromNullOr(base), (match) => attribute(attributes(match[0]), 'href')),
-        (href) => Iri.resolve(href, url),
-      ),
-      () => url,
+    const htmlBase = Option.flatMap(Option.fromNullOr(/<base\s[^>]*>/i.exec(html)), (match) =>
+      attribute(attributes(match[0]), 'href'),
     );
+    const location = Option.match(htmlBase, {
+      onNone: () => ({ documentUrl: url }),
+      onSome: (href) => ({ documentUrl: Iri.resolve(href, url), htmlBase: href }),
+    });
     const hash = url.indexOf('#');
     const fragment = hash === -1 ? '' : decodeURIComponent(url.slice(hash + 1));
     const scripts = Array.filter(scriptElements(html), (scriptElement) =>
@@ -347,7 +354,7 @@ export const extractHtml = (
     );
     const remote = (document: Result.Result<unknown, JsonLdError.JsonLdError>) =>
       Effect.fromResult(
-        Result.map(document, (data): RemoteDocument => ({ documentUrl, document: data })),
+        Result.map(document, (data): RemoteDocument => ({ ...location, document: data })),
       );
     if (fragment !== '') {
       const script = scripts.find((scriptElement) =>

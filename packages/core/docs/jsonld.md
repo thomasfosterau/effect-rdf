@@ -61,6 +61,9 @@ const pinned = DocumentLoader.layerStatic({
 JsonLd.expand('https://example.org/data.jsonld').pipe(Effect.provide(live));
 ```
 
+The base IRI of a loaded document is its URL, or `options.base` when given; in HTML, the `<base>`
+element is resolved against whichever applies. `base: Option.none()` means no base IRI at all.
+
 `layerHttp` fetches only `http:` and `https:` URLs, and refuses `localhost` and loopback,
 private, link-local and other reserved addresses (so a document can't point it at a cloud metadata
 endpoint). It gives up on a document after 10 seconds or past 1 MiB, and caches up to 100
