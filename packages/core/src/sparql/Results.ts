@@ -254,7 +254,21 @@ export const JsonResultsSchema = Schema.Struct({
     }),
   ),
   boolean: Schema.optional(Schema.Boolean),
-});
+}).check(
+  Schema.makeFilter(
+    Predicate.xor(
+      (doc) => doc.results !== undefined,
+      (doc) => doc.boolean !== undefined,
+    ),
+    {
+      identifier: 'JsonResultsBody',
+      title: 'SPARQL JSON results body',
+      description:
+        'A document contains either "results" for SELECT or "boolean" for ASK, never both.',
+      expected: 'exactly one of "results" or "boolean"',
+    },
+  ),
+);
 
 /**
  * @since 0.1.0

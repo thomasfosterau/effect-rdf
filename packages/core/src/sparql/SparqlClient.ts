@@ -387,24 +387,31 @@ const isSolutionEvent = (
 const isBooleanEvent = (
   resultEvent: ResultsStream.ResultEvent,
 ): resultEvent is EventOf<'Boolean'> => Predicate.isTagged(resultEvent, 'Boolean');
+const isSelectChunk = (
+  chunk: Array.NonEmptyReadonlyArray<ResultsStream.ResultEvent>,
+): chunk is Array.NonEmptyReadonlyArray<EventOf<'Variables' | 'Solution'>> =>
+  !Array.some(chunk, isBooleanEvent);
 
 const MAX_ERROR_BODY = 64 * 1024;
 
 /** What `selectAll` collects from the results events. */
 interface SelectAccumulator {
+  readonly _tag: 'ResultSet';
   variables: ReadonlyArray<string>;
-  bindings: Array<B.Bindings>;
-  boolean: boolean;
+  readonly bindings: Array<B.Bindings>;
 }
 
 const fromHttpClientError = (
   error: HttpClientError.HttpClientError,
 ): ClientErrors.SparqlClientError => {
-  return Match.value(error.reason._tag).pipe(
-    Match.when(
-      Match.is('DecodeError', 'EmptyBodyError'),
-      () => new ClientErrors.MalformedResponseError({ message: error.message, cause: error }),
-    ),
+  return Match.value(error.reason).pipe(
+    Match.tag('DecodeError', 'EmptyBodyError', ({ response }) => {
+      const contentType = mediaTypeOf(response);
+      const details = { message: error.message, cause: error };
+      return new ClientErrors.MalformedResponseError(
+        contentType === '' ? details : { ...details, contentType },
+      );
+    }),
     Match.orElse(() => new ClientErrors.TransportError({ message: error.message, cause: error })),
   );
 };
@@ -547,31 +554,26 @@ export const make = (
 
     const resultEvents = (
       response: HttpClientResponse.HttpClientResponse,
-    ): Effect.Effect<
-      Stream.Stream<ResultsStream.ResultEvent, ClientErrors.SparqlClientError>,
-      ClientErrors.SparqlClientError
-    > => {
-      const mediaType = mediaTypeOf(response);
-      const parsed = ResultsStream.parse(mediaType, bodyText(response));
-      if (Option.isNone(parsed)) {
-        return Effect.fail(
-          new ClientErrors.UnsupportedMediaTypeError({
-            contentType: mediaType,
-            expected: resultsAccept.split(',').map(essence),
-          }),
-        );
-      }
-      return Effect.succeed(
-        Stream.mapError(parsed.value, (error) =>
-          isResultsParseError(error)
-            ? new ClientErrors.MalformedResponseError({
-                message: `Invalid ${error.format} results: ${error.message}`,
-                contentType: mediaType,
-              })
-            : error,
-        ),
-      );
-    };
+      contentType: string,
+    ): Stream.Stream<ResultsStream.ResultEvent, ClientErrors.SparqlClientError> =>
+      Option.match(ResultsStream.parse(contentType, bodyText(response)), {
+        onNone: () =>
+          Stream.fail(
+            new ClientErrors.UnsupportedMediaTypeError({
+              contentType,
+              expected: resultsAccept.split(',').map(essence),
+            }),
+          ),
+        onSome: (events) =>
+          Stream.mapError(events, (error) =>
+            isResultsParseError(error)
+              ? new ClientErrors.MalformedResponseError({
+                  message: `Invalid ${error.format} results: ${error.message}`,
+                  contentType,
+                })
+              : error,
+          ),
+      });
 
     const graphQuads = (
       response: HttpClientResponse.HttpClientResponse,
@@ -609,31 +611,42 @@ export const make = (
       );
     };
 
+    const requestResults = (query: QueryInput, options?: QueryOptions) =>
+      queryRequest(query, resultsAccept, options).pipe(
+        Effect.flatMap((request) => send(request, options)),
+        Effect.map((response) => {
+          const contentType = mediaTypeOf(response);
+          const events = resultEvents(response, contentType).pipe(
+            Stream.withSpan('SparqlClient.results'),
+          );
+          return { contentType, events };
+        }),
+      );
+
     const results: SparqlClientShape['results'] = (query, options) =>
+      Stream.unwrap(Effect.map(requestResults(query, options), ({ events }) => events));
+
+    const selectEvents = (query: QueryInput, options?: QueryOptions) =>
       Stream.unwrap(
-        Effect.flatMap(
-          Effect.flatMap(queryRequest(query, resultsAccept, options), (request) =>
-            send(request, options),
+        Effect.map(requestResults(query, options), ({ contentType, events }) =>
+          Stream.mapArrayEffect(events, (chunk) =>
+            isSelectChunk(chunk)
+              ? Effect.succeed(chunk)
+              : Effect.fail(
+                  new ClientErrors.MalformedResponseError({
+                    message: 'Expected solutions but received a boolean result',
+                    contentType,
+                  }),
+                ),
           ),
-          resultEvents,
         ),
-      ).pipe(Stream.withSpan('SparqlClient.results'));
+      );
 
     const selectBindings: SparqlClientShape['selectBindings'] = (query, options) =>
-      Stream.flatMap(results(query, options), (item) => {
-        return Match.value(item).pipe(
-          Match.tag('Solution', (event) => Stream.succeed(event.bindings)),
-          Match.tag('Variables', () => Stream.empty),
-          Match.tag('Boolean', () =>
-            Stream.fail(
-              new ClientErrors.MalformedResponseError({
-                message: 'Expected solutions but received a boolean result',
-              }),
-            ),
-          ),
-          Match.exhaustive,
-        );
-      });
+      selectEvents(query, options).pipe(
+        Stream.filter(isSolutionEvent),
+        Stream.map((event) => event.bindings),
+      );
 
     // Both overloads of `select` are this one implementation over `QueryInput`.
     function select<R extends string, O extends string>(
@@ -652,34 +665,30 @@ export const make = (
     }
 
     const selectAll: SparqlClientShape['selectAll'] = (query, options) =>
-      Effect.map(
-        Stream.runFold(
-          results(query, options),
-          (): SelectAccumulator => ({ variables: [], bindings: [], boolean: false }),
-          (acc, event) => {
-            if (isVariablesEvent(event)) acc.variables = event.variables;
-            else if (isSolutionEvent(event)) acc.bindings.push(event.bindings);
-            else acc.boolean = true;
-            return acc;
-          },
-        ),
-        (acc): Results.ResultSet => ({
-          _tag: 'ResultSet',
-          variables: acc.variables,
-          bindings: acc.bindings,
-        }),
+      Stream.runFold(
+        selectEvents(query, options),
+        (): SelectAccumulator => ({ _tag: 'ResultSet', variables: [], bindings: [] }),
+        (acc, event) => {
+          if (isVariablesEvent(event)) acc.variables = event.variables;
+          else acc.bindings.push(event.bindings);
+          return acc;
+        },
       );
 
-    const ask: SparqlClientShape['ask'] = (query, options) =>
-      Effect.flatMap(
-        Stream.runHead(Stream.filter(results(query, options), isBooleanEvent)),
-        (event) =>
-          Option.isSome(event)
-            ? Effect.succeed(event.value.value)
-            : Effect.fail(
-                new ClientErrors.MalformedResponseError({ message: 'Expected a boolean result' }),
-              ),
-      ).pipe(Effect.withSpan('SparqlClient.ask'));
+    const ask: SparqlClientShape['ask'] = Effect.fn('SparqlClient.ask')(function* (query, options) {
+      const { contentType, events } = yield* requestResults(query, options);
+      const boolean = yield* Stream.runLast(Stream.filter(events, isBooleanEvent));
+      const event = yield* Effect.fromOption(
+        boolean,
+        () =>
+          new ClientErrors.MalformedResponseError({
+            message: 'Expected a boolean result',
+            contentType,
+          }),
+      );
+
+      return event.value;
+    });
 
     const construct: SparqlClientShape['construct'] = (query, options) =>
       Stream.unwrap(
@@ -699,7 +708,7 @@ export const make = (
         const response = yield* send(yield* queryRequest(queryInput, anyAccept, options), options);
         const mediaType = mediaTypeOf(response);
         if (Option.isSome(ResultsStream.parserFor(mediaType))) {
-          const events = yield* Stream.runCollect(yield* resultEvents(response));
+          const events = yield* Stream.runCollect(resultEvents(response, mediaType));
           const boolean = Array.findFirst(events, isBooleanEvent);
           if (Option.isSome(boolean)) {
             return { _tag: 'Boolean', value: boolean.value.value } as const;
