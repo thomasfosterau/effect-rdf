@@ -233,3 +233,40 @@ layer(
     }),
   );
 });
+
+layer(
+  HttpServer.layerTestClient.pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provideMerge(
+      NodeSparqlServer.layerMemory({
+        port: 0,
+        host: '127.0.0.1',
+        logging: false,
+        compress: true,
+      }),
+    ),
+  ),
+)('NodeSparqlServer with compress', (test) => {
+  // Over a socket: only a real HTTP client holds the body to its `Content-Length`.
+  test.effect('sends a whole error message to a client that accepts gzip', () =>
+    Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+      const read = (coding: string) =>
+        Effect.gen(function* () {
+          const response = yield* client.execute(
+            HttpClientRequest.get('/sparql?query=SELECT', {
+              headers: { 'accept-encoding': coding },
+            }),
+          );
+          expect(response.status).toBe(400);
+          const text = yield* response.text;
+
+          return { coding: response.headers['content-encoding'], text };
+        });
+      const plain = yield* read('identity');
+      expect(plain.coding).toBeUndefined();
+      expect(plain.text).not.toBe('');
+      expect(yield* read('gzip')).toEqual({ coding: 'gzip', text: plain.text });
+    }),
+  );
+});

@@ -8,6 +8,7 @@ import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import * as String from 'effect/String';
+import * as Headers from 'effect/http/Headers';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 
 /** Whether an `Accept-Encoding` header admits gzip (RFC 9110 §12.5.3). */
@@ -73,7 +74,8 @@ export const compress = (
   return HttpServerResponse.setHeader(
     HttpServerResponse.stream(gzip(bytes), {
       status: varied.status,
-      headers: varied.headers,
+      // The length of the body before compression.
+      headers: Headers.remove(varied.headers, 'content-length'),
       contentType: body.contentType,
     }),
     'content-encoding',
