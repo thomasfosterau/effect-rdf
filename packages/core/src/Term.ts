@@ -896,20 +896,17 @@ const variableToJson = (value: Variable): TermJson.Variable => ({
 
 const defaultGraphToJson = (): TermJson.DefaultGraph => ({ type: 'default-graph' });
 
-// Built once: `toJson` runs for every term a JSON codec or SPARQL results writer encodes.
-const groundToJson: (self: GroundTerm) => TermJson.GroundTerm = Match.type<GroundTerm>().pipe(
-  Match.tag('NamedNode', namedNodeToJson),
-  Match.tag('BlankNode', blankNodeToJson),
-  Match.tag('Literal', literalToJson),
-  Match.tag('Triple', tripleToJson),
-  Match.exhaustive,
-);
+/** Plain branches: it runs for every term a JSON codec or SPARQL results writer encodes. */
+const groundToJson = (self: GroundTerm): TermJson.GroundTerm => {
+  if (isNamedNode(self)) return namedNodeToJson(self);
+  if (isLiteral(self)) return literalToJson(self);
+  return isBlankNode(self) ? blankNodeToJson(self) : tripleToJson(self);
+};
 
-const termToJson: (self: Term) => TermJson.Term = Match.type<Term>().pipe(
-  Match.tag('Variable', variableToJson),
-  Match.tag('DefaultGraph', defaultGraphToJson),
-  Match.orElse(groundToJson),
-);
+const termToJson = (self: Term): TermJson.Term => {
+  if (isVariable(self)) return variableToJson(self);
+  return isDefaultGraph(self) ? defaultGraphToJson() : groundToJson(self);
+};
 
 /**
  * Encodes a term as JSON: the SPARQL 1.2 JSON results term for a ground term,

@@ -1,6 +1,7 @@
 import * as crypto from 'node:crypto';
 import { assert, describe, expect, it, layer } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
@@ -40,6 +41,60 @@ const data = Dataset.make(
 
 const TestLayer = Engine.layer({ baseIri: 'http://example.org/' }).pipe(
   Layer.provideMerge(Store.layerMemory(data)),
+);
+
+/** 3,000 people in 7 cities, so that solutions come in several chunks and share objects. */
+const crowd = Dataset.fromIterable(
+  globalThis.Array.from({ length: 3000 }, (_, index) => [
+    Term.quad(ex(`p${index}`), ex('city'), ex(`c${index % 7}`)),
+    Term.quad(ex(`p${index}`), ex('next'), ex(`p${(index + 1) % 3000}`)),
+  ]).flat(),
+);
+
+const construct = (template: string, where: string) =>
+  Effect.flatMap(Engine.SparqlEngine, (engine) =>
+    Effect.flatMap(
+      engine.construct(
+        `PREFIX : <http://example.org/> CONSTRUCT { ${template} } WHERE { ${where} }`,
+      ),
+      Stream.runCollect,
+    ),
+  );
+
+layer(Engine.layer().pipe(Layer.provideMerge(Store.layerMemory(crowd))))(
+  'Results of several chunks',
+  (test) => {
+    test.effect('CONSTRUCT gives each triple once, in order of its first solution', () =>
+      Effect.gen(function* () {
+        const quads = yield* construct('?c a :City . ?s :in ?c', '?s :city ?c');
+        expect(quads.length).toBe(3007);
+        expect(Dataset.fromIterable(quads).size).toBe(3007);
+        expect(
+          quads
+            .filter((quad) => quad.object.key === ex('City').key)
+            .map(({ subject }) => subject.key),
+        ).toEqual([0, 1, 2, 3, 4, 5, 6].map((city) => ex(`c${city}`).key));
+      }),
+    );
+
+    test.effect('CONSTRUCT makes blank nodes of its own for each solution', () =>
+      Effect.gen(function* () {
+        const quads = yield* construct('_:b :of ?s . _:b :at ?c', '?s :city ?c');
+        expect(HashSet.size(HashSet.fromIterable(quads.map(({ subject }) => subject)))).toBe(3000);
+      }),
+    );
+
+    test.effect('joins a chain of patterns on the terms just read', () =>
+      Effect.gen(function* () {
+        const quads = yield* construct('?a :to ?c', '?a :next ?b . ?b :next ?c . ?c :city ?d');
+        expect(Dataset.fromIterable(quads).size).toBe(3000);
+        quads.forEach((quad) => {
+          const from = Number(quad.subject.key.match(/p(\d+)/)?.[1]);
+          expect(quad.object.key).toBe(ex(`p${(from + 2) % 3000}`).key);
+        });
+      }),
+    );
+  },
 );
 
 layer(TestLayer)('Engine', (test) => {

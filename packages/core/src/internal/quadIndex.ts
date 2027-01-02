@@ -199,6 +199,12 @@ const columnsOf = (length: number): Columns => [
 const slotsFor = (capacity: number): Int32Array =>
   new Int32Array(2 ** Math.ceil(Math.log2(Math.max(capacity, 1) * 2)));
 
+/** A term and its number (`NONE` for no term, `MISSING` for one in no quad). */
+interface LastId {
+  term: Term.Term | undefined;
+  id: number;
+}
+
 /** @internal */
 export class QuadIndex {
   /** The distinct quads, in the order first given. */
@@ -211,6 +217,18 @@ export class QuadIndex {
     Ordering | undefined,
     Ordering | undefined,
   ] = [undefined, undefined, undefined, undefined];
+  /**
+   * The row last read from a match. A join looks up its terms next, and their numbers are known
+   * without hashing them.
+   */
+  lastRead = NONE;
+  /** The terms last looked up, by position: a join repeats its predicates and graph. */
+  private readonly lastIds: readonly [LastId, LastId, LastId, LastId] = [
+    { term: undefined, id: NONE },
+    { term: undefined, id: NONE },
+    { term: undefined, id: NONE },
+    { term: undefined, id: NONE },
+  ];
   private readonly distinct: [
     ReadonlyArray<number> | undefined,
     ReadonlyArray<number> | undefined,
@@ -257,10 +275,10 @@ export class QuadIndex {
 
   /** The matches of a pattern. */
   find(pattern: GroundPattern): Matches {
-    const subject = this.idOf(pattern.subject);
-    const predicate = this.idOf(pattern.predicate);
-    const object = this.idOf(pattern.object);
-    const graph = this.idOf(pattern.graph);
+    const subject = this.idOf(0, pattern.subject);
+    const predicate = this.idOf(1, pattern.predicate);
+    const object = this.idOf(2, pattern.object);
+    const graph = this.idOf(3, pattern.graph);
     if (Math.min(subject, predicate, object, graph) === MISSING) return NO_MATCHES;
     const range = this.rangeOf(subject, predicate, object);
     if (graph === NONE || range.high === range.low) return matchesOf(range, NONE);
@@ -274,8 +292,21 @@ export class QuadIndex {
     return { ordering: rows, low, high, subject, predicate, object, graph: NONE, exact };
   }
 
-  private idOf(term?: Term.Term): number {
+  private idOf(position: Position, term?: Term.Term): number {
     if (term === undefined) return NONE;
+    const last = this.lastIds[position];
+    if (last.term !== term) {
+      last.id = this.lookup(term);
+      last.term = term;
+    }
+    return last.id;
+  }
+
+  private lookup(term: Term.Term): number {
+    const [subjects, , objects] = this.columns;
+    const quad = this.quads[this.lastRead];
+    if (quad?.subject === term) return at(subjects, this.lastRead);
+    if (quad?.object === term) return at(objects, this.lastRead);
     const id = this.ids.get(term);
     return id === NONE ? MISSING : id;
   }

@@ -388,16 +388,15 @@ const serializeXml = <E>(result: SelectResult<E> | AskResult): Stream.Stream<str
     return Stream.succeed(`${open}<head/>\n<boolean>${result.value}</boolean>\n</sparql>\n`);
   }
   const vars = result.variables.map((variable) => variable.value);
+  const tags = vars.map((value) => `<binding name="${XmlParser.escapeAttribute(value)}">`);
   const head = `${open}<head>${vars.map((value) => `<variable name="${XmlParser.escapeAttribute(value)}"/>`).join('')}</head>\n<results>\n`;
   return Stream.concat(
     Stream.concat(
       Stream.succeed(head),
       ordered(result, (bindings) => {
-        const cells = vars.map((value) => {
+        const cells = vars.map((value, index) => {
           const groundTerm = bindings.map.get(value);
-          return groundTerm === undefined
-            ? ''
-            : `<binding name="${XmlParser.escapeAttribute(value)}">${xmlTerm(groundTerm)}</binding>`;
+          return groundTerm === undefined ? '' : `${tags[index]}${xmlTerm(groundTerm)}</binding>`;
         });
         return `<result>${cells.join('')}</result>\n`;
       }),
@@ -551,6 +550,11 @@ export const Xml: ResultsCodec = {
 // -----------------------------------------------------------------------------
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
+// Built once: `termToTsv` compares them with the datatype of every literal it writes.
+const XSD_INTEGER = `${XSD}integer`;
+const XSD_DECIMAL = `${XSD}decimal`;
+const XSD_DOUBLE = `${XSD}double`;
+const XSD_BOOLEAN = `${XSD}boolean`;
 
 /**
  * Formats a term in the Turtle / SPARQL syntax used by TSV results.
@@ -561,11 +565,11 @@ const XSD = 'http://www.w3.org/2001/XMLSchema#';
 export const termToTsv = (groundTerm: Term.GroundTerm): string => {
   if (Term.isLiteral(groundTerm) && groundTerm.language === '') {
     const dt = groundTerm.datatype.value;
-    if (dt === `${XSD}integer` && /^[+-]?\d+$/.test(groundTerm.value)) return groundTerm.value;
-    if (dt === `${XSD}decimal` && /^[+-]?\d*\.\d+$/.test(groundTerm.value)) return groundTerm.value;
-    if (dt === `${XSD}double` && /^[+-]?(\d+\.?\d*|\.\d+)[eE][+-]?\d+$/.test(groundTerm.value))
+    if (dt === XSD_INTEGER && /^[+-]?\d+$/.test(groundTerm.value)) return groundTerm.value;
+    if (dt === XSD_DECIMAL && /^[+-]?\d*\.\d+$/.test(groundTerm.value)) return groundTerm.value;
+    if (dt === XSD_DOUBLE && /^[+-]?(\d+\.?\d*|\.\d+)[eE][+-]?\d+$/.test(groundTerm.value))
       return groundTerm.value;
-    if (dt === `${XSD}boolean` && (groundTerm.value === 'true' || groundTerm.value === 'false'))
+    if (dt === XSD_BOOLEAN && (groundTerm.value === 'true' || groundTerm.value === 'false'))
       return groundTerm.value;
   }
   if (Term.isTriple(groundTerm)) {
