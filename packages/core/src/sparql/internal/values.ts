@@ -8,6 +8,7 @@
  *
  * @internal
  */
+import * as Array from 'effect/Array';
 import * as BigDecimal from 'effect/BigDecimal';
 import * as Equal from 'effect/Equal';
 import * as Option from 'effect/Option';
@@ -226,11 +227,109 @@ export const arithmetic = (
   secondTerm: Term.Term,
 ): Term.Literal => numLiteral(compute(op, requireNum(firstTerm), requireNum(secondTerm)));
 
+/** The most digits of a number that is added up as a JavaScript number, and the most those reach. */
+const SHORT_DIGITS = 15;
+const SHORT_LIMIT = 10 ** SHORT_DIGITS;
+
+/**
+ * Adds up integers and decimals exactly. Short ones, as nearly all are, are read from their digits
+ * into one safe integer for each number of decimal places, without an object for each.
+ */
+class ExactSum {
+  /** The sums of the digits of short numbers, by their decimal places. */
+  private readonly short: globalThis.Array<number> = [];
+  /** The sum of the others. */
+  private long: Num = { kind: INTEGER, v: 0n };
+  private hasDecimal = false;
+  /** The datatype of the last short number: literals mostly share the object. */
+  private datatype: Term.NamedNode = dt.integer;
+  private isDecimal = false;
+
+  /** Adds a literal, unless it is a float or a double. An evaluation error if it is no number. */
+  add(term: Term.Term): boolean {
+    if (Term.isLiteral(term) && this.isExact(term.datatype) && this.addShort(term.value)) {
+      return true;
+    }
+    const num = requireNum(term);
+    if (num.kind > DECIMAL) return false;
+    this.long = compute('+', this.long, num);
+    return true;
+  }
+
+  get total(): Num {
+    const all = this.short.reduce<Num>(
+      (before, digits, scale) => compute('+', before, withPlaces(digits, scale)),
+      this.long,
+    );
+    return this.hasDecimal ? promote(all, DECIMAL) : all;
+  }
+
+  /** Whether the datatype is `xsd:integer` or `xsd:decimal`. */
+  private isExact(datatype: Term.NamedNode): boolean {
+    if (datatype === this.datatype) return true;
+    const isDecimal = datatype.value === dt.decimal.value;
+    if (!isDecimal && datatype.value !== dt.integer.value) return false;
+    this.datatype = datatype;
+    this.isDecimal = isDecimal;
+    return true;
+  }
+
+  /** Adds digits with at most a minus sign and, in a decimal, a point between them. */
+  private addShort(text: string): boolean {
+    if (text.length > SHORT_DIGITS || !PLAIN_DECIMAL.test(text)) return false;
+    const point = text.indexOf('.');
+    if (point >= 0 && !this.isDecimal) return false;
+    const scale = point < 0 ? 0 : text.length - 1 - point;
+    // Exact: with so few digits, what reading and scaling round off is under a quarter
+    const digits = Math.round(Number(text) * 10 ** scale);
+    const reached = (this.short[scale] ?? 0) + digits;
+    this.hasDecimal ||= this.isDecimal;
+    // The next number could take it past the safe integers
+    if (Math.abs(reached) > Number.MAX_SAFE_INTEGER - SHORT_LIMIT) {
+      this.long = compute('+', this.long, withPlaces(reached, scale));
+      this.short[scale] = 0;
+    } else this.short[scale] = reached;
+    return true;
+  }
+}
+
+/** Digits with at most a minus sign and a point between them. */
+const PLAIN_DECIMAL = /^-?\d+(?:\.\d+)?$/;
+
+/** `digits` with the last `scale` of them after the point. */
+const withPlaces = (digits: number, scale: number): Num =>
+  scale === 0
+    ? { kind: INTEGER, v: BigInt(digits) }
+    : { kind: DECIMAL, v: BigDecimal.make(BigInt(digits), scale) };
+
+/** A plain `xsd:double`, whose text JavaScript reads the same way. */
+const PLAIN_DOUBLE = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+/** `requireNum`, quicker for a plain `xsd:double`: reading one again beats looking in the cache. */
+const requireDouble = (term: Term.Term): Num =>
+  Term.isLiteral(term) && term.datatype.value === dt.double.value && PLAIN_DOUBLE.test(term.value)
+    ? { kind: DOUBLE, v: Number(term.value) }
+    : requireNum(term);
+
+const addUp = (terms: ReadonlyArray<Term.Term>): Num => {
+  const exact = new ExactSum();
+  const end = terms.findIndex((term) => !exact.add(term));
+  // From the first float or double on, each addition rounds, so their order counts
+  return end < 0
+    ? exact.total
+    : terms
+        .slice(end)
+        .reduce<Num>((total, term) => compute('+', total, requireDouble(term)), exact.total);
+};
+
 /** The sum of numeric literals, `0` of none. */
-export const sum = (terms: ReadonlyArray<Term.Term>): Term.Literal =>
-  numLiteral(
-    terms.reduce<Num>((total, term) => compute('+', total, requireNum(term)), { kind: 0, v: 0n }),
-  );
+export const sum = (terms: ReadonlyArray<Term.Term>): Term.Literal => numLiteral(addUp(terms));
+
+/** The mean of numeric literals, `0` of none. */
+export const mean = (terms: ReadonlyArray<Term.Term>): Term.Literal =>
+  Array.isReadonlyArrayEmpty(terms)
+    ? numLiteral({ kind: INTEGER, v: 0n })
+    : numLiteral(compute('/', addUp(terms), { kind: INTEGER, v: BigInt(terms.length) }));
 
 /** Decimal division with a fixed number of fractional digits (rounded half-even). */
 export const divideDecimal = (
