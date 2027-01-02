@@ -233,6 +233,19 @@ export default defineConfig({
         files: ['packages/*/bench/**'],
         rules: { 'no-console': 'off' },
       },
+      // `postMessage` here is a worker thread's, which has no target origin.
+      {
+        files: [
+          'packages/sparql-node/src/internal/worker.ts',
+          'packages/sparql-node/src/internal/workerPool.ts',
+        ],
+        rules: { 'unicorn/require-post-message-target-origin': 'off' },
+      },
+      // The entry of a worker thread: nothing above it could run its effects.
+      {
+        files: ['packages/sparql-node/src/internal/worker.ts'],
+        rules: { 'effect/effect-run-in-body': 'off' },
+      },
       // The server benchmark forks the server and times it over bare `node:http`:
       // an `HttpClient`'s own work per request would be part of every latency.
       {
@@ -333,6 +346,10 @@ export default defineConfig({
           'packages/domain/bin/**',
           'packages/domain/src/Cli.ts',
           'packages/sparql-node/src/NodeSparqlServer.ts',
+          // The worker pool: `node:worker_threads`, and `node:v8` to encode once for all workers.
+          'packages/sparql-node/src/internal/changes.ts',
+          'packages/sparql-node/src/internal/worker.ts',
+          'packages/sparql-node/src/internal/workerPool.ts',
         ],
         rules: {
           'effect/avoid-node-imports': 'off',
@@ -438,7 +455,7 @@ export default defineConfig({
       // hash joins and indexes; the N3 parser, writer, reasoner and
       // isomorphism; the JSON-LD active context; the RDFa list and label maps; the
       // OWL tableau and the names it answers with; the RIF facts and their indexes; the canonicalisation state; RDFS closure; the dataset's term
-      // numbers and batches of updates; blank node labels; the names the N-Triples and Turtle parsers
+      // numbers and batches of updates, and the ones sent to SPARQL workers; blank node labels; the names the N-Triples and Turtle parsers
       // have read and the Turtle writer's plan) are native `Map`s: these keys
       // need no hashing, and a `MutableHashMap` lookup costs a `dual` call and
       // an `Option` each.
@@ -472,6 +489,7 @@ export default defineConfig({
           'packages/core/src/sparql/owl/internal/**',
           'packages/core/src/sparql/sql/internal/decode.ts',
           'packages/core/test/owl/support/**',
+          'packages/sparql-node/src/internal/changes.ts',
         ],
         rules: { 'effect/avoid-native-object-helpers': 'off' },
       },

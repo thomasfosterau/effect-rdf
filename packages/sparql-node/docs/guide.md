@@ -42,6 +42,59 @@ or to serve them on another platform, use `SparqlServer.layerRoutes`,
 `SparqlServer.handler` or `SparqlServer.layerServe` from
 `@thomasfosterau/effect-rdf/sparql`.
 
+## Worker threads
+
+Evaluating a query takes the main thread, so by default heavy queries run one
+after another and light ones wait behind them. `workers` gives an in-memory
+server a pool of worker threads to run queries on:
+
+```ts
+import { NodeSparqlServer } from '@thomasfosterau/effect-sparql-node';
+
+const Server = NodeSparqlServer.layerMemory({ port: 3030, workers: 3 });
+```
+
+- **Consistency.** Updates and Graph Store writes run on the main thread, and
+  each commit is copied to every worker before it is answered. A query sent
+  after that answer sees the update, whichever worker takes it.
+- **Limits.** `queryTimeout`, `maxResults` and a client that disconnects stop a
+  query in its worker as they do on the main thread.
+- **What stays on the main thread.** Updates, the Graph Store, the service
+  description, and queries that call one of `engine.functions` or use `SERVICE`
+  with an `engine.service` handler: a function can't be sent to a worker.
+- **Crashes.** When a worker stops (out of memory, say), the queries it was
+  answering fail, with a `500` if the response hasn't started, and another
+  takes its place with the current data. While none is running, queries get a
+  `503`.
+- **Traces and logs.** A worker has no access to the tracer and loggers you
+  provide, so the engine's own spans are missing for the queries it runs. The
+  HTTP request's span and log line are there as before.
+- **Bundlers.** A worker is started from its own file in this package, which a
+  bundler doesn't follow: leave the package external.
+
+`bench/server.ts` with 10,000 people (about 60,000 quads), Node 22 and 4 cores,
+which the client shares. The heavy query is a `GROUP BY` over 10,000 people; the
+light one reads one subject, from a connection of its own. Two runs each:
+
+| Workers | Heavy clients | Heavy queries/s | Light query p50 | Light query p99 | Process memory |
+| ------- | ------------- | --------------- | --------------- | --------------- | -------------- |
+| 0       | 0             | –               | 0.9–1.1 ms      | 3.5–3.9 ms      |                |
+| 0       | 8             | 44–47           | 37–39 ms        | 73–97 ms        | 480–500 MB     |
+| 1       | 0             | –               | 1.7–2.3 ms      | 4.3–4.9 ms      |                |
+| 1       | 8             | 51–57           | 31–35 ms        | 53–80 ms        | 600 MB         |
+| 3       | 0             | –               | 2.6–2.8 ms      | 5.7–6.1 ms      |                |
+| 3       | 8             | 93–109          | 14–16 ms        | 30–36 ms        | 1,240 MB       |
+
+So workers pay off when heavy queries overlap, and cost a little when they don't:
+a light query on an idle server takes about a millisecond longer, and small
+updates from 8 clients run at about half the rate, as each goes to every worker.
+Leave a core for the main thread.
+
+Under load each worker added 120 to 250 MB here. At rest, one holding 60,000
+quads has a heap of about 80 MB, and one holding 600,000 about 540 MB. Starting
+or replacing a worker copies the whole store, which blocks the main thread: about
+0.2 seconds at 60,000 quads and up to 2.5 at 600,000.
+
 ## HttpApi definition and OpenAPI
 
 `SparqlApi` describes both protocols as an Effect `HttpApi`, so the
@@ -130,6 +183,7 @@ on the command line wins over the environment, which wins over the default:
 | `--compress`            | `SPARQL_SERVER_COMPRESS`            | `false`            |
 | `--union-default-graph` | `SPARQL_SERVER_UNION_DEFAULT_GRAPH` | `false`            |
 | `--graph-per-file`      | `SPARQL_SERVER_GRAPH_PER_FILE`      | `false`            |
+| `--workers`             | `SPARQL_SERVER_WORKERS`             | `0`                |
 | `--base-url`            | `SPARQL_SERVER_BASE_URL`            | the request origin |
 
 ```sh

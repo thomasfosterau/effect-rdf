@@ -55,6 +55,8 @@ describe('CLI', () => {
       expect(open.serve).toMatchObject({ readOnly: false });
       expect(open.serve).not.toHaveProperty('queryTimeout');
       expect(open.serve).not.toHaveProperty('maxResults');
+      expect(args.workers).toBe(0);
+      expect((yield* Cli.parse(['--workers', '2'])).workers).toBe(2);
       const both = yield* Effect.flip(Cli.parse(['--writable', '--read-only']));
       expect(both.message).toContain('cannot be used together');
     }),

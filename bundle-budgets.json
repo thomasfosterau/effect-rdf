@@ -604,16 +604,16 @@
     "unused": 0
   },
   "@thomasfosterau/effect-sparql-node": {
-    "gzip": 7000,
+    "gzip": 10600,
     "unused": 300
   },
   "@thomasfosterau/effect-sparql-node/Cli": {
-    "gzip": 3500,
+    "gzip": 7300,
     "unused": 100
   },
   "@thomasfosterau/effect-sparql-node/NodeSparqlServer": {
-    "gzip": 400,
-    "unused": 0
+    "gzip": 4400,
+    "unused": 100
   },
   "@thomasfosterau/effect-sparql-node/SparqlApi": {
     "gzip": 2100,

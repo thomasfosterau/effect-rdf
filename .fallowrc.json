@@ -26,6 +26,8 @@
     "packages/core/src/sparql/sql/*.ts",
     "packages/core/src/turtle/*.ts",
     "packages/core/src/xmp/*.ts",
+    // Started as a worker thread, by URL.
+    "packages/sparql-node/src/internal/worker.ts",
     "packages/*/test/**/*.test.ts",
     "packages/core/bench/*/*.ts",
     "packages/sparql-node/bench/*.ts",
