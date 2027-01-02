@@ -615,12 +615,19 @@ export const has: {
 export const isEmpty = (self: Dataset): boolean => self.size === 0;
 
 /** The bound terms of a pattern: omitted positions and variables match any term. */
-const groundPattern = ({ subject, predicate, object, graph }: Pattern): GroundPattern => ({
-  ...(subject !== undefined && !Term.isVariable(subject) && { subject }),
-  ...(predicate !== undefined && !Term.isVariable(predicate) && { predicate }),
-  ...(object !== undefined && !Term.isVariable(object) && { object }),
-  ...(graph !== undefined && !Term.isVariable(graph) && { graph }),
-});
+const groundPattern = (pattern: Pattern): GroundPattern => {
+  const { subject, predicate, object, graph } = pattern;
+  // A join looks up a pattern for every solution: one without variables is used as it is
+  if (!(isOpen(subject) || isOpen(predicate) || isOpen(object) || isOpen(graph))) return pattern;
+  return {
+    ...(subject !== undefined && !Term.isVariable(subject) && { subject }),
+    ...(predicate !== undefined && !Term.isVariable(predicate) && { predicate }),
+    ...(object !== undefined && !Term.isVariable(object) && { object }),
+    ...(graph !== undefined && !Term.isVariable(graph) && { graph }),
+  };
+};
+
+const isOpen = (term?: Term.Term): boolean => term !== undefined && Term.isVariable(term);
 
 /** A bound position of a pattern, with the key its term must have. */
 interface Check {
@@ -690,6 +697,7 @@ const matchBase = (state: State, pattern: GroundPattern): Iterable<Term.Quad> =>
               index.accepts(found, row) &&
               (removed === undefined || !HashMap.has(removed, row))
             ) {
+              index.lastRead = row;
               return { done: false, value: quad };
             }
           }

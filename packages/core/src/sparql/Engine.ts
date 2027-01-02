@@ -281,6 +281,23 @@ const dedupeQuads = <E>(quads: Stream.Stream<Term.Quad, E>): Stream.Stream<Term.
     });
   });
 
+/** The distinct triples of a template, a chunk of solutions at a time. */
+const constructed = (
+  template: ReadonlyArray<Ast.QuadPattern>,
+  solutions: Stream.Stream<B.Bindings, SparqlError>,
+): Stream.Stream<Term.Quad, SparqlError> =>
+  Stream.mapAccumArray(solutions, StringMap.emptySet, (seen, chunk) => {
+    const quads: Array<Term.Quad> = [];
+    Array.forEach(chunk, (bindings) => {
+      instantiate(template, bindings, Term.defaultGraph).forEach((quad) => {
+        if (seen.has(quad.key)) return;
+        seen.set(quad.key, true);
+        quads.push(quad);
+      });
+    });
+    return [seen, quads] as const;
+  });
+
 const describeResources = (
   terms: ReadonlyArray<Term.NamedNode | Term.Variable>,
   solutions: Stream.Stream<B.Bindings, SparqlError>,
@@ -495,11 +512,7 @@ export const make = (
           );
           return Effect.succeed({
             _tag: 'Graph',
-            quads: dedupeQuads(
-              Stream.flatMap(solutions, (bindings) =>
-                Stream.fromIterable(instantiate(template, bindings, Term.defaultGraph)),
-              ),
-            ),
+            quads: constructed(template, solutions),
           } as const);
         }),
         Match.tag('Describe', (describe) =>
