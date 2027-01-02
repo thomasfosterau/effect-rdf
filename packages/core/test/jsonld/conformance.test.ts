@@ -26,13 +26,8 @@ const DIR = path.join(SUITES, 'json-ld-api', 'tests');
 const BASE = 'https://w3c.github.io/json-ld-api/tests/';
 const exists = fs.existsSync(path.join(DIR, 'expand-manifest.jsonld'));
 
-const SINGLE_NODE_GRAPH = 'flattening to a single node compacts without the expected @graph';
-
 /** Tests deliberately skipped, with the reason. */
 const SKIP: globalThis.Record<string, string> = {
-  'html#tf001': SINGLE_NODE_GRAPH,
-  'html#tf002': SINGLE_NODE_GRAPH,
-  'html#tf004': SINGLE_NODE_GRAPH,
   'html#tr006':
     'expects an empty graph where html#te006, on the same input, expects "loading document failed"',
 };
